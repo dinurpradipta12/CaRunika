@@ -2700,10 +2700,10 @@ export default function CreateHubPage() {
                           id={modelMenuId}
                           role="menu"
                           aria-label="Connected AI models"
-                          className="absolute bottom-full left-0 z-40 mb-2 w-72 rounded-2xl border border-white/10 bg-[#16181d] p-1.5 text-zinc-100 shadow-2xl"
+                          className="absolute bottom-full left-0 z-40 mb-2 w-72 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 text-[var(--text-primary)] shadow-xl"
                         >
                           <div className="flex items-center justify-between px-3 py-1.5">
-                            <p className="text-[11px] font-medium text-zinc-400">Model Terhubung</p>
+                            <p className="text-[11px] font-medium text-[var(--text-muted)]">Model Terhubung</p>
                             <button
                               type="button"
                               disabled={refreshingModels}
@@ -2723,7 +2723,7 @@ export default function CreateHubPage() {
                                   .finally(() => setRefreshingModels(false));
                               }}
                               title="Cek & muat model baru otomatis dari API provider"
-                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
                             >
                               <RefreshCw className={cn('h-3 w-3', refreshingModels && 'animate-spin')} />
                               <span>Refresh</span>
@@ -2740,27 +2740,36 @@ export default function CreateHubPage() {
                                   aria-checked={selected}
                                   onClick={() => handleSelectConnectedModel(opt)}
                                   className={cn(
-                                    'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-white/10 cs-focus cursor-pointer',
-                                    selected ? 'bg-white/10 font-semibold text-white' : 'text-zinc-200'
+                                    'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-secondary)] cs-focus cursor-pointer',
+                                    selected
+                                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
+                                      : 'text-[var(--text-primary)]'
                                   )}
                                 >
                                   <span className="flex min-w-0 items-center gap-2">
                                     <span className="truncate">{opt.label}</span>
-                                    <span className="rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
+                                    <span
+                                      className={cn(
+                                        'rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
+                                        selected
+                                          ? 'border-[var(--editorial-highlight)]/30 bg-[var(--surface-primary)] text-[var(--editorial-highlight)]'
+                                          : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+                                      )}
+                                    >
                                       {opt.badge}
                                     </span>
                                   </span>
                                   {selected ? (
-                                    <Check className="h-3.5 w-3.5 shrink-0 text-white" />
+                                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--editorial-highlight)]" />
                                   ) : (
-                                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                                   )}
                                 </button>
                               );
                             })}
                           </div>
 
-                          <div className="mt-1 border-t border-white/10 pt-1">
+                          <div className="mt-1 border-t border-[var(--border-color)] pt-1">
                             <button
                               type="button"
                               role="menuitem"
@@ -2770,10 +2779,10 @@ export default function CreateHubPage() {
                                   new CustomEvent('carousel:open-settings', { detail: { tab: 'ai-sync' } })
                                 );
                               }}
-                              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white cs-focus cursor-pointer"
+                              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
                             >
                               <span>Hubungkan AI Lain di Settings</span>
-                              <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
+                              <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                             </button>
                           </div>
                         </div>
