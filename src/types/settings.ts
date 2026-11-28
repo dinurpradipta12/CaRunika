@@ -55,7 +55,7 @@ export interface AppSettings {
     defaultLanguage: 'id' | 'en';
   };
   exportDefaults: {
-    format: 'png' | 'jpg' | 'pdf' | 'zip';
+    format: 'png' | 'jpg' | 'pdf' | 'zip' | 'pptx';
     aspectRatio: '4:5' | '1:1' | '9:16';
     jpgQuality: number;
     includeProjectJsonInZip: boolean;

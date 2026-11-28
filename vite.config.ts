@@ -42,7 +42,8 @@ export default defineConfig(({ mode }) => ({
           if (
             id.includes('node_modules/jszip') ||
             id.includes('node_modules/jspdf') ||
-            id.includes('node_modules/file-saver')
+            id.includes('node_modules/file-saver') ||
+            id.includes('node_modules/pptxgenjs')
           ) {
             return 'export';
           }

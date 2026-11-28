@@ -179,8 +179,8 @@ export function ExportModal({ open, onClose }: { open: boolean; onClose: () => v
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Export Format
             </p>
-            <div className="mt-2 grid grid-cols-4 gap-2">
-              {(['png', 'jpg', 'pdf', 'zip'] as const).map((fmt) => (
+            <div className="mt-2 grid grid-cols-5 gap-2">
+              {(['png', 'jpg', 'pdf', 'zip', 'pptx'] as const).map((fmt) => (
                 <Button
                   key={fmt}
                   size="sm"
@@ -188,10 +188,15 @@ export function ExportModal({ open, onClose }: { open: boolean; onClose: () => v
                   onClick={() => setFormat(fmt)}
                   className="uppercase"
                 >
-                  {fmt}
+                  {fmt === 'pptx' ? 'PPTX' : fmt}
                 </Button>
               ))}
             </div>
+            {format === 'pptx' ? (
+              <p className="mt-2 rounded-xl border border-[var(--editorial-highlight)]/30 bg-[var(--accent-soft)]/40 px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                Format <strong>PPTX Editable</strong> — semua teks, font, warna &amp; shape tetap terpisah dan siap diunggah langsung ke Canva untuk diedit ulang.
+              </p>
+            ) : null}
           </div>
 
           {format === 'jpg' || (format === 'zip' && zipImageFormat === 'jpg') ? (

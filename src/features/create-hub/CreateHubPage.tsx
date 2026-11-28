@@ -25,6 +25,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   FilePlus2,
   FileText,
   FileUp,
@@ -34,6 +35,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Presentation,
   RotateCcw,
   Sparkles,
   Terminal,
@@ -77,6 +79,7 @@ import {
 import { PROVIDER_MODELS } from '@/services/ai/providers/EdgeAIProvider';
 import type { AIChatTurn } from '@/services/ai/types';
 import { executeExport, exportBatchProjectsToZip } from '@/services/export/exportEngine';
+import { exportProjectToPptx } from '@/services/export/pptxExporter';
 import { getAllAvailableFonts } from '@/services/fonts/fontService';
 import {
   buildCanonicalFromCsvRows,
@@ -204,6 +207,11 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     command: '/blank',
     label: '/blank',
     description: 'Buat carousel kosong baru untuk diedit langsung',
+  },
+  {
+    command: '/canva',
+    label: '/canva',
+    description: 'Proses desain menjadi versi Canva (PPT editable) siap export',
   },
   {
     command: '/clear',
@@ -415,6 +423,10 @@ export default function CreateHubPage() {
   const [totalCsvProjects, setTotalCsvProjects] = useState<number>(0);
   const [isDragging, setIsDragging] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [preparingCanvaPpt, setPreparingCanvaPpt] = useState(false);
+  const [canvaPptReady, setCanvaPptReady] = useState(false);
+  const [exportingPptx, setExportingPptx] = useState(false);
+  const preparedPptProjectRef = useRef<Project | null>(null);
 
   // Batch mode state
   const [batchText, setBatchText] = useState(SAMPLE_MULTI_CSV);
@@ -946,6 +958,8 @@ export default function CreateHubPage() {
     setDetectedFormat('unknown');
     setErrors([]);
     setPreviewData(null);
+    setCanvaPptReady(false);
+    preparedPptProjectRef.current = null;
     setCsvHeaders([]);
     setCsvRows([]);
     setTotalCsvProjects(0);
@@ -972,6 +986,8 @@ export default function CreateHubPage() {
     const fmt: ImportFormat =
       activeMode !== 'auto' ? activeMode : detectImportFormat(trimmed, fName);
     setDetectedFormat(fmt);
+    setCanvaPptReady(false);
+    preparedPptProjectRef.current = null;
 
     if (fmt === 'json') {
       setCsvHeaders([]);
@@ -1161,6 +1177,125 @@ export default function CreateHubPage() {
     }
   };
 
+  const handlePrepareCanvaPptProduction = (triggerMessage?: string) => {
+    if (preparingCanvaPpt || generating) return;
+    const userText = triggerMessage?.trim() || 'Buatkan versi Canva (PPT editable) untuk carousel ini';
+    setRawInput('');
+
+    if (!previewData) {
+      setMessages((prev) => [
+        ...prev,
+        { id: createMessageId('u'), role: 'user', text: userText },
+        {
+          id: createMessageId('a-canva-wait'),
+          role: 'assistant',
+          kind: 'chat',
+          text: 'Belum ada draft slide yang siap diproses ke Canva. Ceritakan topik carousel kamu atau tempel script CSV/TXT dulu ya, nanti langsung aku buatkan versi Canva (PPT editable)-nya.',
+        },
+      ]);
+      return;
+    }
+
+    const slideCount = previewData.slides.length;
+    const thinkId = createMessageId('a-canva-think');
+    setPreparingCanvaPpt(true);
+    setCanvaPptReady(false);
+    preparedPptProjectRef.current = null;
+
+    setMessages((prev) => [
+      ...prev,
+      { id: createMessageId('u'), role: 'user', text: userText },
+      {
+        id: thinkId,
+        role: 'assistant',
+        kind: 'thinking',
+        label: 'Menyusun layer teks, warna & tipografi untuk versi Canva (PPT editable)...',
+      },
+    ]);
+
+    registerTimer(() => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === thinkId && m.role === 'assistant' && m.kind === 'thinking'
+            ? {
+                ...m,
+                label: `Mengonversi ${slideCount} slide menjadi format PPTX siap edit di Canva...`,
+              }
+            : m
+        )
+      );
+
+      registerTimer(() => {
+        void buildCurrentDeckProject()
+          .then((built) => {
+            preparedPptProjectRef.current = built;
+            setCanvaPptReady(true);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === thinkId
+                  ? {
+                      id: thinkId,
+                      role: 'assistant',
+                      kind: 'chat',
+                      text: `Sudah dibuatkan versi Canva dalam bentuk PPT editable (${slideCount} slide — semua teks, font, warna & elemen tetap terpisah agar bisa langsung diedit). Silakan export di tombol samping ya!\n\nSetelah file .pptx terunduh, tinggal upload ke Canva (canva.com) untuk langsung mulai mengedit setiap layernya.`,
+                    }
+                  : m
+              )
+            );
+            pushToast({
+              title: 'Versi Canva (PPTX) siap di-export',
+              description: 'Klik tombol "Export PPTX (Canva)" di panel kanan.',
+              variant: 'success',
+            });
+          })
+          .catch((err) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === thinkId
+                  ? {
+                      id: thinkId,
+                      role: 'assistant',
+                      kind: 'chat',
+                      isError: true,
+                      text: `Gagal menyiapkan versi Canva (PPTX): ${err instanceof Error ? err.message : 'Terjadi kesalahan internal.'}`,
+                    }
+                  : m
+              )
+            );
+          })
+          .finally(() => {
+            setPreparingCanvaPpt(false);
+          });
+      }, 850);
+    }, 750);
+  };
+
+  const handleExportCanvaPptx = async () => {
+    if (!previewData || exportingPptx) return;
+    setExportingPptx(true);
+    try {
+      const targetProject = preparedPptProjectRef.current || (await buildCurrentDeckProject());
+      if (!targetProject) return;
+      preparedPptProjectRef.current = targetProject;
+      const res = await exportProjectToPptx(targetProject);
+      if (res.success) {
+        pushToast({
+          title: 'File PPTX siap upload ke Canva!',
+          description: `${res.outputFilename || 'carousel-canva-editable.pptx'} terunduh — klik "Buka Canva" lalu upload file ini.`,
+          variant: 'success',
+        });
+      }
+    } catch (err) {
+      pushToast({
+        title: 'Export PPTX gagal',
+        description: err instanceof Error ? err.message : 'Gagal membuat file PPTX.',
+        variant: 'error',
+      });
+    } finally {
+      setExportingPptx(false);
+    }
+  };
+
   const handleStartBlank = async () => {
     const created = await createBlankProject({
       title: 'Untitled Editorial Carousel',
@@ -1339,6 +1474,8 @@ export default function CreateHubPage() {
         setDetectedFormat('unknown');
         setErrors([]);
         setPreviewData(finalPayload);
+        setCanvaPptReady(false);
+        preparedPptProjectRef.current = null;
         setEmbeddedEditorProjectId(null);
         setActivePreviewIndex(0);
         setRightView('carousel');
@@ -1396,6 +1533,10 @@ export default function CreateHubPage() {
     if (cmd === '/blank') {
       setRawInput('');
       void handleStartBlank();
+      return;
+    }
+    if (cmd === '/canva' || cmd === '/ppt' || cmd === '/pptx') {
+      handlePrepareCanvaPptProduction(trimmedCmd);
       return;
     }
     if (cmd === '/skill' || cmd === '/skills') {
@@ -1462,14 +1603,14 @@ export default function CreateHubPage() {
         id: createMessageId('a-help'),
         role: 'assistant',
         kind: 'chat',
-        text: 'Perintah cepat yang bisa kamu pakai: `/prompt`, `/brief`, `/skill`, `/style <aturan>`, `/sample`, `/batch`, `/blank`, atau `/clear`. Atau langsung ketik pesan bebas saja di sini!',
+        text: 'Perintah cepat yang bisa kamu pakai: `/prompt`, `/brief`, `/canva`, `/skill`, `/style <aturan>`, `/sample`, `/batch`, `/blank`, atau `/clear`. Atau langsung ketik pesan bebas saja di sini!',
       },
     ]);
     setRawInput('');
   };
 
   const submitCurrentInput = async () => {
-    if (generating) return;
+    if (generating || preparingCanvaPpt) return;
     const trimmed = rawInput.trim();
     if (!trimmed) {
       if (previewData) {
@@ -1480,6 +1621,16 @@ export default function CreateHubPage() {
 
     if (trimmed.startsWith('/')) {
       executeSlashCommand(trimmed);
+      return;
+    }
+
+    if (
+      !isStructuredMode &&
+      previewData &&
+      /\b(canva|ppt|pptx|powerpoint)\b/i.test(trimmed) &&
+      /\b(export|ekspor|buat|buatkan|siapkan|versi|kirim|convert|ubah|jadikan|ke)\b/i.test(trimmed)
+    ) {
+      handlePrepareCanvaPptProduction(trimmed);
       return;
     }
 
@@ -3223,8 +3374,8 @@ export default function CreateHubPage() {
               <Button
                 size="md"
                 variant="outline"
-                className="flex-1 min-w-[160px]"
-                disabled={!previewData || generating}
+                className="flex-1 min-w-[140px]"
+                disabled={!previewData || generating || preparingCanvaPpt}
                 onClick={() => void handleGenerateAndEditInline()}
               >
                 {generating ? (
@@ -3237,8 +3388,8 @@ export default function CreateHubPage() {
 
               <Button
                 size="md"
-                className="flex-1 min-w-[180px]"
-                disabled={!previewData || generating}
+                className="flex-1 min-w-[160px]"
+                disabled={!previewData || generating || preparingCanvaPpt}
                 onClick={() => void handleGenerateFromPaste()}
               >
                 {generating ? (
@@ -3254,6 +3405,57 @@ export default function CreateHubPage() {
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </div>
+
+            {previewData ? (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {!canvaPptReady ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="w-full"
+                    disabled={preparingCanvaPpt || generating}
+                    onClick={() => handlePrepareCanvaPptProduction()}
+                  >
+                    {preparingCanvaPpt ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Presentation className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                    )}
+                    <span>
+                      {preparingCanvaPpt
+                        ? 'AI sedang menyiapkan versi Canva (PPT)...'
+                        : 'Proses Versi Canva (PPT Editable)'}
+                    </span>
+                  </Button>
+                ) : (
+                  <div className="cs-panel-stack-in flex w-full flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      className="flex-1 min-w-[170px]"
+                      disabled={exportingPptx}
+                      onClick={() => void handleExportCanvaPptx()}
+                    >
+                      {exportingPptx ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Presentation className="h-3.5 w-3.5" />
+                      )}
+                      <span>{exportingPptx ? 'Mengunduh PPTX...' : 'Export PPTX (Canva)'}</span>
+                    </Button>
+                    <a
+                      href="https://www.canva.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-secondary)] cs-focus"
+                    >
+                      <span>Buka Canva</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                    </a>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
             </div>
           )}

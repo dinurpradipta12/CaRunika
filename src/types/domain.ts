@@ -128,7 +128,7 @@ export interface ExportHistoryItem {
   id: string;
   projectId: string;
   projectTitle: string;
-  format: 'png' | 'jpg' | 'pdf' | 'zip';
+  format: 'png' | 'jpg' | 'pdf' | 'zip' | 'pptx';
   slideCount: number;
   width: number;
   height: number;

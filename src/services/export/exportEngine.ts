@@ -3,12 +3,13 @@ import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import JSZip from 'jszip';
 import { renderSlideToFabricCanvas } from '@/features/carousel-editor/canvas/fabricRenderer';
+import { exportProjectToPptx } from '@/services/export/pptxExporter';
 import { hydrateUploadedFonts } from '@/services/fonts/fontService';
 import { db } from '@/services/storage/db';
 import type { Project, Slide } from '@/types/project';
 import { createId } from '@/utils/id';
 
-export type ExportFormat = 'png' | 'jpg' | 'pdf' | 'zip';
+export type ExportFormat = 'png' | 'jpg' | 'pdf' | 'zip' | 'pptx';
 
 export interface ExportRequestOptions {
   project: Project;
@@ -128,6 +129,14 @@ export async function executeExport(options: ExportRequestOptions): Promise<Expo
 
   if (validIndices.length === 0) {
     throw new Error('Select at least one slide to export.');
+  }
+
+  if (format === 'pptx') {
+    return exportProjectToPptx(project, {
+      slideIndices: validIndices,
+      filenamePrefix,
+      onProgress,
+    });
   }
 
   await hydrateUploadedFonts();

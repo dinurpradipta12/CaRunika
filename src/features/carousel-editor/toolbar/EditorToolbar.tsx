@@ -19,6 +19,7 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Presentation,
   Redo2,
   Save,
   ShieldCheck,
@@ -29,6 +30,7 @@ import {
 import { Button } from '@/components/common/Button';
 import { runQualityCheck } from '@/features/quality-checker/qualityEngine';
 import { renderSlideToImageDataUrl } from '@/services/export/exportEngine';
+import { exportProjectToPptx } from '@/services/export/pptxExporter';
 import { useEditorStore } from '@/stores/useEditorStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
@@ -162,6 +164,29 @@ export function EditorToolbar({
       setExportMenuOpen(false);
     } catch {
       pushToast({ title: 'Gagal menyalin gambar ke clipboard', variant: 'error' });
+    } finally {
+      setQuickExporting(false);
+    }
+  };
+
+  const handleQuickExportPptx = async () => {
+    setQuickExporting(true);
+    try {
+      const res = await exportProjectToPptx(project);
+      setExportMenuOpen(false);
+      if (res.success) {
+        pushToast({
+          title: 'PPTX siap untuk Canva!',
+          description: `File ${res.outputFilename || 'carousel.pptx'} terunduh. Upload ke Canva untuk langsung edit setiap layer.`,
+          variant: 'success',
+        });
+      }
+    } catch (err) {
+      pushToast({
+        title: 'Gagal export PPTX',
+        description: err instanceof Error ? err.message : 'Error building PPTX',
+        variant: 'error',
+      });
     } finally {
       setQuickExporting(false);
     }
@@ -461,6 +486,15 @@ export function EditorToolbar({
               >
                 <ImageDown className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
                 <span>Download Slide #{activeSlideIndex + 1} (PNG)</span>
+              </button>
+              <button
+                type="button"
+                disabled={quickExporting}
+                onClick={() => void handleQuickExportPptx()}
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer disabled:opacity-50"
+              >
+                <Presentation className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                <span>Export PPTX (Canva Editable)</span>
               </button>
               <div className="my-1 border-t border-[var(--border-color)]" />
               <button
