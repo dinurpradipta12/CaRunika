@@ -282,6 +282,22 @@ function createMessageId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function getCopywriterSlideBeat(
+  slide: { type?: string; layout?: string },
+  idx: number,
+  total: number
+): string {
+  if (idx === 0 || slide.type === 'cover') return 'Hook';
+  if (idx === total - 1 || slide.type === 'cta') return 'Closing & CTA';
+  if (slide.type === 'quote' || slide.layout === 'quote') return 'Pull Quote';
+  if (slide.type === 'stats' || slide.layout === 'statistics') return 'Bukti / Data';
+  if (slide.type === 'comparison' || slide.layout === 'comparison') return 'Kontras';
+  if (slide.type === 'list' || slide.layout === 'numbered-list') return 'Langkah Praktis';
+  if (idx === 1) return 'Konteks & Masalah';
+  const middleBeats = ['Insight Inti', 'Sudut Pandang', 'Penerapan'];
+  return middleBeats[(idx - 2) % middleBeats.length];
+}
+
 function escapeCsvField(value: string): string {
   const normalized = (value || '').replace(/\r?\n/g, '\\n');
   if (/[",\n]/.test(normalized)) {
@@ -2354,58 +2370,79 @@ export default function CreateHubPage() {
                               </div>
                             </div>
 
-                            <div className="cs-scroller max-h-64 space-y-2 overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--app-background)] p-2.5 text-[11px] leading-relaxed">
-                              {msg.payload.slides.map((slide, idx) => (
-                                <div
-                                  key={slide.id || idx}
-                                  className="space-y-0.5 border-b border-[var(--border-color)]/60 pb-2 last:border-b-0 last:pb-0"
-                                >
-                                  <p className="font-semibold text-[var(--editorial-highlight)]">
-                                    Slide {idx + 1}
-                                  </p>
-                                  {idx === 0 ? (
-                                    <>
-                                      <p className="text-[var(--text-primary)]">
-                                        <span className="font-medium text-[var(--text-muted)]">
-                                          Hook :{' '}
-                                        </span>
-                                        {slide.headline}
+                            <div className="cs-scroller max-h-64 space-y-2.5 overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--app-background)] p-3 text-[11px] leading-relaxed">
+                              {msg.payload.slides.map((slide, idx) => {
+                                const beat = getCopywriterSlideBeat(slide, idx, msg.payload!.slides.length);
+                                const sub = slide.supportingText.trim();
+                                const body = slide.body.trim();
+                                const isKickerAbove = idx > 0 && sub.length > 0 && sub.length <= 44;
+                                return (
+                                  <div
+                                    key={slide.id || idx}
+                                    className="space-y-1 border-b border-[var(--border-color)]/60 pb-2.5 last:border-b-0 last:pb-0"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-[var(--editorial-highlight)]">
+                                        Slide {idx + 1}
+                                      </span>
+                                      <span className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                                        {beat}
+                                      </span>
+                                    </div>
+
+                                    {isKickerAbove ? (
+                                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                                        {sub}
                                       </p>
-                                      <p className="text-[var(--text-secondary)]">
-                                        <span className="font-medium text-[var(--text-muted)]">
-                                          Subheadline :{' '}
-                                        </span>
-                                        {slide.supportingText || slide.body || '-'}
+                                    ) : null}
+
+                                    <p className="text-xs font-semibold leading-snug text-[var(--text-primary)]">
+                                      {slide.headline}
+                                    </p>
+
+                                    {!isKickerAbove && sub ? (
+                                      <p className="text-[11px] text-[var(--text-secondary)]">{sub}</p>
+                                    ) : null}
+
+                                    {body ? (
+                                      <p className="whitespace-pre-line text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                                        {body}
                                       </p>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <p className="text-[var(--text-primary)]">
-                                        <span className="font-medium text-[var(--text-muted)]">
-                                          Headline :{' '}
-                                        </span>
-                                        {slide.headline}
-                                      </p>
-                                      {slide.supportingText.trim() ? (
-                                        <p className="text-[var(--text-secondary)]">
-                                          <span className="font-medium text-[var(--text-muted)]">
-                                            Sub headline :{' '}
-                                          </span>
-                                          {slide.supportingText}
-                                        </p>
-                                      ) : null}
-                                      {slide.body.trim() ? (
-                                        <p className="whitespace-pre-line text-[var(--text-secondary)]">
-                                          <span className="font-medium text-[var(--text-muted)]">
-                                            Body :{' '}
-                                          </span>
-                                          {slide.body}
-                                        </p>
-                                      ) : null}
-                                    </>
-                                  )}
-                                </div>
-                              ))}
+                                    ) : null}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {msg.payload ? (
+                          <div className="rounded-2xl rounded-tl-sm border border-[var(--border-color)] bg-[var(--surface-primary)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] shadow-xs space-y-2">
+                            <p>
+                              Draft ini sudah tampil di <strong>Live Preview</strong> sebelah kanan. Kalau mau
+                              dibuatkan versi <strong>Canva (PPT editable)</strong> atau mau{' '}
+                              <strong>edit ulang</strong> desainnya, tinggal tekan tombol di panel samping ya —
+                              atau beri tahu slide mana yang ingin kita poles lagi di sini.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                disabled={generating || preparingCanvaPpt}
+                                onClick={() => void handleGenerateAndEditInline()}
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>Edit di Studio</span>
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="secondary"
+                                disabled={generating || preparingCanvaPpt}
+                                onClick={() => handlePrepareCanvaPptProduction()}
+                              >
+                                <Presentation className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                <span>Proses ke Canva (PPT)</span>
+                              </Button>
                             </div>
                           </div>
                         ) : null}
