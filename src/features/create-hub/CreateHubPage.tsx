@@ -1608,6 +1608,9 @@ export default function CreateHubPage() {
             }
           }
         } else {
+          await new Promise<void>((resolve) => {
+            registerTimer(resolve, 700);
+          });
           const localIdeation = runLocalIdeationTurn({
             userMessage: cleanText,
             existingTree: ideationTree,
@@ -1778,17 +1781,48 @@ export default function CreateHubPage() {
       setBatchMode(false);
       setIdeationMode(true);
       setRightView('ideation');
+      setGenerating(true);
+
+      const thinkId = createMessageId('a-ideation');
       setMessages((prev) => [
         ...prev,
         { id: createMessageId('u'), role: 'user', text: '/ideation' },
         {
-          id: createMessageId('a-ideation'),
+          id: thinkId,
           role: 'assistant',
-          kind: 'chat',
-          text: 'Siap! Yuk kita bangun peta **Content Ideation** (dari Niche Utama -> 3 Produk Nyata -> Content Value × Funnel -> Pillar -> Generic -> **100+ Specific Content**) di sebelah kanan.\n\nIsi 4 poin brief singkat di bawah ya supaya hasilnya akurat untuk bisnismu:',
-          clarifyQuestions: buildIdeationStarterQuestions(),
+          kind: 'thinking',
+          label: 'Cozel Ideation Engine sedang menyiapkan brief...',
         },
       ]);
+
+      registerTimer(() => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === thinkId
+              ? {
+                  id: thinkId,
+                  role: 'assistant',
+                  kind: 'chat',
+                  text: 'Siap! Yuk kita bangun peta **Content Ideation** (dari Niche Utama -> 3 Produk Nyata -> Content Value × Funnel -> Pillar -> Generic -> **100+ Specific Content**) di sebelah kanan.\n\nIsi 4 poin brief singkat di bawah ya supaya hasilnya akurat untuk bisnismu:',
+                }
+              : m
+          )
+        );
+      }, 750);
+
+      registerTimer(() => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === thinkId && m.role === 'assistant' && m.kind === 'chat'
+              ? {
+                  ...m,
+                  clarifyQuestions: buildIdeationStarterQuestions(),
+                }
+              : m
+          )
+        );
+        setGenerating(false);
+      }, 1070);
       return;
     }
     if (cmd === '/sample' || cmd === '/csv') {

@@ -158,13 +158,20 @@ describe('ideationEngine', () => {
 
     const secondTurn = runLocalIdeationTurn({
       userMessage: [
-        'Niche Utama & Posisi Brand: Konsultan Keuangan Pribadi',
-        'Minimal 3 Produk / Layanan Nyata: Audit Cashflow, Kelas Dana Darurat, Konsultasi Investasi',
-        'Brand Objective & Target Aksi: Trust & Inbound Leads',
-        'Skala Bagan Ide: Standar 108 Ide (3 Value × 3 Pillar × 3 Generic × 4 Specific)',
+        '• Niche Utama & Posisi Brand: Konsultan Keuangan Pribadi',
+        '• Minimal 3 Produk / Layanan Nyata: Audit Cashflow, Kelas Dana Darurat, Konsultasi Investasi',
+        '• Brand Objective & Target Aksi: Trust & Inbound Leads',
+        '• Skala Bagan Ide: Standar 108 Ide (3 Value × 3 Pillar × 3 Generic × 4 Specific)',
       ].join('\n'),
     });
     expect(secondTurn.ideationTree).not.toBeNull();
+    expect(secondTurn.ideationTree!.mainNiche).toBe('Konsultan Keuangan Pribadi');
+    expect(secondTurn.ideationTree!.products.map((p) => p.name)).toEqual([
+      'Audit Cashflow',
+      'Kelas Dana Darurat',
+      'Konsultasi Investasi',
+    ]);
+    expect(secondTurn.ideationTree!.brandObjective).toBe('Trust & Inbound Leads');
     const audit = computeIdeationAudit(secondTurn.ideationTree!);
     expect(audit.specificsCount).toBe(108);
   });

@@ -1035,7 +1035,8 @@ export function buildLocalAnglesForTopic(
 }
 
 function parseLabeledBriefValue(text: string, regex: RegExp): string {
-  for (const line of text.split(/\r?\n/)) {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/^[•\-*]\s*/, '').trim();
     const match = line.match(regex);
     if (match?.[1]) return match[1].trim();
   }

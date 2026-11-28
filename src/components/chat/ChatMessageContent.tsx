@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Check, Send, Sparkles } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Check, Loader2, Send, Sparkles } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import type { ClarifyQuestionItem } from '@/services/ai/agentSkills';
 import { cn } from '@/utils/cn';
@@ -102,6 +102,25 @@ export function ClarifyQuestionForm({
     return initial;
   });
 
+  const [visibleCount, setVisibleCount] = useState<number>(() =>
+    submitted || questions.length <= 1 ? questions.length : 1
+  );
+
+  useEffect(() => {
+    if (submitted) {
+      setVisibleCount(questions.length);
+      return;
+    }
+    if (visibleCount >= questions.length) return;
+    const id = window.setTimeout(() => {
+      setVisibleCount((prev) => Math.min(questions.length, prev + 1));
+    }, 240);
+    return () => window.clearTimeout(id);
+  }, [submitted, visibleCount, questions.length]);
+
+  const allRevealed = submitted || visibleCount >= questions.length;
+  const visibleQuestions = questions.slice(0, visibleCount);
+
   const handleSelectOption = (qid: string, opt: string) => {
     setAnswers((prev) => ({ ...prev, [qid]: opt }));
   };
@@ -154,10 +173,10 @@ export function ClarifyQuestionForm({
       </div>
 
       <div className="space-y-3">
-        {questions.map((q, idx) => {
+        {visibleQuestions.map((q, idx) => {
           const currentVal = answers[q.id] ?? '';
           return (
-            <div key={q.id} className="space-y-1.5">
+            <div key={q.id} className="cs-panel-stack-in space-y-1.5">
               <div className="flex items-baseline gap-1.5">
                 <span className="text-[10px] font-bold text-[var(--text-muted)]">{idx + 1}.</span>
                 <label
@@ -216,15 +235,22 @@ export function ClarifyQuestionForm({
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-[var(--border-color)]/70 pt-2">
-        <Button
-          size="xs"
-          variant="primary"
-          disabled={disabled}
-          onClick={handleSubmit}
-        >
-          <Send className="h-3 w-3" />
-          <span>Kirim Jawaban &amp; Lanjutkan</span>
-        </Button>
+        {!allRevealed ? (
+          <span className="inline-flex items-center gap-1.5 py-1 text-[11px] text-[var(--text-muted)]">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            <span>Menyiapkan pertanyaan berikutnya...</span>
+          </span>
+        ) : (
+          <Button
+            size="xs"
+            variant="primary"
+            disabled={disabled}
+            onClick={handleSubmit}
+          >
+            <Send className="h-3 w-3" />
+            <span>Kirim Jawaban &amp; Lanjutkan</span>
+          </Button>
+        )}
       </div>
     </div>
   );
