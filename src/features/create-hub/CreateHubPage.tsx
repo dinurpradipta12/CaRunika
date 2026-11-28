@@ -39,6 +39,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Square,
   Terminal,
   Trash2,
 } from 'lucide-react';
@@ -402,6 +403,7 @@ export default function CreateHubPage() {
   const activeLocalAngleCtxRef = useRef<{ topic: string; platform: string; summary: string } | null>(
     null
   );
+  const activeTurnTokenRef = useRef<number>(0);
   const [skillsState, setSkillsState] = useState<AgentSkillsState>(() => loadAgentSkillsState());
   const [activeRoleId, setActiveRoleId] = useState<AgentRoleId>(() => loadSelectedAgentRole());
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -1467,6 +1469,30 @@ export default function CreateHubPage() {
     });
   }, []);
 
+  const handleStopGeneration = () => {
+    activeTurnTokenRef.current += 1;
+    clearAllTimers();
+    setGenerating(false);
+    setExpandingIdeation(false);
+    setPreparingCanvaPpt(false);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.role === 'assistant' && m.kind === 'thinking'
+          ? {
+              id: m.id,
+              role: 'assistant',
+              kind: 'chat',
+              text: 'Proses dihentikan. Kamu bisa mengoreksi instruksi atau kirim pesan baru.',
+            }
+          : m
+      )
+    );
+    pushToast({
+      title: 'Proses dihentikan',
+      variant: 'info',
+    });
+  };
+
   // Natural conversational AI Agent turn (strictly uses selected cloud LLM when chosen, else Built-in Agent)
   const handleConversationalChatTurn = async (
     userMessage: string,
@@ -1480,6 +1506,8 @@ export default function CreateHubPage() {
   ) => {
     const cleanText = userMessage.trim();
     if (!cleanText) return;
+
+    const turnToken = ++activeTurnTokenRef.current;
 
     const wantsScriptGeneration =
       Boolean(opts?.forceScriptMode || opts?.localAngleLineage || opts?.localDirectScriptLineage) ||
@@ -1545,6 +1573,7 @@ export default function CreateHubPage() {
                 roleId: activeRoleId,
               });
               const rawReply = await provider.chat(fullTurns, ideationPrompt, activeModelOption.model);
+              if (activeTurnTokenRef.current !== turnToken) return;
               const extracted = extractIdeationTreeFromReply(rawReply);
               replyText = extracted.cleanReplyText;
               clarifyQuestions =
@@ -1575,6 +1604,7 @@ export default function CreateHubPage() {
                   setExpandingIdeation(true);
                   try {
                     for (const item of underFilledPillars) {
+                      if (activeTurnTokenRef.current !== turnToken) return;
                       const expandPrompt = buildSpecificExpansionPrompt(
                         nextTree,
                         item.value,
@@ -1586,13 +1616,16 @@ export default function CreateHubPage() {
                         ideationPrompt,
                         activeModelOption.model
                       );
+                      if (activeTurnTokenRef.current !== turnToken) return;
                       nextTree = mergeExpandedSpecifics(nextTree, item.pillar.id, expandReply);
                       setIdeationTree(nextTree);
                     }
                   } catch {
                     // Keep the generated partial tree if incremental expansion hits rate limit
                   } finally {
-                    setExpandingIdeation(false);
+                    if (activeTurnTokenRef.current === turnToken) {
+                      setExpandingIdeation(false);
+                    }
                   }
                 }
 
@@ -1602,6 +1635,7 @@ export default function CreateHubPage() {
                 clarifyQuestions = undefined;
               }
             } catch (err) {
+              if (activeTurnTokenRef.current !== turnToken) return;
               isError = true;
               const errMsg = err instanceof Error ? err.message : 'Koneksi ke model AI gagal.';
               replyText = `Gagal mendapatkan respons dari ${activeModelOption.label}: ${errMsg}\n\nPastikan API Key & kuota/billing provider aktif di Settings, atau ganti ke model lain yang terhubung.`;
@@ -1611,6 +1645,7 @@ export default function CreateHubPage() {
           await new Promise<void>((resolve) => {
             registerTimer(resolve, 700);
           });
+          if (activeTurnTokenRef.current !== turnToken) return;
           const localIdeation = runLocalIdeationTurn({
             userMessage: cleanText,
             existingTree: ideationTree,
@@ -1637,12 +1672,14 @@ export default function CreateHubPage() {
               roleId: activeRoleId,
             });
             const rawReply = await provider.chat(fullTurns, systemPrompt, activeModelOption.model);
+            if (activeTurnTokenRef.current !== turnToken) return;
             const extracted = extractAgentReplyAndCarousel(rawReply);
             replyText = extracted.cleanReplyText;
             payload = extracted.carouselPayload;
             clarifyQuestions =
               extracted.clarifyQuestions.length > 0 ? extracted.clarifyQuestions : undefined;
           } catch (err) {
+            if (activeTurnTokenRef.current !== turnToken) return;
             isError = true;
             const errMsg = err instanceof Error ? err.message : 'Koneksi ke model AI gagal.';
             replyText = `Gagal mendapatkan respons dari ${activeModelOption.label}: ${errMsg}\n\nPastikan API Key & kuota/billing provider aktif di Settings, atau ganti ke model lain yang terhubung.`;
@@ -1678,6 +1715,7 @@ export default function CreateHubPage() {
           creatorName: displayName,
           roleId: activeRoleId,
         });
+        if (activeTurnTokenRef.current !== turnToken) return;
         setLocalDraft(localRes.nextDraft);
         replyText = localRes.replyText;
         payload = localRes.carouselPayload;
@@ -1686,6 +1724,8 @@ export default function CreateHubPage() {
             ? localRes.clarifyQuestions
             : undefined;
       }
+
+      if (activeTurnTokenRef.current !== turnToken) return;
 
       if (payload) {
         const finalPayload: CanonicalCarouselPayload = {
@@ -1727,7 +1767,9 @@ export default function CreateHubPage() {
         )
       );
     } finally {
-      setGenerating(false);
+      if (activeTurnTokenRef.current === turnToken) {
+        setGenerating(false);
+      }
     }
   };
 
@@ -1760,7 +1802,11 @@ export default function CreateHubPage() {
     setSlashDismissed(true);
 
     if (cmd === '/clear' || cmd === '/reset') {
+      activeTurnTokenRef.current += 1;
       clearAllTimers();
+      setGenerating(false);
+      setExpandingIdeation(false);
+      setPreparingCanvaPpt(false);
       setActiveSessionId(createId('chat'));
       setSessionCreatedAt(new Date().toISOString());
       setMessages([]);
@@ -3258,19 +3304,27 @@ export default function CreateHubPage() {
                     </div>
                   </div>
 
-                  {/* Send Message Button */}
-                  <button
-                    type="submit"
-                    aria-label="Send message"
-                    disabled={(!rawInput.trim() && !previewData) || generating}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[var(--accent-foreground)] transition-opacity hover:bg-[var(--accent-hover)] disabled:opacity-40 cs-focus cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    {generating ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
+                  {/* Send / Stop Message Button */}
+                  {generating || preparingCanvaPpt || expandingIdeation ? (
+                    <button
+                      type="button"
+                      onClick={handleStopGeneration}
+                      aria-label="Hentikan proses"
+                      title="Hentikan proses"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--text-primary)] text-[var(--surface-primary)] transition-opacity hover:opacity-85 cs-focus cursor-pointer"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      aria-label="Send message"
+                      disabled={!rawInput.trim() && !previewData}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[var(--accent-foreground)] transition-opacity hover:bg-[var(--accent-hover)] disabled:opacity-40 cs-focus cursor-pointer disabled:cursor-not-allowed"
+                    >
                       <ArrowUp className="h-4 w-4" />
-                    )}
-                  </button>
+                    </button>
+                  )}
                 </div>
               </div>
             </form>
