@@ -18,14 +18,16 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const loadItems = useLibraryStore((s) => s.loadItems);
 
   useEffect(() => {
-    void Promise.all([
-      hydrateSettings(),
-      hydrateUploadedFonts(),
-      loadBrands(),
-      loadProjects(),
-      loadItems(),
-      ensureAnonymousSession(),
-    ]);
+    // Priority 1 — settings & session (needed immediately for UI)
+    void Promise.all([hydrateSettings(), ensureAnonymousSession()]).then(() => {
+      // Priority 2 — projects (needed as soon as app shell renders)
+      void loadProjects();
+    });
+    // Priority 3 — deferred heavy reads so they don't contend with the first paint
+    const timer = setTimeout(() => {
+      void Promise.all([loadBrands(), loadItems(), hydrateUploadedFonts()]);
+    }, 400);
+    return () => clearTimeout(timer);
   }, [hydrateSettings, loadBrands, loadProjects, loadItems]);
 
   return (

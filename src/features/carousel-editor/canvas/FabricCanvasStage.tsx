@@ -39,20 +39,29 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
   const logicalW = project?.width || 1080;
   const logicalH = project?.height || 1350;
 
-  // Track viewport size for Fit-to-Screen zoom
+  // Track viewport size for Fit-to-Screen zoom — throttled so ResizeObserver
+  // doesn't trigger a render on every pixel change during panel transitions.
   useEffect(() => {
     const el = containerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    let rafId: ReturnType<typeof requestAnimationFrame> | null = null;
     const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setContainerSize({
-          width: Math.max(240, entry.contentRect.width),
-          height: Math.max(240, entry.contentRect.height),
-        });
-      }
+      if (rafId !== null) return; // already scheduled this frame
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        for (const entry of entries) {
+          setContainerSize({
+            width: Math.max(240, entry.contentRect.width),
+            height: Math.max(240, entry.contentRect.height),
+          });
+        }
+      });
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const fitScale = Math.min(

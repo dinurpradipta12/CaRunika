@@ -63,8 +63,9 @@ function applyCommonProps(obj: TaggedFabricObject, el: SlideElement, interactive
     lockScalingY: el.locked,
     lockRotation: el.locked,
     shadow: buildShadow(el),
-    objectCaching: false,
-    noScaleCache: true,
+    // objectCaching: ON (default) — Fabric caches each object to an offscreen
+    // canvas, dramatically cutting repaint cost per frame.
+    // noScaleCache: false — regenerate cache on scale so HiDPI stays sharp.
   });
   obj.elementId = el.id;
   obj.elementType = el.type;
@@ -97,8 +98,6 @@ async function createFabricObjectForElement(
       strokeWidth: txt.strokeWidth || 0,
       editable: interactive && !txt.locked,
       splitByGrapheme: false,
-      objectCaching: false,
-      noScaleCache: true,
     }) as TaggedFabricObject;
     applyCommonProps(textbox, txt, interactive);
     return textbox;

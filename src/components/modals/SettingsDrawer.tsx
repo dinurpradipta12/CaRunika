@@ -41,6 +41,9 @@ export function SettingsDrawer({
   initialTab?: DrawerTab;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  // Stable ref so the mount-only event listener always calls the latest onClose
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const setTheme = useSettingsStore((s) => s.setTheme);
@@ -74,40 +77,45 @@ export function SettingsDrawer({
     setNameInput(settings.displayName);
   }, [settings.displayName]);
 
+  // Sync <dialog> open/close state with the `open` prop.
+  // We deliberately do NOT call onClose() inside the native 'close' event
+  // to avoid an infinite loop where React closes the dialog → 'close' fires →
+  // onClose() changes `open` → effect runs again.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (open) {
-      if (!dialog.open && !dialog.hasAttribute('open')) {
+      if (!dialog.open) {
         try {
           dialog.showModal();
         } catch {
-          dialog.setAttribute('open', '');
+          // already open or not in DOM — ignore
         }
       }
-    } else if (dialog.open || dialog.hasAttribute('open')) {
-      try {
-        dialog.close();
-      } catch {
-        dialog.removeAttribute('open');
+    } else {
+      if (dialog.open) {
+        try {
+          dialog.close();
+        } catch {
+          // already closed — ignore
+        }
       }
     }
   }, [open]);
 
+  // Attach event listeners once (not on every open/onClose change).
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    // Escape key → cancel event → call parent onClose
     const handleCancel = (e: Event) => {
       e.preventDefault();
-      onClose();
-    };
-    const handleClose = () => {
-      dialog.returnValue = '';
-      if (open) onClose();
+      onCloseRef.current();
     };
 
+    // Click-outside via backdrop hit-test
     let pressedOutside = false;
     const isOutside = (e: PointerEvent) => {
       const rect = dialog.getBoundingClientRect();
@@ -122,22 +130,21 @@ export function SettingsDrawer({
       pressedOutside = isOutside(e);
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e)) onClose();
+      if (pressedOutside && isOutside(e)) onCloseRef.current();
       pressedOutside = false;
     };
 
     dialog.addEventListener('cancel', handleCancel);
-    dialog.addEventListener('close', handleClose);
     dialog.addEventListener('pointerdown', onPointerDown);
     dialog.addEventListener('pointerup', onPointerUp);
 
     return () => {
       dialog.removeEventListener('cancel', handleCancel);
-      dialog.removeEventListener('close', handleClose);
       dialog.removeEventListener('pointerdown', onPointerDown);
       dialog.removeEventListener('pointerup', onPointerUp);
     };
-  }, [open, onClose]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // mount-only — uses stable ref
 
   const handleCheckProviders = async () => {
     setCheckingAi(true);
