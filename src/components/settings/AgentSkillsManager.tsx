@@ -1,36 +1,71 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { BookOpen, FileUp, Trash2 } from 'lucide-react';
+import { BookOpen, Check, Cloud, FileUp, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import {
+  hydrateAgentSkillsFromCloud,
   loadAgentSkillsState,
   parseSkillMarkdown,
-  saveAgentSkillsState,
+  syncAgentSkillsToCloud,
   type AgentSkillsState,
 } from '@/services/ai/agentSkills';
+import { isSupabaseConfigured } from '@/services/supabase/client';
 import { useToastStore } from '@/stores/useToastStore';
 
 /**
  * Manages AI Skills (Anti-Slop, Editorial Designer, Content Strategist, custom SKILL.md uploads)
- * and custom writing style instructions inside Settings.
+ * and custom writing style instructions inside Settings, with explicit Save & Cloud Sync.
  */
 export function AgentSkillsManager() {
   const pushToast = useToastStore((s) => s.pushToast);
   const skillFileInputRef = useRef<HTMLInputElement | null>(null);
   const [skillsState, setSkillsState] = useState<AgentSkillsState>(() => loadAgentSkillsState());
+  const [draftWritingStyle, setDraftWritingStyle] = useState<string>(() => loadAgentSkillsState().customWritingStyle);
+  const [saving, setSaving] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState(false);
 
   useEffect(() => {
-    const sync = () => setSkillsState(loadAgentSkillsState());
+    const sync = () => {
+      const latest = loadAgentSkillsState();
+      setSkillsState(latest);
+      setDraftWritingStyle(latest.customWritingStyle);
+    };
     window.addEventListener('carousel:ai-skills-updated', sync);
+    void hydrateAgentSkillsFromCloud().then((hydrated) => {
+      setSkillsState(hydrated);
+      setDraftWritingStyle(hydrated.customWritingStyle);
+    });
     return () => window.removeEventListener('carousel:ai-skills-updated', sync);
   }, []);
 
   const updateSkills = (updater: (prev: AgentSkillsState) => AgentSkillsState) => {
     setSkillsState((prev) => {
-      const next = updater(prev);
-      saveAgentSkillsState(next);
+      const next = updater({ ...prev, customWritingStyle: draftWritingStyle });
+      void syncAgentSkillsToCloud(next).then((res) => setCloudSynced(res.cloudSynced));
       return next;
     });
   };
+
+  const handleSaveWritingRules = async () => {
+    setSaving(true);
+    try {
+      const nextState: AgentSkillsState = {
+        ...skillsState,
+        customWritingStyle: draftWritingStyle,
+      };
+      setSkillsState(nextState);
+      const res = await syncAgentSkillsToCloud(nextState);
+      setCloudSynced(res.cloudSynced);
+      pushToast({
+        title: res.cloudSynced ? 'Aturan tersimpan ke Cloud' : 'Aturan tersimpan',
+        description: res.message,
+        variant: 'success',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const isDirty = draftWritingStyle !== skillsState.customWritingStyle;
 
   const handleUploadSkillFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -132,23 +167,52 @@ export function AgentSkillsManager() {
         ))}
       </div>
 
-      <label className="block space-y-1 text-xs">
-        <span className="font-medium text-[var(--text-secondary)]">
-          Aturan Kepenulisan Khusus / Credit Penulis
-        </span>
+      <div className="space-y-2 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="custom-writing-rules-input" className="font-medium text-[var(--text-secondary)]">
+            Aturan Kepenulisan Khusus / Credit Penulis
+          </label>
+          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+            {isDirty ? (
+              <span className="text-amber-600 dark:text-amber-400">Belum disimpan</span>
+            ) : cloudSynced || isSupabaseConfigured() ? (
+              <>
+                <Cloud className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                <span>Sinkron Cloud</span>
+              </>
+            ) : (
+              <>
+                <Check className="h-3 w-3 text-emerald-600" />
+                <span>Tersimpan</span>
+              </>
+            )}
+          </span>
+        </div>
+
         <textarea
-          rows={2}
-          value={skillsState.customWritingStyle}
-          onChange={(e) =>
-            updateSkills((prev) => ({
-              ...prev,
-              customWritingStyle: e.target.value,
-            }))
-          }
+          id="custom-writing-rules-input"
+          rows={3}
+          value={draftWritingStyle}
+          onChange={(e) => setDraftWritingStyle(e.target.value)}
           placeholder="Mis. Pakai bahasa santai aku-kamu, hindari kata klise AI, cantumkan @dinur di slide akhir..."
-          className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+          className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
         />
-      </label>
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] text-[var(--text-muted)]">
+            Berlaku otomatis saat generate konten AI &amp; tersimpan per akun.
+          </span>
+          <Button
+            size="xs"
+            variant={isDirty ? 'primary' : 'outline'}
+            disabled={saving}
+            onClick={() => void handleSaveWritingRules()}
+          >
+            <Save className="h-3 w-3" />
+            <span>{saving ? 'Menyimpan...' : 'Simpan Aturan'}</span>
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

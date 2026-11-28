@@ -4,6 +4,7 @@ import { DEFAULT_CUSTOM_THEME } from '@/constants/themes';
 import { DEFAULT_GEMINI_MODEL, normalizeGeminiModelId } from '@/services/ai/byokStorage';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
+import { hydrateAgentSkillsFromCloud } from '@/services/ai/agentSkills';
 import { ensureAnonymousSession, getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
 import type { AppSettings, AppThemeId, CustomThemeTokens } from '@/types/settings';
 import { isDarkColor } from '@/utils/color';
@@ -259,6 +260,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
               applyThemeToDocument(merged.themeId, merged.customTheme);
               set({ settings: merged, hydrated: true });
               await db.preferences.put({ key: getScopedSettingsKey(cloudKey), value: merged });
+              void hydrateAgentSkillsFromCloud();
               return;
             }
           }
@@ -269,6 +271,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
         }
       }
       set({ hydrated: true });
+      void hydrateAgentSkillsFromCloud();
     },
 
     updateSettings: async (patch) => {

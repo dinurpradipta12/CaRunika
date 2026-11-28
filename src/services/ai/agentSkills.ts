@@ -3,6 +3,12 @@ import { getPromptOnlyProvider } from '@/services/ai/aiService';
 import { importCsvText } from '@/services/import/csvImporter';
 import { extractJsonFromInput } from '@/services/import/jsonImporter';
 import { importTxtScript } from '@/services/import/txtImporter';
+import { localPrefs } from '@/services/storage/localPrefs';
+import {
+  ensureAnonymousSession,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from '@/services/supabase/client';
 import type { AIProjectMetaInput, CanonicalCarouselPayload } from '@/types/ai';
 
 export interface AgentSkill {
@@ -43,6 +49,11 @@ export interface LocalDraftState {
 }
 
 const SKILLS_STORAGE_KEY = 'carousel_studio_agent_skills_v1';
+
+function getScopedSkillsStorageKey(): string {
+  const userId = localPrefs.getWorkspaceUserId();
+  return userId ? `${SKILLS_STORAGE_KEY}:${userId}` : SKILLS_STORAGE_KEY;
+}
 
 export const BUILTIN_AGENT_SKILLS: AgentSkill[] = [
   {
@@ -103,6 +114,25 @@ export const BUILTIN_AGENT_SKILLS: AgentSkill[] = [
   },
 ];
 
+function parseAgentSkillsPayload(parsed: Partial<AgentSkillsState>): AgentSkillsState {
+  const savedMap = new Map<string, AgentSkill>();
+  for (const s of parsed.skills || []) {
+    if (s && typeof s.id === 'string') savedMap.set(s.id, s);
+  }
+
+  const mergedBuiltIns = BUILTIN_AGENT_SKILLS.map((bi) => {
+    const saved = savedMap.get(bi.id);
+    return saved ? { ...bi, enabled: Boolean(saved.enabled) } : { ...bi };
+  });
+  const customSkills = (parsed.skills || []).filter(
+    (s) => s && !s.builtIn && !BUILTIN_AGENT_SKILLS.some((bi) => bi.id === s.id)
+  );
+  return {
+    skills: [...mergedBuiltIns, ...customSkills],
+    customWritingStyle: typeof parsed.customWritingStyle === 'string' ? parsed.customWritingStyle : '',
+  };
+}
+
 export function loadAgentSkillsState(): AgentSkillsState {
   const defaultState: AgentSkillsState = {
     skills: BUILTIN_AGENT_SKILLS.map((s) => ({ ...s })),
@@ -113,25 +143,13 @@ export function loadAgentSkillsState(): AgentSkillsState {
     return defaultState;
   }
   try {
-    const raw = window.localStorage.getItem(SKILLS_STORAGE_KEY);
+    const scopedKey = getScopedSkillsStorageKey();
+    const raw =
+      window.localStorage.getItem(scopedKey) ??
+      (scopedKey !== SKILLS_STORAGE_KEY ? window.localStorage.getItem(SKILLS_STORAGE_KEY) : null);
     if (!raw) return defaultState;
     const parsed = JSON.parse(raw) as Partial<AgentSkillsState>;
-    const savedMap = new Map<string, AgentSkill>();
-    for (const s of parsed.skills || []) {
-      if (s && typeof s.id === 'string') savedMap.set(s.id, s);
-    }
-
-    const mergedBuiltIns = BUILTIN_AGENT_SKILLS.map((bi) => {
-      const saved = savedMap.get(bi.id);
-      return saved ? { ...bi, enabled: Boolean(saved.enabled) } : { ...bi };
-    });
-    const customSkills = (parsed.skills || []).filter(
-      (s) => s && !s.builtIn && !BUILTIN_AGENT_SKILLS.some((bi) => bi.id === s.id)
-    );
-    return {
-      skills: [...mergedBuiltIns, ...customSkills],
-      customWritingStyle: typeof parsed.customWritingStyle === 'string' ? parsed.customWritingStyle : '',
-    };
+    return parseAgentSkillsPayload(parsed);
   } catch {
     return defaultState;
   }
@@ -241,10 +259,121 @@ export function saveSelectedAgentRole(roleId: AgentRoleId): void {
 export function saveAgentSkillsState(state: AgentSkillsState): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    window.localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(getScopedSkillsStorageKey(), JSON.stringify(state));
     window.dispatchEvent(new CustomEvent('carousel:ai-skills-updated'));
   } catch {
     // Ignore storage quota issues
+  }
+}
+
+export interface CloudWritingRulesResult {
+  ok: boolean;
+  cloudSynced: boolean;
+  message: string;
+}
+
+/**
+ * Save custom writing rules & AI skills locally and persist them to Supabase (`profiles.writing_rules` & `ai_skills_config`).
+ */
+export async function syncAgentSkillsToCloud(state: AgentSkillsState): Promise<CloudWritingRulesResult> {
+  saveAgentSkillsState(state);
+
+  if (!isSupabaseConfigured()) {
+    return {
+      ok: true,
+      cloudSynced: false,
+      message: 'Tersimpan di perangkat lokal (Cloud belum dikonfigurasi).',
+    };
+  }
+
+  try {
+    const client = getSupabaseClient();
+    const { user } = await ensureAnonymousSession();
+    if (!client || !user) {
+      return {
+        ok: true,
+        cloudSynced: false,
+        message: 'Tersimpan di perangkat lokal (Sesi cloud belum aktif).',
+      };
+    }
+
+    const workspaceKey = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
+    const { error } = await client.from('profiles').upsert(
+      {
+        id: user.id,
+        display_name: localPrefs.getDisplayName() || 'Creator',
+        workspace_key: workspaceKey,
+        writing_rules: state.customWritingStyle,
+        ai_skills_config: {
+          skills: state.skills,
+          customWritingStyle: state.customWritingStyle,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+      { onConflict: 'id' }
+    );
+
+    if (error) {
+      return {
+        ok: true,
+        cloudSynced: false,
+        message: `Tersimpan lokal, gagal sinkron cloud: ${error.message}`,
+      };
+    }
+
+    return {
+      ok: true,
+      cloudSynced: true,
+      message: 'Aturan kepenulisan & AI skills tersimpan ke Cloud.',
+    };
+  } catch (err) {
+    return {
+      ok: true,
+      cloudSynced: false,
+      message: err instanceof Error ? `Tersimpan lokal (${err.message})` : 'Tersimpan lokal.',
+    };
+  }
+}
+
+/**
+ * Pull user's saved writing rules & AI skills from Supabase (`public.profiles`) when available.
+ */
+export async function hydrateAgentSkillsFromCloud(): Promise<AgentSkillsState> {
+  const localState = loadAgentSkillsState();
+  if (!isSupabaseConfigured()) return localState;
+
+  try {
+    const client = getSupabaseClient();
+    const { user } = await ensureAnonymousSession();
+    if (!client || !user) return localState;
+
+    const { data, error } = await client
+      .from('profiles')
+      .select('writing_rules, ai_skills_config')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (error || !data) return localState;
+
+    const cloudConfig =
+      data.ai_skills_config && typeof data.ai_skills_config === 'object'
+        ? (data.ai_skills_config as Partial<AgentSkillsState>)
+        : {};
+    const cloudWriting =
+      typeof data.writing_rules === 'string' && data.writing_rules.trim().length > 0
+        ? data.writing_rules
+        : typeof cloudConfig.customWritingStyle === 'string'
+          ? cloudConfig.customWritingStyle
+          : '';
+
+    const merged = parseAgentSkillsPayload({
+      skills: Array.isArray(cloudConfig.skills) && cloudConfig.skills.length > 0 ? cloudConfig.skills : localState.skills,
+      customWritingStyle: cloudWriting || localState.customWritingStyle,
+    });
+    saveAgentSkillsState(merged);
+    return merged;
+  } catch {
+    return localState;
   }
 }
 

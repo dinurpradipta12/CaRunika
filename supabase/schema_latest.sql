@@ -25,10 +25,14 @@ create table if not exists public.profiles (
   display_name text not null default 'Creator',
   workspace_key text,
   preferences jsonb not null default '{}'::jsonb,
+  writing_rules text not null default '',
+  ai_skills_config jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now())
 );
 alter table public.profiles add column if not exists workspace_key text;
+alter table public.profiles add column if not exists writing_rules text not null default '';
+alter table public.profiles add column if not exists ai_skills_config jsonb not null default '{}'::jsonb;
 create unique index if not exists idx_profiles_workspace_key on public.profiles(workspace_key) where workspace_key is not null;
 
 -- 2. brands
