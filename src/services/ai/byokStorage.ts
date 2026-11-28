@@ -132,7 +132,54 @@ export function normalizeGeminiModelId(rawModel?: string): string {
   return clean;
 }
 
+export function isGeminiInteractionsModel(modelId: string): boolean {
+  return /^gemini-4/i.test((modelId || '').trim().replace(/^models\//i, ''));
+}
+
+export function extractGeminiInteractionText(data: unknown): string {
+  const payload = data as {
+    output_text?: unknown;
+    outputs?: Array<{ type?: string; text?: string; content?: Array<{ type?: string; text?: string }> }>;
+    steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  } | null;
+  if (!payload) return '';
+
+  if (typeof payload.output_text === 'string' && payload.output_text.trim()) {
+    return payload.output_text;
+  }
+
+  if (Array.isArray(payload.outputs)) {
+    const texts: string[] = [];
+    for (const out of payload.outputs) {
+      if (typeof out?.text === 'string' && out.text) {
+        texts.push(out.text);
+      } else if (Array.isArray(out?.content)) {
+        for (const c of out.content) {
+          if (typeof c?.text === 'string' && c.text) texts.push(c.text);
+        }
+      }
+    }
+    if (texts.length > 0) return texts.join('\n');
+  }
+
+  if (Array.isArray(payload.steps)) {
+    const modelTexts: string[] = [];
+    for (const step of payload.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        for (const part of step.content) {
+          if (typeof part?.text === 'string' && part.text) modelTexts.push(part.text);
+        }
+      }
+    }
+    if (modelTexts.length > 0) return modelTexts.join('\n');
+  }
+
+  return String(payload.candidates?.[0]?.content?.parts?.[0]?.text || '');
+}
+
 function scoreGeminiModelPriority(id: string): number {
+  if (/^gemini-4(?:-hydrogen)?/i.test(id)) return 110;
   if (/^gemini-3(?:\.\d+)?-flash(?:-preview)?$/i.test(id)) return 100;
   if (/^gemini-3\.1-pro(?:-preview)?$/i.test(id)) return 95;
   if (/^gemini-3(?:\.\d+)?-pro(?:-preview)?$/i.test(id)) return 90;
@@ -160,7 +207,7 @@ function extractGeminiAvailableModels(payload: unknown): DiscoveredModelOption[]
 
     if (
       Array.isArray(item.supportedGenerationMethods) &&
-      !item.supportedGenerationMethods.includes('generateContent')
+      !item.supportedGenerationMethods.some((m) => m === 'generateContent' || m === 'interactions')
     ) {
       continue;
     }
@@ -540,6 +587,70 @@ export async function callDirectBrowserAI(options: {
   try {
     if (provider === 'gemini') {
       const targetModel = normalizeGeminiModelId(model);
+
+      if (isGeminiInteractionsModel(targetModel)) {
+        let interactionInput: unknown;
+        if (turns && turns.length > 0) {
+          interactionInput =
+            turns.length === 1
+              ? turns[0].content
+              : turns.map((t) => ({
+                  role: t.role === 'assistant' ? 'model' : 'user',
+                  content: t.content,
+                }));
+        } else if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
+          const [meta, imgData] = imageDataUrl.split(',');
+          const mimeType = meta.replace(/^data:(.*);base64$/, '$1') || 'image/png';
+          interactionInput = [
+            { type: 'text', text: prompt || '' },
+            { type: 'image', mime_type: mimeType, data: imgData || '' },
+          ];
+        } else {
+          interactionInput = prompt || '';
+        }
+
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: JSON.stringify({
+            model: targetModel,
+            system_instruction: systemPrompt || undefined,
+            input: interactionInput,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 429) {
+          throw new AIProviderError({
+            code: 'QUOTA_EXCEEDED',
+            provider,
+            message: 'Kuota Gemini habis atau rate limit tercapai.',
+            retryable: true,
+          });
+        }
+        if (res.status === 401 || res.status === 403) {
+          throw new AIProviderError({
+            code: 'API_KEY_MISSING',
+            provider,
+            message: 'API key Gemini tidak valid atau akses ditolak.',
+            retryable: false,
+          });
+        }
+        if (!res.ok) {
+          throw new AIProviderError({
+            code: res.status === 404 ? 'MODEL_UNAVAILABLE' : 'REQUEST_FAILED',
+            provider,
+            message: data?.error?.message || `Gemini Interactions error (${res.status})`,
+            retryable: res.status >= 500,
+          });
+        }
+
+        updateStoredProviderQuota(provider, extractQuotaTelemetry(res.headers, data, prevQuota));
+        return extractGeminiInteractionText(data);
+      }
 
       const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> =
         turns && turns.length > 0

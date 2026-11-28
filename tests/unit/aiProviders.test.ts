@@ -12,6 +12,7 @@ import {
 } from '@/services/ai/agentSkills';
 import { getPromptOnlyProvider, resolveActiveAIProvider } from '@/services/ai/aiService';
 import {
+  callDirectBrowserAI,
   clearAllStoredProviderKeys,
   CLOUD_PROVIDER_CATALOG,
   getStoredProviderRecord,
@@ -397,6 +398,52 @@ describe('AI Provider Architecture & Prompt Mode', () => {
       expect(fallbackParsed.clarifyQuestions[1].label).toBe('Gaya Bahasa');
     } finally {
       clearAllStoredProviderKeys();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('routes gemini-4-hydrogen through Google Gemini Interactions API (/v1beta/interactions)', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
+      expect(headers.get('x-goog-api-key')).toBe('test-g4-key');
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        model?: string;
+        input?: unknown;
+        system_instruction?: string;
+      };
+      expect(body.model).toBe('gemini-4-hydrogen');
+      expect(body.input).toBe('Explain how AI works in a few words');
+      expect(body.system_instruction).toBe('Be concise');
+
+      return new Response(
+        JSON.stringify({
+          id: 'interaction_123',
+          model: 'gemini-4-hydrogen',
+          steps: [
+            { type: 'user_input', content: [{ type: 'text', text: 'Explain how AI works in a few words' }] },
+            {
+              type: 'model_output',
+              content: [{ type: 'text', text: 'AI learns patterns from data to make predictions.' }],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    try {
+      const output = await callDirectBrowserAI({
+        provider: 'gemini',
+        apiKey: 'test-g4-key',
+        model: 'gemini-4-hydrogen',
+        prompt: 'Explain how AI works in a few words',
+        systemPrompt: 'Be concise',
+      });
+      expect(output).toBe('AI learns patterns from data to make predictions.');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
       vi.restoreAllMocks();
     }
   });

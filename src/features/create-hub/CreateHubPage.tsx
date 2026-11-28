@@ -228,6 +228,7 @@ const PROMPT_FORMAT_TABS: Array<{ fmt: PromptOutputFormat; label: string }> = [
 ];
 
 const MODEL_META_LABELS: Record<string, { label: string; badge: string }> = {
+  'gemini-4-hydrogen': { label: 'Gemini 4 Hydrogen', badge: 'New' },
   'gemini-3-flash-preview': { label: 'Gemini 3 Flash', badge: 'Fast' },
   'gemini-3.1-pro-preview': { label: 'Gemini 3.1 Pro', badge: 'Pro' },
   'gemini-3.1-flash-lite-preview': { label: 'Gemini 3.1 Flash Lite', badge: 'Light' },
@@ -522,6 +523,15 @@ export default function CreateHubPage() {
               model: item.id,
               label: known?.label || item.label,
               badge: known?.badge || inferredBadge,
+            });
+          }
+          if (!discovered.some((m) => m.id === 'gemini-4-hydrogen')) {
+            availableCloud.push({
+              key: 'gemini:gemini-4-hydrogen',
+              provider: 'gemini',
+              model: 'gemini-4-hydrogen',
+              label: MODEL_META_LABELS['gemini-4-hydrogen'].label,
+              badge: MODEL_META_LABELS['gemini-4-hydrogen'].badge,
             });
           }
           continue;

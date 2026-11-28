@@ -29,7 +29,7 @@ import {
 } from '../types';
 
 export const PROVIDER_MODELS: Record<Exclude<AIProviderId, 'prompt-only'>, string[]> = {
-  gemini: ['gemini-3-flash-preview', 'gemini-3.1-pro-preview', 'gemini-2.5-flash'],
+  gemini: ['gemini-4-hydrogen', 'gemini-3-flash-preview', 'gemini-3.1-pro-preview', 'gemini-2.5-flash'],
   openai: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'],
   anthropic: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest'],
   grok: ['grok-3-mini', 'grok-3-latest', 'grok-2-vision-1212'],

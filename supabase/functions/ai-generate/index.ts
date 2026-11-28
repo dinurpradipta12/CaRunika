@@ -53,6 +53,61 @@ async function callAIProvider(options: {
   try {
     if (provider === 'gemini') {
       const targetModel = (model || 'gemini-3-flash-preview').replace(/^models\//i, '');
+
+      if (/^gemini-4/i.test(targetModel)) {
+        const interactionInput =
+          imageDataUrl && imageDataUrl.startsWith('data:image/')
+            ? [
+                { type: 'text', text: prompt },
+                {
+                  type: 'image',
+                  mime_type: imageDataUrl.split(',')[0].replace(/^data:(.*);base64$/, '$1') || 'image/png',
+                  data: imageDataUrl.split(',')[1] || '',
+                },
+              ]
+            : prompt;
+
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify({
+            model: targetModel,
+            system_instruction: systemPrompt || undefined,
+            input: interactionInput,
+          }),
+        });
+        if (res.status === 429) {
+          return { code: 'QUOTA_EXCEEDED', status: 429, error: 'Gemini quota exceeded.' };
+        }
+        const data = await res.json();
+        if (!res.ok) {
+          return {
+            code: res.status === 404 ? 'MODEL_UNAVAILABLE' : 'REQUEST_FAILED',
+            status: res.status,
+            error: data?.error?.message || 'Gemini Interactions request failed.',
+          };
+        }
+        let text = typeof data?.output_text === 'string' ? data.output_text : '';
+        if (!text && Array.isArray(data?.outputs)) {
+          text = data.outputs
+            .map((o: { text?: string }) => (typeof o?.text === 'string' ? o.text : ''))
+            .filter(Boolean)
+            .join('\n');
+        }
+        if (!text && Array.isArray(data?.steps)) {
+          text = data.steps
+            .filter((s: { type?: string }) => s?.type === 'model_output')
+            .flatMap((s: { content?: Array<{ text?: string }> }) => s.content || [])
+            .map((p: { text?: string }) => (typeof p?.text === 'string' ? p.text : ''))
+            .filter(Boolean)
+            .join('\n');
+        }
+        return { text };
+      }
+
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         targetModel
       )}:generateContent`;
