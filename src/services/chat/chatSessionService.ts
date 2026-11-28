@@ -91,7 +91,10 @@ async function pushChatSessionToSupabase(record: ChatSessionRecord): Promise<boo
         workspace_key: workspaceKey,
         title: record.title,
         messages: record.messages,
-        local_draft: record.localDraft,
+        local_draft: {
+          ...record.localDraft,
+          ...(record.ideationTree ? { __ideationTree: record.ideationTree } : {}),
+        },
         preview_data: record.previewData,
         selected_template_id: record.selectedTemplateId,
         aspect_ratio: record.aspectRatio,
@@ -176,6 +179,14 @@ export async function loadActiveChatSessions(): Promise<ChatSessionRecord[]> {
 
         if (!error && Array.isArray(data)) {
           for (const row of data) {
+            const rawDraft =
+              row.local_draft && typeof row.local_draft === 'object'
+                ? { ...(row.local_draft as Record<string, unknown>) }
+                : {};
+            const restoredTree =
+              (rawDraft.__ideationTree as ChatSessionRecord['ideationTree']) || null;
+            delete rawDraft.__ideationTree;
+
             const cloudRec: ChatSessionRecord = {
               id: String(row.id),
               ownerId:
@@ -184,8 +195,9 @@ export async function loadActiveChatSessions(): Promise<ChatSessionRecord[]> {
                   : activeOwnerId,
               title: String(row.title || 'Sesi Cozel'),
               messages: Array.isArray(row.messages) ? row.messages : [],
-              localDraft: (row.local_draft as ChatSessionRecord['localDraft']) || {},
+              localDraft: rawDraft as ChatSessionRecord['localDraft'],
               previewData: (row.preview_data as ChatSessionRecord['previewData']) || null,
+              ideationTree: restoredTree,
               selectedTemplateId: String(row.selected_template_id || 'tpl-monochrome-ink'),
               aspectRatio: (row.aspect_ratio as ChatSessionRecord['aspectRatio']) || '4:5',
               createdAt: String(row.created_at || row.updated_at || nowIso),

@@ -26,6 +26,7 @@ export interface PreferenceRecord {
 }
 
 import type { CanonicalCarouselPayload } from '@/types/ai';
+import type { ContentIdeationTree } from '@/types/ideation';
 import type { LocalDraftState } from '@/services/ai/agentSkills';
 
 export interface StoredChatMessage {
@@ -47,6 +48,7 @@ export interface ChatSessionRecord {
   messages: StoredChatMessage[];
   localDraft: LocalDraftState;
   previewData: CanonicalCarouselPayload | null;
+  ideationTree?: ContentIdeationTree | null;
   selectedTemplateId: string;
   aspectRatio: AspectRatioKey;
   createdAt: string;

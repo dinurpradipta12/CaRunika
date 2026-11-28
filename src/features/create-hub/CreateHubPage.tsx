@@ -13,7 +13,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
@@ -51,6 +51,7 @@ import { ThemeCompactPill } from '@/components/common/ThemeSwatch';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { FONT_PAIRING_PRESETS } from '@/constants/fonts';
 import { BUILT_IN_TEMPLATES, resolveThemeSlideAppearance } from '@/constants/templates';
+import { ContentIdeationBoard } from '@/features/ideation/ContentIdeationBoard';
 import {
   buildSlidesFromCanonical,
   LAYOUT_DEFINITIONS,
@@ -71,6 +72,18 @@ import {
   type ClarifyQuestionItem,
   type LocalDraftState,
 } from '@/services/ai/agentSkills';
+import {
+  buildIdeationStarterQuestions,
+  buildIdeationSystemPrompt,
+  buildLineagePromptForScript,
+  buildLocalAnglesForTopic,
+  buildSpecificExpansionPrompt,
+  computeIdeationAudit,
+  extractIdeationTreeFromReply,
+  isIdeationIntent,
+  mergeExpandedSpecifics,
+  runLocalIdeationTurn,
+} from '@/services/ai/ideationEngine';
 import { AI_PROVIDER_REGISTRY, getPromptOnlyProvider } from '@/services/ai/aiService';
 import {
   CLOUD_PROVIDER_CATALOG,
@@ -84,7 +97,7 @@ import {
 } from '@/services/ai/prompts/promptBuilder';
 import { PROVIDER_MODELS } from '@/services/ai/providers/EdgeAIProvider';
 import type { AIChatTurn } from '@/services/ai/types';
-import { executeExport, exportBatchProjectsToZip } from '@/services/export/exportEngine';
+import { exportBatchProjectsToZip } from '@/services/export/exportEngine';
 import { exportProjectToPptx } from '@/services/export/pptxExporter';
 import { getAllAvailableFonts } from '@/services/fonts/fontService';
 import {
@@ -114,18 +127,19 @@ import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { FontRecord } from '@/types/domain';
+import type { ContentIdeationTree, IdeationLineage } from '@/types/ideation';
 import type { AspectRatioKey, LayoutId, Project } from '@/types/project';
 import type { AIProviderId } from '@/types/settings';
 import { cn } from '@/utils/cn';
 import { createId } from '@/utils/id';
-import { generateProjectThumbnail, generateSlideThumbnailSvg } from '@/utils/thumbnail';
-import { formatRelativeDate, getTimeGreeting } from '@/utils/time';
+import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
+import { getTimeGreeting } from '@/utils/time';
 
 const EmbeddedCarouselEditor = lazy(
   () => import('@/features/carousel-editor/CarouselEditorPage')
 );
 
-type RightStageView = 'carousel' | 'grid' | 'decks';
+type RightStageView = 'carousel' | 'ideation';
 
 interface ConnectedModelOption {
   key: string;
@@ -189,6 +203,11 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     command: '/brief',
     label: '/brief',
     description: 'Mulai sesi diskusi terpandu (topik, objective, pillar & gaya khusus)',
+  },
+  {
+    command: '/ideation',
+    label: '/ideation',
+    description: 'Bangun bagan Content Ideation (Niche -> Pillar -> 100+ Ide Spesifik)',
   },
   {
     command: '/skill',
@@ -363,13 +382,12 @@ export default function CreateHubPage() {
   const displayName = useSettingsStore((s) => s.settings.displayName);
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
-  const projects = useProjectsStore((s) => s.projects);
   const createFromCanonical = useProjectsStore((s) => s.createFromCanonical);
   const createBlankProject = useProjectsStore((s) => s.createBlankProject);
   const saveProject = useProjectsStore((s) => s.saveProject);
   const pushToast = useToastStore((s) => s.pushToast);
 
-  // Conversational Agent + AI Skills + 24h Session Memory state
+  // Conversational Agent + AI Skills + Content Ideation + 24h Session Memory state
   const [activeSessionId, setActiveSessionId] = useState<string>(() => createId('chat'));
   const [sessionCreatedAt, setSessionCreatedAt] = useState<string>(() => new Date().toISOString());
   const [chatHistory, setChatHistory] = useState<ChatSessionRecord[]>([]);
@@ -377,6 +395,13 @@ export default function CreateHubPage() {
   const [historyHydrated, setHistoryHydrated] = useState(false);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [localDraft, setLocalDraft] = useState<LocalDraftState>({});
+  const [ideationTree, setIdeationTree] = useState<ContentIdeationTree | null>(null);
+  const [ideationMode, setIdeationMode] = useState<boolean>(false);
+  const [expandingIdeation, setExpandingIdeation] = useState<boolean>(false);
+  const activeIdeationIdeaIdRef = useRef<string | null>(null);
+  const activeLocalAngleCtxRef = useRef<{ topic: string; platform: string; summary: string } | null>(
+    null
+  );
   const [skillsState, setSkillsState] = useState<AgentSkillsState>(() => loadAgentSkillsState());
   const [activeRoleId, setActiveRoleId] = useState<AgentRoleId>(() => loadSelectedAgentRole());
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -718,6 +743,7 @@ export default function CreateHubPage() {
           setMessages(restoredMsgs);
           setLocalDraft(latest.localDraft || {});
           setPreviewData(latest.previewData || null);
+          setIdeationTree(latest.ideationTree || null);
           if (
             latest.selectedTemplateId &&
             BUILT_IN_TEMPLATES.some((t) => t.id === latest.selectedTemplateId)
@@ -743,7 +769,7 @@ export default function CreateHubPage() {
   useEffect(() => {
     if (!historyHydrated) return;
     if (messages.some((m) => m.role === 'assistant' && m.kind === 'thinking')) return;
-    if (messages.length === 0 && !previewData) return;
+    if (messages.length === 0 && !previewData && !ideationTree) return;
 
     const timerId = window.setTimeout(() => {
       const serializableMessages: StoredChatMessage[] = messages
@@ -780,6 +806,7 @@ export default function CreateHubPage() {
         messages: serializableMessages,
         localDraft,
         previewData,
+        ideationTree,
         selectedTemplateId,
         aspectRatio,
         createdAt: sessionCreatedAt,
@@ -796,6 +823,7 @@ export default function CreateHubPage() {
     messages,
     localDraft,
     previewData,
+    ideationTree,
     selectedTemplateId,
     aspectRatio,
   ]);
@@ -1395,10 +1423,77 @@ export default function CreateHubPage() {
     }, 220);
   };
 
+  const markIdeaScripted = useCallback((ideaId: string) => {
+    setIdeationTree((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        values: prev.values.map((v) => ({
+          ...v,
+          pillars: v.pillars.map((p) => ({
+            ...p,
+            generics: p.generics.map((g) => ({
+              ...g,
+              specificIdeas: g.specificIdeas.map((s) =>
+                s.id === ideaId ? { ...s, status: 'scripted' } : s
+              ),
+            })),
+          })),
+        })),
+      };
+    });
+  }, []);
+
+  const handleToggleIdeationStatus = useCallback((ideaId: string) => {
+    setIdeationTree((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        values: prev.values.map((v) => ({
+          ...v,
+          pillars: v.pillars.map((p) => ({
+            ...p,
+            generics: p.generics.map((g) => ({
+              ...g,
+              specificIdeas: g.specificIdeas.map((s) =>
+                s.id === ideaId
+                  ? { ...s, status: s.status === 'scripted' ? 'ready' : 'scripted' }
+                  : s
+              ),
+            })),
+          })),
+        })),
+      };
+    });
+  }, []);
+
   // Natural conversational AI Agent turn (strictly uses selected cloud LLM when chosen, else Built-in Agent)
-  const handleConversationalChatTurn = async (userMessage: string) => {
+  const handleConversationalChatTurn = async (
+    userMessage: string,
+    opts?: {
+      forceScriptMode?: boolean;
+      forceIdeationMode?: boolean;
+      localAngleLineage?: IdeationLineage;
+      localDirectScriptLineage?: IdeationLineage;
+      localAnglePlatform?: string;
+    }
+  ) => {
     const cleanText = userMessage.trim();
     if (!cleanText) return;
+
+    const wantsScriptGeneration =
+      Boolean(opts?.forceScriptMode || opts?.localAngleLineage || opts?.localDirectScriptLineage) ||
+      Boolean(activeLocalAngleCtxRef.current) ||
+      /\b(buatkan\s+script|generate\s+script|jadikan\s+carousel|revisi\s+slide|slide\s+\d+)\b/i.test(
+        cleanText
+      );
+    const shouldUseIdeation = Boolean(
+      opts?.forceIdeationMode || (!wantsScriptGeneration && (ideationMode || isIdeationIntent(cleanText)))
+    );
+
+    if (shouldUseIdeation) {
+      setIdeationMode(true);
+    }
 
     const thinkId = createMessageId('a-think');
     const priorTurns: AIChatTurn[] = messages
@@ -1423,7 +1518,9 @@ export default function CreateHubPage() {
         id: thinkId,
         role: 'assistant',
         kind: 'thinking',
-        label: 'Cozel Agent is Typing ....',
+        label: shouldUseIdeation
+          ? 'Cozel Ideation Engine sedang menyusun strategi...'
+          : 'Cozel Agent is Typing ....',
       },
     ]);
 
@@ -1433,7 +1530,97 @@ export default function CreateHubPage() {
       let clarifyQuestions: ClarifyQuestionItem[] | undefined;
       let isError = false;
 
-      if (activeModelOption.provider !== 'prompt-only') {
+      if (shouldUseIdeation) {
+        if (activeModelOption.provider !== 'prompt-only') {
+          const provider = AI_PROVIDER_REGISTRY[activeModelOption.provider];
+          if (!provider.chat) {
+            isError = true;
+            replyText = `Model ${activeModelOption.label} tidak mendukung mode chat langsung. Pilih model lain atau gunakan Cozel Agent.`;
+          } else {
+            try {
+              const ideationPrompt = buildIdeationSystemPrompt({
+                skills: skillsState.skills,
+                customWritingStyle: skillsState.customWritingStyle,
+                creatorName: displayName,
+                roleId: activeRoleId,
+              });
+              const rawReply = await provider.chat(fullTurns, ideationPrompt, activeModelOption.model);
+              const extracted = extractIdeationTreeFromReply(rawReply);
+              replyText = extracted.cleanReplyText;
+              clarifyQuestions =
+                extracted.clarifyQuestions.length > 0 ? extracted.clarifyQuestions : undefined;
+
+              if (extracted.ideationTree) {
+                let nextTree = extracted.ideationTree;
+                setIdeationTree(nextTree);
+                setRightView('ideation');
+
+                const underFilledPillars: Array<{
+                  value: (typeof nextTree.values)[number];
+                  pillar: (typeof nextTree.values)[number]['pillars'][number];
+                }> = [];
+                for (const val of nextTree.values) {
+                  for (const pil of val.pillars) {
+                    if (
+                      pil.generics.some(
+                        (g) => g.specificIdeas.length < nextTree.targetCounts.specificsPerGeneric
+                      )
+                    ) {
+                      underFilledPillars.push({ value: val, pillar: pil });
+                    }
+                  }
+                }
+
+                if (underFilledPillars.length > 0 && computeIdeationAudit(nextTree).specificsCount < 100) {
+                  setExpandingIdeation(true);
+                  try {
+                    for (const item of underFilledPillars) {
+                      const expandPrompt = buildSpecificExpansionPrompt(
+                        nextTree,
+                        item.value,
+                        item.pillar,
+                        nextTree.targetCounts.specificsPerGeneric
+                      );
+                      const expandReply = await provider.chat(
+                        [{ role: 'user', content: expandPrompt }],
+                        ideationPrompt,
+                        activeModelOption.model
+                      );
+                      nextTree = mergeExpandedSpecifics(nextTree, item.pillar.id, expandReply);
+                      setIdeationTree(nextTree);
+                    }
+                  } catch {
+                    // Keep the generated partial tree if incremental expansion hits rate limit
+                  } finally {
+                    setExpandingIdeation(false);
+                  }
+                }
+
+                const audit = computeIdeationAudit(nextTree);
+                replyText = `${replyText}\n\n**Audit Bagan Ideation (${nextTree.planId}):** ${audit.valuesCount} Content Value • ${audit.pillarsCount} Pillar • ${audit.genericsCount} Generic • **${audit.specificsCount} Specific Content** unik siap diklik di tab **Content Ideation** sebelah kanan.`;
+                setIdeationMode(false);
+                clarifyQuestions = undefined;
+              }
+            } catch (err) {
+              isError = true;
+              const errMsg = err instanceof Error ? err.message : 'Koneksi ke model AI gagal.';
+              replyText = `Gagal mendapatkan respons dari ${activeModelOption.label}: ${errMsg}\n\nPastikan API Key & kuota/billing provider aktif di Settings, atau ganti ke model lain yang terhubung.`;
+            }
+          }
+        } else {
+          const localIdeation = runLocalIdeationTurn({
+            userMessage: cleanText,
+            existingTree: ideationTree,
+          });
+          replyText = localIdeation.replyText;
+          clarifyQuestions = localIdeation.clarifyQuestions;
+          if (localIdeation.ideationTree) {
+            setIdeationTree(localIdeation.ideationTree);
+            setRightView('ideation');
+            setIdeationMode(false);
+          }
+        }
+      } else if (activeModelOption.provider !== 'prompt-only') {
         const provider = AI_PROVIDER_REGISTRY[activeModelOption.provider];
         if (!provider.chat) {
           isError = true;
@@ -1459,9 +1646,30 @@ export default function CreateHubPage() {
             payload = null;
           }
         }
+      } else if (opts?.localAngleLineage) {
+        const platform = opts.localAnglePlatform || 'Instagram';
+        const { value, pillar, generic, idea } = opts.localAngleLineage;
+        activeLocalAngleCtxRef.current = {
+          topic: idea.title,
+          platform,
+          summary: `Pillar: ${pillar.name} | Value: ${value.name} (${idea.primaryFunnel}) | Generic: ${generic.name}`,
+        };
+        replyText = `Siap! Aku sudah membaca alur penuh ide **${idea.id}** (${value.name} / ${idea.primaryFunnel} -> ${pillar.name} -> ${generic.name}).\n\nPilih **Angle** strategis dan jumlah slide di bawah untuk **${platform}**, nanti script langsung kugenerate ke Live Preview:`;
+        clarifyQuestions = buildLocalAnglesForTopic(idea.title, platform);
       } else {
+        let localInputText = cleanText;
+        if (opts?.localDirectScriptLineage) {
+          const { pillar, idea, value } = opts.localDirectScriptLineage;
+          const plat = opts.localAnglePlatform || 'Instagram';
+          localInputText = `Topik baru: ${idea.title}. Pillar: ${pillar.name}. Objective: ${value.name} ${idea.primaryFunnel}. Platform: ${plat} 7 slide. Angle: ${idea.angle || 'Problem-Solution'}. Langsung buatkan script sekarang`;
+        } else if (activeLocalAngleCtxRef.current) {
+          const ctx = activeLocalAngleCtxRef.current;
+          activeLocalAngleCtxRef.current = null;
+          localInputText = `Topik baru: ${ctx.topic}. ${ctx.summary}. Platform: ${ctx.platform}. ${cleanText}. Langsung buatkan script sekarang`;
+        }
+
         const localRes = await runLocalConversationalTurn({
-          userMessage: cleanText,
+          userMessage: localInputText,
           draft: localDraft,
           customWritingStyle: skillsState.customWritingStyle,
           creatorName: displayName,
@@ -1494,6 +1702,10 @@ export default function CreateHubPage() {
         setRightView('carousel');
         payload = finalPayload;
         clarifyQuestions = undefined;
+        if (activeIdeationIdeaIdRef.current) {
+          markIdeaScripted(activeIdeationIdeaIdRef.current);
+          activeIdeationIdeaIdRef.current = null;
+        }
       }
 
       setMessages((prev) =>
@@ -1516,6 +1728,29 @@ export default function CreateHubPage() {
     }
   };
 
+  const handleSelectIdeaForAngles = (lineage: IdeationLineage, platform: string) => {
+    activeIdeationIdeaIdRef.current = lineage.idea.id;
+    setIdeationMode(false);
+    const prompt = buildLineagePromptForScript(lineage, { platform, mode: 'angles' });
+    void handleConversationalChatTurn(prompt, {
+      forceScriptMode: true,
+      localAngleLineage: lineage,
+      localAnglePlatform: platform,
+    });
+  };
+
+  const handleSelectIdeaDirectScript = (lineage: IdeationLineage, platform: string) => {
+    activeIdeationIdeaIdRef.current = lineage.idea.id;
+    setIdeationMode(false);
+    activeLocalAngleCtxRef.current = null;
+    const prompt = buildLineagePromptForScript(lineage, { platform, mode: 'direct-script' });
+    void handleConversationalChatTurn(prompt, {
+      forceScriptMode: true,
+      localDirectScriptLineage: lineage,
+      localAnglePlatform: platform,
+    });
+  };
+
   const executeSlashCommand = (commandInput: string) => {
     const trimmedCmd = commandInput.trim();
     const cmd = trimmedCmd.toLowerCase();
@@ -1527,11 +1762,33 @@ export default function CreateHubPage() {
       setSessionCreatedAt(new Date().toISOString());
       setMessages([]);
       setLocalDraft({});
+      setIdeationTree(null);
+      setIdeationMode(false);
+      activeIdeationIdeaIdRef.current = null;
+      activeLocalAngleCtxRef.current = null;
       setRawInput('');
       setFileName('');
       setScriptPanelOpen(false);
       setBatchMode(false);
       clearParsedPreview();
+      return;
+    }
+    if (cmd === '/ideation') {
+      setRawInput('');
+      setBatchMode(false);
+      setIdeationMode(true);
+      setRightView('ideation');
+      setMessages((prev) => [
+        ...prev,
+        { id: createMessageId('u'), role: 'user', text: '/ideation' },
+        {
+          id: createMessageId('a-ideation'),
+          role: 'assistant',
+          kind: 'chat',
+          text: 'Siap! Yuk kita bangun peta **Content Ideation** (dari Niche Utama -> 3 Produk Nyata -> Content Value × Funnel -> Pillar -> Generic -> **100+ Specific Content**) di sebelah kanan.\n\nIsi 4 poin brief singkat di bawah ya supaya hasilnya akurat untuk bisnismu:',
+          clarifyQuestions: buildIdeationStarterQuestions(),
+        },
+      ]);
       return;
     }
     if (cmd === '/sample' || cmd === '/csv') {
@@ -1616,7 +1873,7 @@ export default function CreateHubPage() {
         id: createMessageId('a-help'),
         role: 'assistant',
         kind: 'chat',
-        text: 'Perintah cepat yang bisa kamu pakai: `/prompt`, `/brief`, `/canva`, `/skill`, `/style <aturan>`, `/sample`, `/batch`, `/blank`, atau `/clear`. Atau langsung ketik pesan bebas saja di sini!',
+        text: 'Perintah cepat yang bisa kamu pakai: `/ideation`, `/prompt`, `/brief`, `/canva`, `/skill`, `/style <aturan>`, `/sample`, `/batch`, `/blank`, atau `/clear`. Atau langsung ketik pesan bebas saja di sini!',
       },
     ]);
     setRawInput('');
@@ -1798,7 +2055,6 @@ export default function CreateHubPage() {
     }
   };
 
-  const recentDecks = projects.filter((p) => p.status !== 'archived').slice(0, 8);
   const enabledSkillsCount = skillsState.skills.filter((s) => s.enabled).length;
   const activeRole =
     BUILTIN_AGENT_ROLES.find((r) => r.id === activeRoleId) || BUILTIN_AGENT_ROLES[0];
@@ -1988,6 +2244,8 @@ export default function CreateHubPage() {
                                   setMessages(restoredMsgs);
                                   setLocalDraft(sess.localDraft || {});
                                   setPreviewData(sess.previewData || null);
+                                  setIdeationTree(sess.ideationTree || null);
+                                  setIdeationMode(false);
                                   if (
                                     sess.selectedTemplateId &&
                                     BUILT_IN_TEMPLATES.some((t) => t.id === sess.selectedTemplateId)
@@ -3053,17 +3311,27 @@ export default function CreateHubPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Live Preview
+                {rightView === 'ideation' ? 'Content Ideation Map' : 'Live Preview'}
               </h2>
-              {detectedFormat !== 'unknown' ? (
-                <Badge tone="accent">Detected: {detectedFormat.toUpperCase()}</Badge>
-              ) : null}
-              {previewData ? (
-                <Badge tone="success">
-                  {previewData.slides.length} slides • {previewData.project.title}
+              {rightView === 'carousel' ? (
+                <>
+                  {detectedFormat !== 'unknown' ? (
+                    <Badge tone="accent">Detected: {detectedFormat.toUpperCase()}</Badge>
+                  ) : null}
+                  {previewData ? (
+                    <Badge tone="success">
+                      {previewData.slides.length} slides • {previewData.project.title}
+                    </Badge>
+                  ) : (
+                    <Badge tone="neutral">Menunggu Script</Badge>
+                  )}
+                </>
+              ) : ideationTree ? (
+                <Badge tone="accent">
+                  {computeIdeationAudit(ideationTree).specificsCount} ide spesifik
                 </Badge>
               ) : (
-                <Badge tone="neutral">Menunggu Script</Badge>
+                <Badge tone="neutral">Belum ada bagan</Badge>
               )}
             </div>
 
@@ -3071,8 +3339,12 @@ export default function CreateHubPage() {
               {(
                 [
                   ['carousel', 'Carousel'],
-                  ['grid', 'Grid'],
-                  ['decks', `Decks (${recentDecks.length})`],
+                  [
+                    'ideation',
+                    ideationTree
+                      ? `Content Ideation (${computeIdeationAudit(ideationTree).specificsCount})`
+                      : 'Content Ideation',
+                  ],
                 ] as const
               ).map(([viewKey, label]) => (
                 <button
@@ -3223,105 +3495,19 @@ export default function CreateHubPage() {
                   </div>
                 )}
               </section>
-            ) : rightView === 'grid' ? (
-              renderedPreviewSlides.length > 0 ? (
-                <div className="cs-scroller grid flex-1 min-h-0 grid-cols-2 content-start gap-2.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
-                  {renderedPreviewSlides.map(({ slide, svgUrl, index }) => (
-                    <button
-                      key={slide.id}
-                      type="button"
-                      onClick={() => {
-                        setRightView('carousel');
-                        registerTimer(() => scrollPreviewToSlide(index), 30);
-                      }}
-                      className="group flex flex-col items-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2 text-left transition-colors hover:border-[var(--editorial-highlight)] cs-focus cursor-pointer"
-                    >
-                      <img
-                        src={svgUrl}
-                        alt={`Grid slide ${index + 1}`}
-                        className="max-h-48 w-auto rounded-lg border border-black/10 object-contain"
-                      />
-                      <span className="w-full truncate text-[10px] font-medium text-[var(--text-secondary)]">
-                        #{index + 1} • {slide.layout}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-1 min-h-0 items-center justify-center rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-secondary)]/50 p-6 text-center text-xs text-[var(--text-muted)]">
-                  Grid preview akan tampil setelah script carousel siap dari chat AI atau CSV/TXT.
-                </div>
-              )
             ) : (
-              <div className="cs-scroller flex-1 min-h-0 space-y-2 overflow-y-auto pr-0.5">
-                {recentDecks.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-[var(--border-color)] p-4 text-center text-xs text-[var(--text-muted)]">
-                    Belum ada deck tersimpan. Generate script atau topik untuk membuat deck pertama.
-                  </p>
-                ) : (
-                  recentDecks.map((deck) => {
-                    const thumb = deck.thumbnailDataUrl || generateProjectThumbnail(deck);
-                    return (
-                      <div
-                        key={deck.id}
-                        className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/deck/${deck.id}`)}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left cs-focus cursor-pointer"
-                        >
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt={deck.title}
-                              className="h-11 w-9 shrink-0 rounded-md border border-[var(--border-color)] object-cover"
-                            />
-                          ) : null}
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                              {deck.title}
-                            </p>
-                            <p className="text-[11px] text-[var(--text-muted)]">
-                              {deck.slides.length} slides • {formatRelativeDate(deck.updatedAt)}
-                            </p>
-                          </div>
-                        </button>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          title="Download ZIP"
-                          onClick={() =>
-                            void executeExport({
-                              project: deck,
-                              slideIndices: deck.slides.map((_, i) => i),
-                              format: 'zip',
-                              targetWidth: deck.width,
-                              targetHeight: deck.height,
-                              jpgQuality: 0.92,
-                              zipImageFormat: 'png',
-                              includeProjectJsonInZip: true,
-                              filenamePrefix: deck.title,
-                            }).then(() => pushToast({ title: `Exported ${deck.title}.zip`, variant: 'success' }))
-                          }
-                        >
-                          <Download className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    );
-                  })
-                )}
-                <Link
-                  to="/decks"
-                  className="block pt-1 text-center text-xs font-medium text-[var(--editorial-highlight)] hover:underline"
-                >
-                  Lihat Semua Decks →
-                </Link>
-              </div>
+              <ContentIdeationBoard
+                tree={ideationTree}
+                expanding={expandingIdeation}
+                onStartIdeationInChat={() => executeSlashCommand('/ideation')}
+                onSelectIdeaForAngles={handleSelectIdeaForAngles}
+                onSelectIdeaDirectScript={handleSelectIdeaDirectScript}
+                onToggleIdeaStatus={handleToggleIdeationStatus}
+              />
             )}
 
-            {/* Collapsible Slide Layout & CSV Column Editor when previewData exists */}
-            {previewData && rightView !== 'decks' ? (
+            {/* Collapsible Slide Layout & CSV Column Editor when previewData exists on Carousel tab */}
+            {previewData && rightView === 'carousel' ? (
               <details className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2">
                 <summary className="cursor-pointer text-[11px] font-semibold text-[var(--text-primary)]">
                   Preview &amp; Edit Judul / Layout / Column Mapping (Opsional)
@@ -3409,167 +3595,169 @@ export default function CreateHubPage() {
             ) : null}
           </div>
 
-          {/* Compact Theme Bar + Bottom Fonts/Ratio + Generate CTA */}
-          <div className="space-y-2 border-t border-[var(--border-color)] pt-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Theme Style
-              </span>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={applyThemePalette}
-                  onChange={(e) => setApplyThemePalette(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
-                />
-                <span>Terapkan warna tema</span>
-              </label>
-            </div>
+          {/* Compact Theme Bar + Bottom Fonts/Ratio + Generate CTA (hidden on Content Ideation tab) */}
+          {rightView === 'carousel' ? (
+            <div className="space-y-2 border-t border-[var(--border-color)] pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Theme Style
+                </span>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={applyThemePalette}
+                    onChange={(e) => setApplyThemePalette(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
+                  />
+                  <span>Terapkan warna tema</span>
+                </label>
+              </div>
 
-            <div
-              role="radiogroup"
-              aria-label="Visual style preset"
-              className="cs-scroller grid max-h-[82px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3 xl:grid-cols-5"
-            >
-              {BUILT_IN_TEMPLATES.map((tpl) => (
-                <ThemeCompactPill
-                  key={tpl.id}
-                  template={tpl}
-                  selected={selectedTemplateId === tpl.id}
-                  onSelect={() => setSelectedTemplateId(tpl.id)}
-                />
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <span className="shrink-0">Fonts:</span>
-                <select
-                  aria-label="Font pairing"
-                  value={selectedFontPreset}
-                  onChange={(e) => setSelectedFontPreset(e.target.value)}
-                  className="min-w-0 flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
-                >
-                  <option value="default">Theme Default ({selectedTemplate.fonts.heading})</option>
-                  {FONT_PAIRING_PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.headingFont})
-                    </option>
-                  ))}
-                  {uploadedFonts.map((f) => (
-                    <option key={f.id} value={`uploaded:${f.family}`}>
-                      Uploaded: {f.family}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="inline-flex shrink-0 items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-xs">
-                {(['4:5', '1:1', '9:16'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setAspectRatio(r)}
-                    className={cn(
-                      'rounded-lg px-2.5 py-1 font-medium transition-colors cursor-pointer',
-                      aspectRatio === r
-                        ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    {r}
-                  </button>
+              <div
+                role="radiogroup"
+                aria-label="Visual style preset"
+                className="cs-scroller grid max-h-[82px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3 xl:grid-cols-5"
+              >
+                {BUILT_IN_TEMPLATES.map((tpl) => (
+                  <ThemeCompactPill
+                    key={tpl.id}
+                    template={tpl}
+                    selected={selectedTemplateId === tpl.id}
+                    onSelect={() => setSelectedTemplateId(tpl.id)}
+                  />
                 ))}
               </div>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="md"
-                variant="outline"
-                className="flex-1 min-w-[140px]"
-                disabled={!previewData || generating || preparingCanvaPpt}
-                onClick={() => void handleGenerateAndEditInline()}
-              >
-                {generating ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Pencil className="h-4 w-4" />
-                )}
-                <span>Generate &amp; Edit</span>
-              </Button>
-
-              <Button
-                size="md"
-                className="flex-1 min-w-[160px]"
-                disabled={!previewData || generating || preparingCanvaPpt}
-                onClick={() => void handleGenerateFromPaste()}
-              >
-                {generating ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Sparkles className="h-4 w-4" />
-                )}
-                <span>
-                  {previewData
-                    ? `Generate ${previewData.slides.length} Slides`
-                    : 'Menunggu Script untuk Generate'}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
-
-            {previewData ? (
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {!canvaPptReady ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="w-full"
-                    disabled={preparingCanvaPpt || generating}
-                    onClick={() => handlePrepareCanvaPptProduction()}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                  <span className="shrink-0">Fonts:</span>
+                  <select
+                    aria-label="Font pairing"
+                    value={selectedFontPreset}
+                    onChange={(e) => setSelectedFontPreset(e.target.value)}
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
                   >
-                    {preparingCanvaPpt ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Presentation className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
-                    )}
-                    <span>
-                      {preparingCanvaPpt
-                        ? 'AI sedang menyiapkan versi Canva (PPT)...'
-                        : 'Proses Versi Canva (PPT Editable)'}
-                    </span>
-                  </Button>
-                ) : (
-                  <div className="cs-panel-stack-in flex w-full flex-wrap items-center gap-2">
+                    <option value="default">Theme Default ({selectedTemplate.fonts.heading})</option>
+                    {FONT_PAIRING_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.headingFont})
+                      </option>
+                    ))}
+                    {uploadedFonts.map((f) => (
+                      <option key={f.id} value={`uploaded:${f.family}`}>
+                        Uploaded: {f.family}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="inline-flex shrink-0 items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-xs">
+                  {(['4:5', '1:1', '9:16'] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setAspectRatio(r)}
+                      className={cn(
+                        'rounded-lg px-2.5 py-1 font-medium transition-colors cursor-pointer',
+                        aspectRatio === r
+                          ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="md"
+                  variant="outline"
+                  className="flex-1 min-w-[140px]"
+                  disabled={!previewData || generating || preparingCanvaPpt}
+                  onClick={() => void handleGenerateAndEditInline()}
+                >
+                  {generating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Pencil className="h-4 w-4" />
+                  )}
+                  <span>Generate &amp; Edit</span>
+                </Button>
+
+                <Button
+                  size="md"
+                  className="flex-1 min-w-[160px]"
+                  disabled={!previewData || generating || preparingCanvaPpt}
+                  onClick={() => void handleGenerateFromPaste()}
+                >
+                  {generating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )}
+                  <span>
+                    {previewData
+                      ? `Generate ${previewData.slides.length} Slides`
+                      : 'Menunggu Script untuk Generate'}
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+
+              {previewData ? (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {!canvaPptReady ? (
                     <Button
                       size="sm"
-                      variant="primary"
-                      className="flex-1 min-w-[170px]"
-                      disabled={exportingPptx}
-                      onClick={() => void handleExportCanvaPptx()}
+                      variant="secondary"
+                      className="w-full"
+                      disabled={preparingCanvaPpt || generating}
+                      onClick={() => handlePrepareCanvaPptProduction()}
                     >
-                      {exportingPptx ? (
+                      {preparingCanvaPpt ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Presentation className="h-3.5 w-3.5" />
+                        <Presentation className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
                       )}
-                      <span>{exportingPptx ? 'Mengunduh PPTX...' : 'Export PPTX (Canva)'}</span>
+                      <span>
+                        {preparingCanvaPpt
+                          ? 'AI sedang menyiapkan versi Canva (PPT)...'
+                          : 'Proses Versi Canva (PPT Editable)'}
+                      </span>
                     </Button>
-                    <a
-                      href="https://www.canva.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-secondary)] cs-focus"
-                    >
-                      <span>Buka Canva</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
-                    </a>
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </div>
+                  ) : (
+                    <div className="cs-panel-stack-in flex w-full flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        className="flex-1 min-w-[170px]"
+                        disabled={exportingPptx}
+                        onClick={() => void handleExportCanvaPptx()}
+                      >
+                        {exportingPptx ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Presentation className="h-3.5 w-3.5" />
+                        )}
+                        <span>{exportingPptx ? 'Mengunduh PPTX...' : 'Export PPTX (Canva)'}</span>
+                      </Button>
+                      <a
+                        href="https://www.canva.com"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-secondary)] cs-focus"
+                      >
+                        <span>Buka Canva</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
             </div>
           )}
         </aside>
