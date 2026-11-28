@@ -74,6 +74,8 @@ import {
   type LocalDraftState,
 } from '@/services/ai/agentSkills';
 import {
+  attachSubIdeasToTree,
+  buildDrillDownSpecificPrompt,
   buildIdeationStarterQuestions,
   buildIdeationSystemPrompt,
   buildLineagePromptForScript,
@@ -81,8 +83,10 @@ import {
   buildSpecificExpansionPrompt,
   computeIdeationAudit,
   extractIdeationTreeFromReply,
+  generateLocalDrillDownSubIdeas,
   isIdeationIntent,
   mergeExpandedSpecifics,
+  parseDrillDownSubIdeas,
   runLocalIdeationTurn,
 } from '@/services/ai/ideationEngine';
 import { AI_PROVIDER_REGISTRY, getPromptOnlyProvider } from '@/services/ai/aiService';
@@ -1425,6 +1429,22 @@ export default function CreateHubPage() {
     }, 220);
   };
 
+  const updateIdeaStatusRecursive = (
+    ideas: ContentIdeationTree['values'][number]['pillars'][number]['generics'][number]['specificIdeas'],
+    ideaId: string,
+    targetStatus?: 'ready' | 'scripted'
+  ): ContentIdeationTree['values'][number]['pillars'][number]['generics'][number]['specificIdeas'] =>
+    ideas.map((s) => {
+      const nextSub = s.subIdeas
+        ? updateIdeaStatusRecursive(s.subIdeas, ideaId, targetStatus)
+        : undefined;
+      if (s.id !== ideaId) {
+        return nextSub ? { ...s, subIdeas: nextSub } : s;
+      }
+      const nextStatus = targetStatus ?? (s.status === 'scripted' ? 'ready' : 'scripted');
+      return nextSub ? { ...s, status: nextStatus, subIdeas: nextSub } : { ...s, status: nextStatus };
+    });
+
   const markIdeaScripted = useCallback((ideaId: string) => {
     setIdeationTree((prev) => {
       if (!prev) return prev;
@@ -1436,9 +1456,7 @@ export default function CreateHubPage() {
             ...p,
             generics: p.generics.map((g) => ({
               ...g,
-              specificIdeas: g.specificIdeas.map((s) =>
-                s.id === ideaId ? { ...s, status: 'scripted' } : s
-              ),
+              specificIdeas: updateIdeaStatusRecursive(g.specificIdeas, ideaId, 'scripted'),
             })),
           })),
         })),
@@ -1457,11 +1475,7 @@ export default function CreateHubPage() {
             ...p,
             generics: p.generics.map((g) => ({
               ...g,
-              specificIdeas: g.specificIdeas.map((s) =>
-                s.id === ideaId
-                  ? { ...s, status: s.status === 'scripted' ? 'ready' : 'scripted' }
-                  : s
-              ),
+              specificIdeas: updateIdeaStatusRecursive(g.specificIdeas, ideaId),
             })),
           })),
         })),
@@ -1794,6 +1808,98 @@ export default function CreateHubPage() {
       localDirectScriptLineage: lineage,
       localAnglePlatform: platform,
     });
+  };
+
+  const handleDrillDownIdea = async (lineage: IdeationLineage) => {
+    if (generating || expandingIdeation) return;
+    const turnToken = ++activeTurnTokenRef.current;
+    const thinkId = createMessageId('a-drill');
+    const userPromptText = `Spesifikkan lagi topik "${lineage.idea.title}" (${lineage.idea.id}) menjadi beberapa turunan konten mikro-spesifik.`;
+
+    setGenerating(true);
+    setExpandingIdeation(true);
+    setMessages((prev) => [
+      ...prev,
+      { id: createMessageId('u'), role: 'user', text: userPromptText },
+      {
+        id: thinkId,
+        role: 'assistant',
+        kind: 'thinking',
+        label: 'Cozel Ideation Engine sedang memecah topik menjadi cabang spesifik baru...',
+      },
+    ]);
+
+    try {
+      let newSubIdeas = [] as ReturnType<typeof generateLocalDrillDownSubIdeas>;
+
+      if (activeModelOption.provider !== 'prompt-only') {
+        const provider = AI_PROVIDER_REGISTRY[activeModelOption.provider];
+        if (provider.chat) {
+          try {
+            const ideationPrompt = buildIdeationSystemPrompt({
+              skills: skillsState.skills,
+              customWritingStyle: skillsState.customWritingStyle,
+              creatorName: displayName,
+              roleId: activeRoleId,
+            });
+            const drillPrompt = buildDrillDownSpecificPrompt(lineage, 4);
+            const rawReply = await provider.chat(
+              [{ role: 'user', content: drillPrompt }],
+              ideationPrompt,
+              activeModelOption.model
+            );
+            if (activeTurnTokenRef.current !== turnToken) return;
+            newSubIdeas = parseDrillDownSubIdeas(rawReply, lineage.idea);
+          } catch {
+            if (activeTurnTokenRef.current !== turnToken) return;
+          }
+        }
+      } else {
+        await new Promise<void>((resolve) => {
+          registerTimer(resolve, 650);
+        });
+        if (activeTurnTokenRef.current !== turnToken) return;
+      }
+
+      if (newSubIdeas.length === 0) {
+        newSubIdeas = generateLocalDrillDownSubIdeas(lineage, 4);
+      }
+
+      if (activeTurnTokenRef.current !== turnToken) return;
+
+      setIdeationTree((prev) =>
+        prev ? attachSubIdeasToTree(prev, lineage.idea.id, newSubIdeas) : prev
+      );
+      setRightView('ideation');
+
+      const bulletList = newSubIdeas
+        .map((sub) => `- **${sub.id}** (${sub.primaryFunnel}): ${sub.title}`)
+        .join('\n');
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === thinkId
+            ? {
+                id: thinkId,
+                role: 'assistant',
+                kind: 'chat',
+                text: `Topik **${lineage.idea.id}** berhasil dipecah menjadi **${newSubIdeas.length} cabang spesifik baru** dan langsung tersambung di bagan sebelah kanan:\n\n${bulletList}\n\nKamu bisa klik langsung pil cabang barunya kapan saja untuk pilih Angle atau buat script.`,
+              }
+            : m
+        )
+      );
+
+      pushToast({
+        title: `${newSubIdeas.length} cabang baru ditambahkan`,
+        description: `Terhubung ke ${lineage.idea.id}`,
+        variant: 'success',
+      });
+    } finally {
+      if (activeTurnTokenRef.current === turnToken) {
+        setGenerating(false);
+        setExpandingIdeation(false);
+      }
+    }
   };
 
   const executeSlashCommand = (commandInput: string) => {
@@ -3590,6 +3696,7 @@ export default function CreateHubPage() {
                 onStartIdeationInChat={() => executeSlashCommand('/ideation')}
                 onSelectIdeaForAngles={handleSelectIdeaForAngles}
                 onSelectIdeaDirectScript={handleSelectIdeaDirectScript}
+                onDrillDownIdea={handleDrillDownIdea}
                 onToggleIdeaStatus={handleToggleIdeationStatus}
               />
             )}

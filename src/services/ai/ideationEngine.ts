@@ -160,13 +160,14 @@ function normalizeIdeationTree(raw: unknown): ContentIdeationTree | null {
         genSeq++;
 
         const rawSpecifics = Array.isArray(gRec.specificIdeas) ? gRec.specificIdeas : [];
-        const specificIdeas: IdeationSpecificIdea[] = rawSpecifics.map((sp) => {
+        const normalizeSpec = (sp: unknown, fallbackId?: string): IdeationSpecificIdea => {
           const sRec = (sp && typeof sp === 'object' ? sp : {}) as Record<string, unknown>;
           const ideaId =
-            typeof sRec.id === 'string' && sRec.id.trim()
+            fallbackId ||
+            (typeof sRec.id === 'string' && sRec.id.trim()
               ? sRec.id.trim()
-              : `IDE-${String(ideaSeq).padStart(4, '0')}`;
-          ideaSeq++;
+              : `IDE-${String(ideaSeq++).padStart(4, '0')}`);
+          const rawSubs = Array.isArray(sRec.subIdeas) ? sRec.subIdeas : [];
           return {
             id: ideaId,
             genericId: genId,
@@ -185,8 +186,13 @@ function normalizeIdeationTree(raw: unknown): ContentIdeationTree | null {
                 ? [products[0].id]
                 : [],
             status: sRec.status === 'scripted' ? 'scripted' : 'ready',
+            subIdeas:
+              rawSubs.length > 0
+                ? rawSubs.map((sub, subIdx) => normalizeSpec(sub, `${ideaId}-${subIdx + 1}`))
+                : undefined,
           };
-        });
+        };
+        const specificIdeas: IdeationSpecificIdea[] = rawSpecifics.map((sp) => normalizeSpec(sp));
 
         return {
           id: genId,
@@ -442,14 +448,21 @@ export function computeIdeationAudit(tree: ContentIdeationTree): {
     Retention: 0,
   };
 
+  const countIdeaTree = (idea: IdeationSpecificIdea) => {
+    specificsCount += 1;
+    funnelCounts[idea.primaryFunnel] = (funnelCounts[idea.primaryFunnel] || 0) + 1;
+    if (idea.subIdeas && idea.subIdeas.length > 0) {
+      idea.subIdeas.forEach(countIdeaTree);
+    }
+  };
+
   for (const v of tree.values) {
     pillarsCount += v.pillars.length;
     for (const p of v.pillars) {
       genericsCount += p.generics.length;
       for (const g of p.generics) {
-        specificsCount += g.specificIdeas.length;
         for (const s of g.specificIdeas) {
-          funnelCounts[s.primaryFunnel] = (funnelCounts[s.primaryFunnel] || 0) + 1;
+          countIdeaTree(s);
         }
       }
     }
@@ -492,32 +505,44 @@ export function exportIdeationTreeToCsv(tree: ContentIdeationTree): string {
   ].join(',');
 
   const rows: string[] = [header];
+  const pushIdeaRows = (
+    v: IdeationContentValue,
+    p: IdeationPillar,
+    g: IdeationGeneric,
+    idea: IdeationSpecificIdea
+  ) => {
+    rows.push(
+      [
+        tree.planId,
+        idea.id,
+        v.id,
+        v.name,
+        p.id,
+        p.name,
+        g.id,
+        g.name,
+        idea.title,
+        idea.specificQuestion,
+        idea.angle,
+        idea.keyMessage,
+        idea.primaryFunnel,
+        idea.cta,
+        JSON.stringify(idea.productIds),
+        idea.status || 'ready',
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+    if (idea.subIdeas && idea.subIdeas.length > 0) {
+      idea.subIdeas.forEach((sub) => pushIdeaRows(v, p, g, sub));
+    }
+  };
+
   for (const v of tree.values) {
     for (const p of v.pillars) {
       for (const g of p.generics) {
         for (const idea of g.specificIdeas) {
-          rows.push(
-            [
-              tree.planId,
-              idea.id,
-              v.id,
-              v.name,
-              p.id,
-              p.name,
-              g.id,
-              g.name,
-              idea.title,
-              idea.specificQuestion,
-              idea.angle,
-              idea.keyMessage,
-              idea.primaryFunnel,
-              idea.cta,
-              JSON.stringify(idea.productIds),
-              idea.status || 'ready',
-            ]
-              .map(escapeCsvCell)
-              .join(',')
-          );
+          pushIdeaRows(v, p, g, idea);
         }
       }
     }
@@ -529,6 +554,20 @@ export function exportIdeationTreeToJson(tree: ContentIdeationTree): string {
   return JSON.stringify(tree, null, 2);
 }
 
+function findIdeaRecursive(
+  ideas: IdeationSpecificIdea[],
+  ideaId: string
+): IdeationSpecificIdea | null {
+  for (const idea of ideas) {
+    if (idea.id === ideaId) return idea;
+    if (idea.subIdeas && idea.subIdeas.length > 0) {
+      const nested = findIdeaRecursive(idea.subIdeas, ideaId);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
 export function resolveLineageForIdea(
   tree: ContentIdeationTree,
   ideaId: string
@@ -536,7 +575,7 @@ export function resolveLineageForIdea(
   for (const value of tree.values) {
     for (const pillar of value.pillars) {
       for (const generic of pillar.generics) {
-        const idea = generic.specificIdeas.find((s) => s.id === ideaId);
+        const idea = findIdeaRecursive(generic.specificIdeas, ideaId);
         if (idea) {
           const linkedProducts = tree.products.filter((p) => idea.productIds.includes(p.id));
           return {
@@ -1127,5 +1166,201 @@ export function runLocalIdeationTurn(options: {
   return {
     replyText: `Peta **Content Ideation** sudah selesai disusun dan langsung kubuka di tab **Content Ideation** sebelah kanan!\n\nRingkasan audit bagan:\n- **${audit.valuesCount} Content Value × Funnel** (total 100%)\n- **${audit.pillarsCount} Content Pillar** -> **${audit.genericsCount} Generic Content** -> **${audit.specificsCount} Specific Content** unik\n- Funnel: TOFU ${audit.funnelCounts.TOFU} • MOFU ${audit.funnelCounts.MOFU} • BOFU ${audit.funnelCounts.BOFU}${productNote}\n\nKamu bisa zoom/geser bagan di sebelah kanan, lalu **klik salah satu pil Specific Content** untuk langsung memilih Angle dan membuat script carousel-nya.`,
     ideationTree: tree,
+  };
+}
+
+export function buildDrillDownSpecificPrompt(
+  lineage: IdeationLineage,
+  count = 4
+): string {
+  const { tree, value, pillar, generic, idea, linkedProducts } = lineage;
+  const prodNames = linkedProducts.map((p) => `${p.id}: ${p.name}`).join(', ') || tree.mainNiche;
+  const existingTitles = (idea.subIdeas || []).map((s) => `- ${s.title}`).join('\n');
+
+  return [
+    `Pecah ide spesifik "${idea.title}" (${idea.id}) menjadi ${count} cabang turunan yang JAUH LEBIH SEMPIT, tajam, mikro-spesifik, dan siap langsung jadi konten terpisah.`,
+    `Konteks rantai: Niche Utama="${tree.mainNiche}", Produk="${prodNames}", Niche Spesifik="${tree.specificNiche}", Brand Objective="${tree.brandObjective}", Content Value="${value.name}", Pillar="${pillar.name}", Generic="${generic.name}".`,
+    idea.specificQuestion ? `Pertanyaan Induk: ${idea.specificQuestion}` : '',
+    existingTitles ? `Hindari duplikasi dengan turunan yang sudah ada:\n${existingTitles}` : '',
+    ``,
+    `Kembalikan HANYA SATU blok JSON berikut:`,
+    `\`\`\`json`,
+    `{`,
+    `  "parentIdeaId": "${idea.id}",`,
+    `  "subIdeas": [`,
+    `    {"title":"Judul mikro-spesifik yang sempit","specificQuestion":"Satu pertanyaan sempit","angle":"Sudut pandang / tension","keyMessage":"Pesan inti terukur","primaryFunnel":"TOFU|MOFU|BOFU|Retention","cta":"Ajakan aksi","productIds":${JSON.stringify(idea.productIds)}}`,
+    `  ]`,
+    `}`,
+    `\`\`\``,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function parseDrillDownSubIdeas(
+  rawReply: string,
+  parent: IdeationSpecificIdea
+): IdeationSpecificIdea[] {
+  const fenced = rawReply.match(/```json\s*([\s\S]*?)```/i)?.[1] || rawReply;
+  let parsed: { subIdeas?: Array<Record<string, unknown>> } | null = null;
+  try {
+    const firstBrace = fenced.indexOf('{');
+    const lastBrace = fenced.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      parsed = JSON.parse(fenced.slice(firstBrace, lastBrace + 1)) as {
+        subIdeas?: Array<Record<string, unknown>>;
+      };
+    }
+  } catch {
+    return [];
+  }
+
+  if (!parsed?.subIdeas || !Array.isArray(parsed.subIdeas)) return [];
+
+  const existingTitles = new Set((parent.subIdeas || []).map((s) => s.title.toLowerCase()));
+  let seq = (parent.subIdeas?.length || 0) + 1;
+  const results: IdeationSpecificIdea[] = [];
+
+  for (const rec of parsed.subIdeas) {
+    const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+    if (!title || existingTitles.has(title.toLowerCase())) continue;
+    existingTitles.add(title.toLowerCase());
+    const id = `${parent.id}-${seq++}`;
+    results.push({
+      id,
+      genericId: parent.genericId,
+      pillarId: parent.pillarId,
+      valueId: parent.valueId,
+      title,
+      specificQuestion:
+        typeof rec.specificQuestion === 'string' && rec.specificQuestion.trim()
+          ? rec.specificQuestion.trim()
+          : `Bagaimana mengeksekusi "${title}" secara spesifik?`,
+      angle:
+        typeof rec.angle === 'string' && rec.angle.trim()
+          ? rec.angle.trim()
+          : 'Micro Deep-Dive',
+      keyMessage:
+        typeof rec.keyMessage === 'string' && rec.keyMessage.trim()
+          ? rec.keyMessage.trim()
+          : title,
+      primaryFunnel: rec.primaryFunnel ? normalizeFunnel(rec.primaryFunnel) : parent.primaryFunnel,
+      cta:
+        typeof rec.cta === 'string' && rec.cta.trim()
+          ? rec.cta.trim()
+          : parent.cta || 'Save & Share',
+      productIds: Array.isArray(rec.productIds)
+        ? rec.productIds.filter((x): x is string => typeof x === 'string')
+        : parent.productIds,
+      status: 'ready',
+    });
+  }
+
+  return results;
+}
+
+export function generateLocalDrillDownSubIdeas(
+  lineage: IdeationLineage,
+  count = 4
+): IdeationSpecificIdea[] {
+  const { idea, generic, pillar, linkedProducts } = lineage;
+  const prodName = linkedProducts[0]?.name || pillar.name;
+  const existingCount = idea.subIdeas?.length || 0;
+
+  const templates: Array<{
+    suffix: string;
+    angle: string;
+    question: string;
+    funnel: IdeationFunnelStage;
+    cta: string;
+  }> = [
+    {
+      suffix: `Checklist eksekusi cepat`,
+      angle: 'Checklist Praktik',
+      question: `Langkah mikro apa yang wajib dicek sebelum menerapkan "${idea.title}"?`,
+      funnel: 'TOFU',
+      cta: 'Simpan checklist ini sebelum mulai praktik.',
+    },
+    {
+      suffix: `3 kesalahan fatal di lapangan`,
+      angle: 'Kesalahan Fatal & Diagnosis',
+      question: `Kesalahan spesifik apa yang paling sering menggagalkan "${idea.title}"?`,
+      funnel: 'MOFU',
+      cta: 'Bagikan ke tim supaya nggak mengulang kesalahan yang sama.',
+    },
+    {
+      suffix: `Bedah skenario sebelum vs sesudah`,
+      angle: 'Skenario Nyata',
+      question: `Seperti apa perubahan nyata ketika "${generic.name}" diterapkan konsisten?`,
+      funnel: 'MOFU',
+      cta: 'Komen tantangan yang paling dekat dengan situasimu sekarang.',
+    },
+    {
+      suffix: `Kapan harus pakai ${prodName}`,
+      angle: 'Bridging Solusi',
+      question: `Tanda apa bahwa audiens sudah butuh bantuan ${prodName} untuk topik ini?`,
+      funnel: 'BOFU',
+      cta: `Balas / DM untuk cek apakah ${prodName} cocok buat kasusmu.`,
+    },
+  ];
+
+  return templates.slice(0, count).map((tpl, idx) => ({
+    id: `${idea.id}-${existingCount + idx + 1}`,
+    genericId: idea.genericId,
+    pillarId: idea.pillarId,
+    valueId: idea.valueId,
+    title: `${idea.title}: ${tpl.suffix}`,
+    specificQuestion: tpl.question,
+    angle: tpl.angle,
+    keyMessage: `Pendalaman mikro-spesifik dari "${idea.title}" pada pillar ${pillar.name}.`,
+    primaryFunnel: tpl.funnel,
+    cta: tpl.cta,
+    productIds: idea.productIds,
+    status: 'ready',
+  }));
+}
+
+function attachSubIdeasRecursive(
+  ideas: IdeationSpecificIdea[],
+  parentIdeaId: string,
+  newSubIdeas: IdeationSpecificIdea[]
+): IdeationSpecificIdea[] {
+  return ideas.map((idea) => {
+    if (idea.id === parentIdeaId) {
+      const existingTitles = new Set((idea.subIdeas || []).map((s) => s.title.toLowerCase()));
+      const filteredNew = newSubIdeas.filter((s) => !existingTitles.has(s.title.toLowerCase()));
+      return {
+        ...idea,
+        subIdeas: [...(idea.subIdeas || []), ...filteredNew],
+      };
+    }
+    if (idea.subIdeas && idea.subIdeas.length > 0) {
+      return {
+        ...idea,
+        subIdeas: attachSubIdeasRecursive(idea.subIdeas, parentIdeaId, newSubIdeas),
+      };
+    }
+    return idea;
+  });
+}
+
+export function attachSubIdeasToTree(
+  tree: ContentIdeationTree,
+  parentIdeaId: string,
+  newSubIdeas: IdeationSpecificIdea[]
+): ContentIdeationTree {
+  if (newSubIdeas.length === 0) return tree;
+  return {
+    ...tree,
+    values: tree.values.map((v) => ({
+      ...v,
+      pillars: v.pillars.map((p) => ({
+        ...p,
+        generics: p.generics.map((g) => ({
+          ...g,
+          specificIdeas: attachSubIdeasRecursive(g.specificIdeas, parentIdeaId, newSubIdeas),
+        })),
+      })),
+    })),
   };
 }

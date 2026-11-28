@@ -20,6 +20,7 @@ export interface IdeationSpecificIdea {
   cta: string;
   productIds: string[];
   status?: 'ready' | 'scripted';
+  subIdeas?: IdeationSpecificIdea[];
 }
 
 export interface IdeationGeneric {

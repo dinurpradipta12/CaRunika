@@ -1,4 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { saveAs } from 'file-saver';
 import {
   Check,
@@ -12,6 +20,7 @@ import {
   Pencil,
   Search,
   Sparkles,
+  Split,
   X,
   ZoomIn,
   ZoomOut,
@@ -165,12 +174,16 @@ interface ConnectorPath {
   strokeWidth: number;
 }
 
+const POPOVER_WIDTH = 304;
+const POPOVER_ESTIMATED_HEIGHT = 330;
+
 export function ContentIdeationBoard({
   tree,
   expanding = false,
   onStartIdeationInChat,
   onSelectIdeaForAngles,
   onSelectIdeaDirectScript,
+  onDrillDownIdea,
   onToggleIdeaStatus,
 }: {
   tree: ContentIdeationTree | null;
@@ -178,11 +191,13 @@ export function ContentIdeationBoard({
   onStartIdeationInChat: () => void;
   onSelectIdeaForAngles: (lineage: IdeationLineage, platform: string) => void;
   onSelectIdeaDirectScript: (lineage: IdeationLineage, platform: string) => void;
+  onDrillDownIdea: (lineage: IdeationLineage) => void;
   onToggleIdeaStatus: (ideaId: string) => void;
 }) {
   const pushToast = useToastStore((s) => s.pushToast);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasContentRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const panStartRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   const [zoom, setZoom] = useState<number>(0.88);
@@ -192,6 +207,7 @@ export function ContentIdeationBoard({
   const [collapsedPillars, setCollapsedPillars] = useState<Record<string, boolean>>({});
   const [collapsedGenerics, setCollapsedGenerics] = useState<Record<string, boolean>>({});
   const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null);
+  const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number } | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('Instagram');
   const [connectorData, setConnectorData] = useState<{
     width: number;
@@ -218,22 +234,32 @@ export function ContentIdeationBoard({
   const filteredValues = useMemo(() => {
     if (!tree) return [];
     const q = searchQuery.trim().toLowerCase();
+    const filterIdeaTree = (idea: IdeationSpecificIdea): IdeationSpecificIdea | null => {
+      const selfMatches =
+        idea.title.toLowerCase().includes(q) ||
+        idea.specificQuestion.toLowerCase().includes(q) ||
+        idea.id.toLowerCase().includes(q);
+      const matchedSubs = (idea.subIdeas || [])
+        .map(filterIdeaTree)
+        .filter((x): x is IdeationSpecificIdea => x !== null);
+      if (selfMatches) return idea;
+      if (matchedSubs.length > 0) return { ...idea, subIdeas: matchedSubs };
+      return null;
+    };
+
     return tree.values
       .filter((v) => activeValueFilter === 'all' || v.id === activeValueFilter)
       .map((v) => {
         if (!q) return v;
         const pillars = v.pillars
           .map((p) => {
+            const pMatches = p.name.toLowerCase().includes(q);
             const generics = p.generics
               .map((g) => {
-                const matchingIdeas = g.specificIdeas.filter(
-                  (s) =>
-                    s.title.toLowerCase().includes(q) ||
-                    s.specificQuestion.toLowerCase().includes(q) ||
-                    s.id.toLowerCase().includes(q) ||
-                    g.name.toLowerCase().includes(q) ||
-                    p.name.toLowerCase().includes(q)
-                );
+                if (pMatches || g.name.toLowerCase().includes(q)) return g;
+                const matchingIdeas = g.specificIdeas
+                  .map(filterIdeaTree)
+                  .filter((x): x is IdeationSpecificIdea => x !== null);
                 return matchingIdeas.length > 0 ? { ...g, specificIdeas: matchingIdeas } : null;
               })
               .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -244,6 +270,51 @@ export function ContentIdeationBoard({
       })
       .filter((v) => v.pillars.length > 0);
   }, [tree, activeValueFilter, searchQuery]);
+
+  // Close floating pill popover on Escape or outside click
+  useEffect(() => {
+    if (!selectedIdeaId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedIdeaId(null);
+        setPopoverCoords(null);
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (popoverRef.current?.contains(target)) return;
+      if (target?.closest('[data-node-id^="idea:"]')) return;
+      setSelectedIdeaId(null);
+      setPopoverCoords(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [selectedIdeaId]);
+
+  const computePopoverPosition = (rect: DOMRect) => {
+    const margin = 12;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+
+    let left = rect.right + 10;
+    if (left + POPOVER_WIDTH > vw - margin) {
+      left = Math.max(margin, rect.left - POPOVER_WIDTH - 10);
+    }
+    if (left + POPOVER_WIDTH > vw - margin) {
+      left = Math.max(margin, vw - POPOVER_WIDTH - margin);
+    }
+
+    let top = rect.top - 16;
+    if (top + POPOVER_ESTIMATED_HEIGHT > vh - margin) {
+      top = vh - POPOVER_ESTIMATED_HEIGHT - margin;
+    }
+    top = Math.max(margin, top);
+    return { top, left };
+  };
 
   // Measure every pill in canvasContentRef and draw exact SVG Bezier & straight connectors
   useLayoutEffect(() => {
@@ -314,6 +385,23 @@ export function ContentIdeationBoard({
         });
       };
 
+      const connectSubIdeas = (
+        parent: IdeationSpecificIdea,
+        pal: ValuePastelPalette
+      ) => {
+        if (!parent.subIdeas || parent.subIdeas.length === 0) return;
+        parent.subIdeas.forEach((sub) => {
+          const isSubActive = selectedIdeaId === sub.id || selectedIdeaId === parent.id;
+          pushHorizontal(
+            `idea:${parent.id}`,
+            `idea:${sub.id}`,
+            isSubActive ? pal.lineActive : pal.line,
+            isSubActive
+          );
+          connectSubIdeas(sub, pal);
+        });
+      };
+
       // Upstream links
       tree.products.forEach((prod) => {
         const isLinked = Boolean(activeLineage?.linkedProducts.some((lp) => lp.id === prod.id));
@@ -375,6 +463,7 @@ export function ContentIdeationBoard({
                     isIdeaActive ? pal.lineActive : pal.line,
                     isIdeaActive
                   );
+                  connectSubIdeas(idea, pal);
                 });
               }
             });
@@ -536,6 +625,86 @@ export function ContentIdeationBoard({
     setCollapsedGenerics(nextGen);
   };
 
+  const renderSpecificIdeaBranch = (
+    idea: IdeationSpecificIdea,
+    pal: ValuePastelPalette,
+    isSubNode = false
+  ) => {
+    const isSelected = selectedIdeaId === idea.id;
+    const isScripted = idea.status === 'scripted';
+    const subCount = idea.subIdeas?.length || 0;
+
+    return (
+      <div key={idea.id} className="flex items-center gap-12">
+        <button
+          type="button"
+          data-node-id={`idea:${idea.id}`}
+          style={{
+            backgroundColor: isSelected
+              ? pal.valueBg
+              : isSubNode
+                ? '#FFFFFF'
+                : pal.specificBg,
+            borderColor: isSelected
+              ? pal.lineActive
+              : isScripted
+                ? '#55A668'
+                : pal.specificBorder,
+            color: pal.titleColor,
+          }}
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setSelectedIdeaId(idea.id);
+            setPopoverCoords(computePopoverPosition(rect));
+          }}
+          className={cn(
+            NODE_PILL_BASE,
+            isSubNode ? 'w-64' : 'w-72',
+            'shrink-0 cursor-pointer hover:brightness-[0.98]'
+          )}
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span style={{ color: pal.labelColor }} className="font-mono text-[10px] font-semibold">
+              {idea.id}
+            </span>
+            <div className="flex items-center gap-1">
+              {subCount > 0 ? (
+                <span
+                  style={{ backgroundColor: pal.pillarBg, color: pal.labelColor }}
+                  className="rounded px-1.5 py-0.5 text-[9px] font-semibold leading-none"
+                >
+                  +{subCount} cabang
+                </span>
+              ) : null}
+              <span
+                style={FUNNEL_BADGE_STYLE[idea.primaryFunnel]}
+                className="rounded border px-1.5 py-0.5 text-[9px] font-semibold leading-none"
+              >
+                {idea.primaryFunnel}
+              </span>
+              {isScripted ? (
+                <span
+                  style={{ backgroundColor: '#E1F2E3', color: '#1F5327' }}
+                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-semibold"
+                >
+                  <Check className="h-2.5 w-2.5" />
+                  Scripted
+                </span>
+              ) : null}
+            </div>
+          </div>
+          <p className="mt-1 text-[11px] font-semibold leading-snug">{idea.title}</p>
+        </button>
+
+        {subCount > 0 ? (
+          <div className="flex flex-col gap-2">
+            {idea.subIdeas!.map((sub) => renderSpecificIdeaBranch(sub, pal, true))}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <div className="relative flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
       {/* Top Controls Bar */}
@@ -555,8 +724,10 @@ export function ContentIdeationBoard({
           </button>
           {tree.values.map((v) => {
             const pal = valuePaletteMap.get(v.id) || VALUE_PALETTES[0];
+            const countSub = (list: IdeationSpecificIdea[]): number =>
+              list.reduce((sum, s) => sum + 1 + (s.subIdeas ? countSub(s.subIdeas) : 0), 0);
             const count = v.pillars.reduce(
-              (acc, p) => acc + p.generics.reduce((gAcc, g) => gAcc + g.specificIdeas.length, 0),
+              (acc, p) => acc + p.generics.reduce((gAcc, g) => gAcc + countSub(g.specificIdeas), 0),
               0
             );
             return (
@@ -582,7 +753,7 @@ export function ContentIdeationBoard({
               </button>
             );
           })}
-          {expanding ? <Badge tone="warning">Melengkapi 100+ ide...</Badge> : null}
+          {expanding ? <Badge tone="warning">Memproses cabang ide...</Badge> : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -646,6 +817,12 @@ export function ContentIdeationBoard({
       <div
         ref={viewportRef}
         onWheel={handleWheelZoom}
+        onScroll={() => {
+          if (selectedIdeaId) {
+            setSelectedIdeaId(null);
+            setPopoverCoords(null);
+          }
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
@@ -779,7 +956,7 @@ export function ContentIdeationBoard({
             </div>
           </div>
 
-          {/* Columns 4-7: Per Content Value -> Objective Funnel -> Pillar -> Generic -> Specific */}
+          {/* Columns 4-7+: Per Content Value -> Objective Funnel -> Pillar -> Generic -> Specific (-> Sub-branches) */}
           <div className="relative z-10 flex flex-col gap-10">
             {filteredValues.map((value) => {
               const pal = valuePaletteMap.get(value.id) || VALUE_PALETTES[0];
@@ -866,8 +1043,7 @@ export function ContentIdeationBoard({
                             }
                             className={cn(
                               NODE_PILL_BASE,
-                              'w-56 shrink-0 cursor-pointer hover:brightness-[0.98]',
-                              isPillarActive && 'ring-2 ring-offset-0'
+                              'w-56 shrink-0 cursor-pointer hover:brightness-[0.98]'
                             )}
                           >
                             <div className="flex items-center justify-between gap-1">
@@ -938,68 +1114,12 @@ export function ContentIdeationBoard({
                                       <p className="mt-0.5 font-medium leading-snug">{gen.name}</p>
                                     </button>
 
-                                    {/* Column 7: Specific Content Clickable Pills (3-5) */}
+                                    {/* Column 7+: Specific Content Clickable Pills + Sub-branches */}
                                     {!isGenCollapsed && gen.specificIdeas.length > 0 ? (
                                       <div className="flex flex-col gap-2">
-                                        {gen.specificIdeas.map((idea: IdeationSpecificIdea) => {
-                                          const isSelected = selectedIdeaId === idea.id;
-                                          const isScripted = idea.status === 'scripted';
-                                          return (
-                                            <button
-                                              key={idea.id}
-                                              type="button"
-                                              data-node-id={`idea:${idea.id}`}
-                                              style={{
-                                                backgroundColor: isSelected
-                                                  ? pal.valueBg
-                                                  : pal.specificBg,
-                                                borderColor: isSelected
-                                                  ? pal.lineActive
-                                                  : isScripted
-                                                    ? '#55A668'
-                                                    : pal.specificBorder,
-                                                color: pal.titleColor,
-                                              }}
-                                              onClick={() => setSelectedIdeaId(idea.id)}
-                                              className={cn(
-                                                NODE_PILL_BASE,
-                                                'w-72 cursor-pointer hover:brightness-[0.98]'
-                                              )}
-                                            >
-                                              <div className="flex items-center justify-between gap-1.5">
-                                                <span
-                                                  style={{ color: pal.labelColor }}
-                                                  className="font-mono text-[10px] font-semibold"
-                                                >
-                                                  {idea.id}
-                                                </span>
-                                                <div className="flex items-center gap-1">
-                                                  <span
-                                                    style={FUNNEL_BADGE_STYLE[idea.primaryFunnel]}
-                                                    className="rounded border px-1.5 py-0.5 text-[9px] font-semibold leading-none"
-                                                  >
-                                                    {idea.primaryFunnel}
-                                                  </span>
-                                                  {isScripted ? (
-                                                    <span
-                                                      style={{
-                                                        backgroundColor: '#E1F2E3',
-                                                        color: '#1F5327',
-                                                      }}
-                                                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-semibold"
-                                                    >
-                                                      <Check className="h-2.5 w-2.5" />
-                                                      Scripted
-                                                    </span>
-                                                  ) : null}
-                                                </div>
-                                              </div>
-                                              <p className="mt-1 text-[11px] font-semibold leading-snug">
-                                                {idea.title}
-                                              </p>
-                                            </button>
-                                          );
-                                        })}
+                                        {gen.specificIdeas.map((idea) =>
+                                          renderSpecificIdeaBranch(idea, pal)
+                                        )}
                                       </div>
                                     ) : null}
                                   </div>
@@ -1018,119 +1138,148 @@ export function ContentIdeationBoard({
         </div>
       </div>
 
-      {/* Action Popup when a Specific Content Pill is clicked */}
-      {activeLineage ? (
-        <div
-          role="dialog"
-          aria-label="Detail Ide & Aksi Script"
-          className="cs-panel-stack-in absolute inset-x-3 bottom-3 z-30 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 shadow-2xl"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-mono font-semibold text-[var(--editorial-highlight)]">
-                  {activeLineage.idea.id}
-                </span>
-                <span
-                  style={FUNNEL_BADGE_STYLE[activeLineage.idea.primaryFunnel]}
-                  className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
-                >
-                  {activeLineage.idea.primaryFunnel}
-                </span>
-                <span className="truncate text-[var(--text-muted)]">
-                  {activeLineage.value.name} → {activeLineage.pillar.name} → {activeLineage.generic.name}
-                </span>
-              </div>
-              <h4 className="text-sm font-bold text-[var(--text-primary)]">{activeLineage.idea.title}</h4>
-              {activeLineage.idea.specificQuestion ? (
-                <p className="text-xs text-[var(--text-secondary)]">
-                  <strong>Fokus:</strong> {activeLineage.idea.specificQuestion}
-                </p>
-              ) : null}
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Produk terkait:{' '}
-                {activeLineage.linkedProducts.map((p) => p.name).join(', ') || tree.mainNiche} • CTA:{' '}
-                {activeLineage.idea.cta}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              aria-label="Tutup detail ide"
-              onClick={() => setSelectedIdeaId(null)}
-              className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+      {/* Compact Floating Action Popover rendered in Top-Layer Portal next to clicked pill */}
+      {activeLineage && popoverCoords && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label="Aksi Ide Konten"
+              style={{
+                top: popoverCoords.top,
+                left: popoverCoords.left,
+                width: POPOVER_WIDTH,
+              }}
+              className="cs-panel-stack-in fixed z-[9999] rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 text-xs shadow-2xl"
             >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="font-mono font-semibold text-[var(--editorial-highlight)]">
+                      {activeLineage.idea.id}
+                    </span>
+                    <span
+                      style={FUNNEL_BADGE_STYLE[activeLineage.idea.primaryFunnel]}
+                      className="rounded border px-1.5 py-0.5 text-[9px] font-semibold leading-none"
+                    >
+                      {activeLineage.idea.primaryFunnel}
+                    </span>
+                    <span className="truncate text-[var(--text-muted)]">
+                      {activeLineage.pillar.name}
+                    </span>
+                  </div>
+                  <h4 className="line-clamp-2 text-xs font-bold leading-snug text-[var(--text-primary)]">
+                    {activeLineage.idea.title}
+                  </h4>
+                  <p className="truncate text-[10px] text-[var(--text-muted)]">
+                    {activeLineage.value.name} → {activeLineage.generic.name}
+                  </p>
+                </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] pt-3">
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-[var(--text-muted)]">Platform:</span>
-              {(['Instagram', 'Threads', 'LinkedIn', 'TikTok'] as const).map((plat) => (
                 <button
-                  key={plat}
                   type="button"
-                  onClick={() => setSelectedPlatform(plat)}
-                  className={cn(
-                    'rounded-lg px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer',
-                    selectedPlatform === plat
-                      ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
-                      : 'border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  )}
+                  aria-label="Tutup popup ide"
+                  onClick={() => {
+                    setSelectedIdeaId(null);
+                    setPopoverCoords(null);
+                  }}
+                  className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  {plat}
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              ))}
-            </div>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => void handleCopyLineage(activeLineage)}
-              >
-                <Copy className="h-3 w-3" />
-                <span>Salin Ide</span>
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => onToggleIdeaStatus(activeLineage.idea.id)}
-              >
-                <Check className="h-3 w-3" />
-                <span>
-                  {activeLineage.idea.status === 'scripted' ? 'Batalkan Tandai' : 'Tandai Diproduksi'}
-                </span>
-              </Button>
-              <Button
-                size="xs"
-                variant="secondary"
-                onClick={() => {
-                  const lineage = activeLineage;
-                  setSelectedIdeaId(null);
-                  onSelectIdeaDirectScript(lineage, selectedPlatform);
-                }}
-              >
-                <Pencil className="h-3 w-3" />
-                <span>Langsung Buat Script</span>
-              </Button>
-              <Button
-                size="xs"
-                variant="primary"
-                onClick={() => {
-                  const lineage = activeLineage;
-                  setSelectedIdeaId(null);
-                  onSelectIdeaForAngles(lineage, selectedPlatform);
-                }}
-              >
-                <Sparkles className="h-3 w-3" />
-                <span>Jadikan Topik Script (Pilih Angle)</span>
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+              {/* Compact Platform Switcher */}
+              <div className="mt-2.5 flex items-center gap-1 border-t border-[var(--border-color)] pt-2">
+                {(['Instagram', 'Threads', 'LinkedIn', 'TikTok'] as const).map((plat) => (
+                  <button
+                    key={plat}
+                    type="button"
+                    onClick={() => setSelectedPlatform(plat)}
+                    className={cn(
+                      'flex-1 rounded-lg px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer',
+                      selectedPlatform === plat
+                        ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                        : 'border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {plat}
+                  </button>
+                ))}
+              </div>
+
+              {/* Action Stack */}
+              <div className="mt-2 flex flex-col gap-1.5">
+                <Button
+                  size="xs"
+                  variant="primary"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const lineage = activeLineage;
+                    setSelectedIdeaId(null);
+                    setPopoverCoords(null);
+                    onSelectIdeaForAngles(lineage, selectedPlatform);
+                  }}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Jadikan Topik Script (Pilih Angle)</span>
+                </Button>
+
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const lineage = activeLineage;
+                    setSelectedIdeaId(null);
+                    setPopoverCoords(null);
+                    onSelectIdeaDirectScript(lineage, selectedPlatform);
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Langsung Buat Script</span>
+                </Button>
+
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const lineage = activeLineage;
+                    setSelectedIdeaId(null);
+                    setPopoverCoords(null);
+                    onDrillDownIdea(lineage);
+                  }}
+                >
+                  <Split className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                  <span>Spesifikkan Lagi (Tambah Cabang)</span>
+                </Button>
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-[var(--border-color)] pt-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void handleCopyLineage(activeLineage)}
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Salin Ide</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => onToggleIdeaStatus(activeLineage.idea.id)}
+                >
+                  <Check className="h-3 w-3" />
+                  <span>
+                    {activeLineage.idea.status === 'scripted' ? 'Batalkan' : 'Diproduksi'}
+                  </span>
+                </Button>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }

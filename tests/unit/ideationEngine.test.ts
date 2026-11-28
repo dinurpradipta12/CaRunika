@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  attachSubIdeasToTree,
   buildLineagePromptForScript,
   computeIdeationAudit,
   exportIdeationTreeToCsv,
   extractIdeationTreeFromReply,
+  generateLocalDrillDownSubIdeas,
   generateLocalIdeationTree,
   isIdeationIntent,
   mergeExpandedSpecifics,
+  parseDrillDownSubIdeas,
   resolveLineageForIdea,
   runLocalIdeationTurn,
 } from '@/services/ai/ideationEngine';
@@ -174,5 +177,46 @@ describe('ideationEngine', () => {
     expect(secondTurn.ideationTree!.brandObjective).toBe('Trust & Inbound Leads');
     const audit = computeIdeationAudit(secondTurn.ideationTree!);
     expect(audit.specificsCount).toBe(108);
+  });
+
+  it('supports drill-down sub-ideas recursively for resolveLineageForIdea, audit, and CSV export', () => {
+    const baseTree = generateLocalIdeationTree({
+      mainNiche: 'Agency Digital Marketing',
+      products: ['Audit Akun', 'Kelola Konten', 'Workshop Tim'],
+      audience: 'Owner UMKM',
+      specificNiche: 'Owner UMKM yang ingin naik leads',
+      brandObjective: 'Inbound Leads',
+    });
+
+    const parentLineage = resolveLineageForIdea(baseTree, 'IDE-0001');
+    expect(parentLineage).not.toBeNull();
+
+    const localSubs = generateLocalDrillDownSubIdeas(parentLineage!, 4);
+    expect(localSubs).toHaveLength(4);
+    expect(localSubs[0].id).toBe('IDE-0001-1');
+
+    const withSubs = attachSubIdeasToTree(baseTree, 'IDE-0001', localSubs);
+    expect(computeIdeationAudit(withSubs).specificsCount).toBe(112);
+
+    const nestedLineage = resolveLineageForIdea(withSubs, 'IDE-0001-3');
+    expect(nestedLineage).not.toBeNull();
+    expect(nestedLineage!.idea.title).toContain('skenario');
+
+    const parsedCloudSubs = parseDrillDownSubIdeas(
+      `\`\`\`json
+      {
+        "parentIdeaId": "IDE-0001",
+        "subIdeas": [
+          {"title": "Checklist audit metrik bio 5 menit", "primaryFunnel": "TOFU"}
+        ]
+      }
+      \`\`\``,
+      parentLineage!.idea
+    );
+    expect(parsedCloudSubs).toHaveLength(1);
+    expect(parsedCloudSubs[0].id).toBe('IDE-0001-1');
+
+    const csvWithSubs = exportIdeationTreeToCsv(withSubs);
+    expect(csvWithSubs).toContain('IDE-0001-1');
   });
 });
