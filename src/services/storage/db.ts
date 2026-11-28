@@ -67,6 +67,23 @@ export interface SyncConflictRecord {
   detectedAt: string;
 }
 
+export interface SavedIdeationRecord {
+  id: string;
+  ownerId: string;
+  title: string;
+  mainNiche: string;
+  brandObjective: string;
+  status: 'active' | 'archived';
+  totalIdeas: number;
+  scriptedIdeas: number;
+  tree: ContentIdeationTree;
+  chatSessionId?: string;
+  chatMessages: StoredChatMessage[];
+  createdAt: string;
+  updatedAt: string;
+  syncStatus: SyncStatus;
+}
+
 export class CarouselStudioDB extends Dexie {
   projects!: Table<Project, string>;
   projectVersions!: Table<ProjectVersion, string>;
@@ -81,6 +98,7 @@ export class CarouselStudioDB extends Dexie {
   syncConflicts!: Table<SyncConflictRecord, string>;
   preferences!: Table<PreferenceRecord, string>;
   chatSessions!: Table<ChatSessionRecord, string>;
+  ideationBoards!: Table<SavedIdeationRecord, string>;
 
   constructor() {
     super('carousel_studio_v2');
@@ -128,6 +146,22 @@ export class CarouselStudioDB extends Dexie {
       preferences: 'key',
       chatSessions: 'id, ownerId, updatedAt, expiresAt, syncStatus',
     });
+    this.version(4).stores({
+      projects: 'id, ownerId, title, brandId, status, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+      chatSessions: 'id, ownerId, updatedAt, expiresAt, syncStatus',
+      ideationBoards: 'id, ownerId, title, status, updatedAt, createdAt, syncStatus',
+    });
   }
 }
 
@@ -149,6 +183,7 @@ export async function clearAllLocalData(): Promise<void> {
       db.syncConflicts,
       db.preferences,
       db.chatSessions,
+      db.ideationBoards,
     ],
     async () => {
       await Promise.all([
@@ -164,6 +199,7 @@ export async function clearAllLocalData(): Promise<void> {
         db.syncConflicts.clear(),
         db.preferences.clear(),
         db.chatSessions.clear(),
+        db.ideationBoards.clear(),
       ]);
     }
   );

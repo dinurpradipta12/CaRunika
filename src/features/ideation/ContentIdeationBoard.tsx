@@ -16,8 +16,10 @@ import {
   Download,
   FileJson,
   GitBranch,
+  Loader2,
   Maximize2,
   Pencil,
+  Save,
   Search,
   Sparkles,
   Split,
@@ -180,6 +182,9 @@ const POPOVER_ESTIMATED_HEIGHT = 330;
 export function ContentIdeationBoard({
   tree,
   expanding = false,
+  savingBoard = false,
+  isBoardSaved = false,
+  onSaveBoard,
   onStartIdeationInChat,
   onSelectIdeaForAngles,
   onSelectIdeaDirectScript,
@@ -188,6 +193,9 @@ export function ContentIdeationBoard({
 }: {
   tree: ContentIdeationTree | null;
   expanding?: boolean;
+  savingBoard?: boolean;
+  isBoardSaved?: boolean;
+  onSaveBoard?: () => void;
   onStartIdeationInChat: () => void;
   onSelectIdeaForAngles: (lineage: IdeationLineage, platform: string) => void;
   onSelectIdeaDirectScript: (lineage: IdeationLineage, platform: string) => void;
@@ -810,6 +818,23 @@ export function ContentIdeationBoard({
             <FileJson className="h-3 w-3" />
             <span>JSON</span>
           </Button>
+          {onSaveBoard ? (
+            <Button
+              size="xs"
+              variant={isBoardSaved ? 'secondary' : 'primary'}
+              disabled={savingBoard}
+              onClick={onSaveBoard}
+            >
+              {savingBoard ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : isBoardSaved ? (
+                <Check className="h-3 w-3" />
+              ) : (
+                <Save className="h-3 w-3" />
+              )}
+              <span>{isBoardSaved ? 'Tersimpan' : 'Simpan'}</span>
+            </Button>
+          ) : null}
         </div>
       </div>
 

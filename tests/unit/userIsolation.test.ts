@@ -4,6 +4,13 @@ import {
   loadActiveChatSessions,
   saveChatSession,
 } from '@/services/chat/chatSessionService';
+import { generateLocalIdeationTree } from '@/services/ai/ideationEngine';
+import {
+  deleteIdeationBoard,
+  getSavedIdeationById,
+  loadSavedIdeations,
+  saveIdeationBoard,
+} from '@/services/ideation/ideationLibraryService';
 import { clearAllLocalData, db } from '@/services/storage/db';
 import { buildWorkspaceUserId, localPrefs } from '@/services/storage/localPrefs';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -84,5 +91,54 @@ describe('Per-User Workspace Isolation', () => {
     expect(dinurChatsRestored.map((c) => c.id)).toEqual(['chat-dinur-1']);
     await useProjectsStore.getState().loadProjects();
     expect(useProjectsStore.getState().projects.map((p) => p.id)).toEqual([dinurProj.id]);
+  });
+
+  it('isolates saved Content Ideation boards strictly per user', async () => {
+    const userA = buildWorkspaceUserId('Dinur');
+    localPrefs.setWorkspaceUserId(userA);
+    const treeA = generateLocalIdeationTree({
+      mainNiche: 'Agency Dinur',
+      products: ['Audit', 'Retainer', 'Workshop'],
+      audience: 'UMKM',
+      specificNiche: 'UMKM naik omzet',
+      brandObjective: 'Inbound Leads',
+    });
+    const savedA = await saveIdeationBoard({
+      id: 'idea-dinur-1',
+      title: 'Ideation Rahasia Dinur',
+      tree: treeA,
+      chatMessages: [{ id: 'u1', role: 'user', text: '/ideation' }],
+    });
+
+    const listA = await loadSavedIdeations();
+    expect(listA.map((b) => b.id)).toEqual([savedA.id]);
+
+    // Switch to User B -> cannot list, open, update, or delete User A's ideation board
+    const userB = buildWorkspaceUserId('Siti');
+    localPrefs.setWorkspaceUserId(userB);
+    expect(await loadSavedIdeations()).toEqual([]);
+    expect(await getSavedIdeationById(savedA.id)).toBeNull();
+    await deleteIdeationBoard(savedA.id);
+    expect(await db.ideationBoards.get(savedA.id)).toBeDefined();
+
+    // User B saves their own ideation -> only User B's board is visible
+    const treeB = generateLocalIdeationTree({
+      mainNiche: 'Klinik Siti',
+      products: ['Facial', 'Serum', 'Konsul'],
+      audience: 'Dewasa Muda',
+      specificNiche: 'Perawatan kulit sensitif',
+      brandObjective: 'Booking Klinik',
+    });
+    const savedB = await saveIdeationBoard({
+      id: 'idea-siti-1',
+      title: 'Ideation Klinik Siti',
+      tree: treeB,
+    });
+    expect((await loadSavedIdeations()).map((b) => b.id)).toEqual([savedB.id]);
+
+    // Switch back to User A -> User A still sees only User A's board
+    localPrefs.setWorkspaceUserId(userA);
+    expect((await loadSavedIdeations()).map((b) => b.id)).toEqual([savedA.id]);
+    expect(await getSavedIdeationById(savedB.id)).toBeNull();
   });
 });

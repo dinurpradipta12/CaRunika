@@ -126,6 +126,10 @@ import {
   loadActiveChatSessions,
   saveChatSession,
 } from '@/services/chat/chatSessionService';
+import {
+  getSavedIdeationById,
+  saveIdeationBoard,
+} from '@/services/ideation/ideationLibraryService';
 import type { ChatSessionRecord, StoredChatMessage } from '@/services/storage/db';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
@@ -378,6 +382,7 @@ export default function CreateHubPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlMode = searchParams.get('mode');
+  const urlIdeationId = searchParams.get('ideationId');
   const chatInputId = useId();
   const attachMenuId = useId();
   const modelMenuId = useId();
@@ -401,6 +406,8 @@ export default function CreateHubPage() {
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [localDraft, setLocalDraft] = useState<LocalDraftState>({});
   const [ideationTree, setIdeationTree] = useState<ContentIdeationTree | null>(null);
+  const [activeIdeationBoardId, setActiveIdeationBoardId] = useState<string | null>(null);
+  const [savingIdeationBoard, setSavingIdeationBoard] = useState<boolean>(false);
   const [ideationMode, setIdeationMode] = useState<boolean>(false);
   const [expandingIdeation, setExpandingIdeation] = useState<boolean>(false);
   const activeIdeationIdeaIdRef = useRef<string | null>(null);
@@ -510,10 +517,75 @@ export default function CreateHubPage() {
   useEffect(() => {
     if (urlMode === 'batch') {
       setBatchMode(true);
+    } else if (urlMode === 'ideation') {
+      setBatchMode(false);
+      setRightView('ideation');
     } else if (urlMode === 'paste' || urlMode === 'idea') {
       setBatchMode(false);
     }
   }, [urlMode]);
+
+  // Resume a saved Content Ideation board when opened from /ideation library (?ideationId=...)
+  useEffect(() => {
+    if (!urlIdeationId) return;
+    let alive = true;
+    void getSavedIdeationById(urlIdeationId).then((saved) => {
+      if (!alive || !saved) return;
+      const restoredMsgs: AssistantMessage[] = (saved.chatMessages || [])
+        .map((m): AssistantMessage | null => {
+          if (m.role === 'user' && m.text) {
+            return { id: m.id, role: 'user', text: m.text };
+          }
+          if (m.role === 'assistant' && m.kind === 'prompt' && m.format) {
+            const full = buildInteractivePromptText(m.format, 'id');
+            return {
+              id: m.id,
+              role: 'assistant',
+              kind: 'prompt',
+              format: m.format,
+              phase: 'done',
+              visibleChars: full.length,
+            };
+          }
+          if (m.role === 'assistant' && m.text) {
+            return {
+              id: m.id,
+              role: 'assistant',
+              kind: 'chat',
+              text: m.text,
+              payload: m.payload ?? null,
+              isError: m.isError,
+            };
+          }
+          return null;
+        })
+        .filter((m): m is AssistantMessage => m !== null);
+
+      const fallbackSummary: AssistantMessage[] =
+        restoredMsgs.length > 0
+          ? restoredMsgs
+          : [
+              {
+                id: createMessageId('a-resume'),
+                role: 'assistant',
+                kind: 'chat',
+                text: `Sesi Content Ideation **"${saved.title}"** dimuat kembali ke canvas sebelah kanan (${saved.totalIdeas} ide spesifik). Klik salah satu pil untuk memecah topik atau membuat script carousel-nya!`,
+              },
+            ];
+
+      setActiveIdeationBoardId(saved.id);
+      setIdeationTree(saved.tree);
+      setMessages(fallbackSummary);
+      setActiveSessionId(saved.chatSessionId || createId('chat'));
+      setRightView('ideation');
+      setIdeationMode(false);
+      pushToast({ title: 'Sesi ideation dilanjutkan', description: saved.title, variant: 'info' });
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlIdeationId]);
 
   useEffect(() => {
     void getAllAvailableFonts(false).then((list) => {
@@ -712,7 +784,7 @@ export default function CreateHubPage() {
       .then((sessions) => {
         if (!alive) return;
         setChatHistory(sessions);
-        if (sessions.length > 0 && messages.length === 0 && !previewData) {
+        if (sessions.length > 0 && messages.length === 0 && !previewData && !urlIdeationId) {
           const latest = sessions[0];
           const restoredMsgs: AssistantMessage[] = latest.messages
             .map((m): AssistantMessage | null => {
@@ -1483,6 +1555,84 @@ export default function CreateHubPage() {
     });
   }, []);
 
+  const serializeMessagesForStorage = useCallback((): StoredChatMessage[] => {
+    return messages
+      .filter(
+        (m): m is Exclude<AssistantMessage, { role: 'assistant'; kind: 'thinking' }> =>
+          !(m.role === 'assistant' && m.kind === 'thinking')
+      )
+      .map((m): StoredChatMessage => {
+        if (m.role === 'user') return { id: m.id, role: 'user', text: m.text };
+        if (m.kind === 'prompt') {
+          return {
+            id: m.id,
+            role: 'assistant',
+            kind: 'prompt',
+            format: m.format,
+            phase: 'done',
+            visibleChars: m.visibleChars,
+          };
+        }
+        return {
+          id: m.id,
+          role: 'assistant',
+          kind: 'chat',
+          text: m.text,
+          payload: m.payload ?? null,
+          isError: m.isError,
+        };
+      });
+  }, [messages]);
+
+  const handleSaveCurrentIdeation = useCallback(async () => {
+    if (!ideationTree || savingIdeationBoard) return;
+    setSavingIdeationBoard(true);
+    try {
+      const saved = await saveIdeationBoard({
+        id: activeIdeationBoardId || undefined,
+        title: ideationTree.mainNiche,
+        tree: ideationTree,
+        chatSessionId: activeSessionId,
+        chatMessages: serializeMessagesForStorage(),
+      });
+      setActiveIdeationBoardId(saved.id);
+      pushToast({
+        title: activeIdeationBoardId ? 'Ideation diperbarui' : 'Ideation disimpan ke Library',
+        description: 'Buka tab Ideation kapan saja untuk melanjutkan atau mengedit lagi.',
+        variant: 'success',
+      });
+    } catch {
+      pushToast({
+        title: 'Gagal menyimpan ideation',
+        variant: 'error',
+      });
+    } finally {
+      setSavingIdeationBoard(false);
+    }
+  }, [
+    ideationTree,
+    savingIdeationBoard,
+    activeIdeationBoardId,
+    activeSessionId,
+    serializeMessagesForStorage,
+    pushToast,
+  ]);
+
+  // Keep already-saved ideation board synced when user drills down or marks scripted
+  useEffect(() => {
+    if (!activeIdeationBoardId || !ideationTree) return;
+    const timer = window.setTimeout(() => {
+      void saveIdeationBoard({
+        id: activeIdeationBoardId,
+        title: ideationTree.mainNiche,
+        tree: ideationTree,
+        chatSessionId: activeSessionId,
+        chatMessages: serializeMessagesForStorage(),
+      }).catch(() => undefined);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [activeIdeationBoardId, ideationTree, activeSessionId, serializeMessagesForStorage]);
+
   const handleStopGeneration = () => {
     activeTurnTokenRef.current += 1;
     clearAllTimers();
@@ -1918,6 +2068,7 @@ export default function CreateHubPage() {
       setMessages([]);
       setLocalDraft({});
       setIdeationTree(null);
+      setActiveIdeationBoardId(null);
       setIdeationMode(false);
       activeIdeationIdeaIdRef.current = null;
       activeLocalAngleCtxRef.current = null;
@@ -3693,6 +3844,9 @@ export default function CreateHubPage() {
               <ContentIdeationBoard
                 tree={ideationTree}
                 expanding={expandingIdeation}
+                savingBoard={savingIdeationBoard}
+                isBoardSaved={Boolean(activeIdeationBoardId)}
+                onSaveBoard={() => void handleSaveCurrentIdeation()}
                 onStartIdeationInChat={() => executeSlashCommand('/ideation')}
                 onSelectIdeaForAngles={handleSelectIdeaForAngles}
                 onSelectIdeaDirectScript={handleSelectIdeaDirectScript}
