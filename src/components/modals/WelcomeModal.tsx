@@ -126,7 +126,7 @@ export function WelcomeModal() {
         <BrandLogo className="mt-0.5 h-7 w-7 shrink-0" />
         <div className="min-w-0">
           <h1 id={titleId} className="text-sm font-semibold text-[var(--text-primary)] leading-tight">
-            Welcome to Cozel - AI Carousel Development
+            Welcome to Cozel - Content System Management
           </h1>
           <p id={descId} className="mt-0.5 text-xs text-[var(--text-secondary)]">
             Let's create something meaningful today.

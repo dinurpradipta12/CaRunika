@@ -42,7 +42,7 @@ test.describe('Carousel Studio Direct-to-Carousel E2E', () => {
     await expect(page.getByRole('heading', { name: /Dinur!/i })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: /Dinur!/i })).toBeVisible();
-    await expect(page.getByText('Welcome to Cozel - AI Carousel Development')).toBeHidden();
+    await expect(page.getByText('Welcome to Cozel - Content System Management')).toBeHidden();
     await expect(tutorialDialog).toBeHidden();
 
     // Top Bar minimal 3-item navigation & Prompt Copy

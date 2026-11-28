@@ -104,7 +104,7 @@ export function Sidebar({
                   Cozel
                 </p>
                 <p className="truncate text-[11px] text-[var(--text-muted)]">
-                  AI Carousel Development
+                  Content System Management
                 </p>
               </div>
             ) : null}

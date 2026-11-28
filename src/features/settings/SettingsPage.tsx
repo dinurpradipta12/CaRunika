@@ -738,9 +738,9 @@ export default function SettingsPage() {
 
           {section === 'about' ? (
             <div className="space-y-3">
-              <h2 className="text-lg font-semibold">About Cozel - AI Carousel Development</h2>
+              <h2 className="text-lg font-semibold">About Cozel - Content System Management</h2>
               <p className="text-sm text-[var(--text-secondary)]">
-                Cozel - AI Carousel Development — AI-powered local-first carousel production workspace built with React, TypeScript, Fabric.js, Dexie IndexedDB, Zod, and optional Supabase cloud sync.
+                Cozel - Content System Management — AI-powered local-first content ideation &amp; carousel production workspace built with React, TypeScript, Fabric.js, Dexie IndexedDB, Zod, and optional Supabase cloud sync.
               </p>
               <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-4 text-xs text-[var(--text-secondary)] space-y-1">
                 <p><strong>Architecture:</strong> Local-First IndexedDB + Modular Fabric.js Engine</p>

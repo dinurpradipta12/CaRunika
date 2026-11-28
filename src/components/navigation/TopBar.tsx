@@ -89,7 +89,7 @@ export function TopBar({
             <span className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">
               Cozel{' '}
               <span className="hidden sm:inline font-normal text-[var(--text-muted)]">
-                - AI Carousel Development
+                - Content System Management
               </span>
             </span>
           </Link>

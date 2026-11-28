@@ -21,7 +21,7 @@ describe('Carousel Studio App Integration Workflow', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(await screen.findByText('Welcome to Cozel - AI Carousel Development')).toBeInTheDocument();
+    expect(await screen.findByText('Welcome to Cozel - Content System Management')).toBeInTheDocument();
     const input = screen.getByPlaceholderText('Enter your name...');
     await user.type(input, 'Dinur');
     await user.click(screen.getByRole('button', { name: 'Get Started' }));
@@ -57,7 +57,7 @@ describe('Carousel Studio App Integration Workflow', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(await screen.findByText('Welcome to Cozel - AI Carousel Development')).toBeInTheDocument();
+    expect(await screen.findByText('Welcome to Cozel - Content System Management')).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText('Enter your name...'), 'Dinur');
     await user.click(screen.getByRole('button', { name: 'Get Started' }));
 
