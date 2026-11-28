@@ -14,6 +14,7 @@ export interface DiscoveredModelOption {
   id: string;
   label: string;
   badge?: string;
+  tier?: 'free' | 'paid';
   apiMode?: 'generateContent' | 'interactions';
 }
 
@@ -204,6 +205,26 @@ function scoreGeminiModelPriority(id: string): number {
   return 20;
 }
 
+export function inferModelTier(
+  provider: CloudProviderId,
+  id: string,
+  rawPricingPrompt?: string | number
+): 'free' | 'paid' {
+  if (provider === 'gemini') {
+    if (/(?:^|[-_.])(pro|ultra)(?:$|[-_.])/i.test(id)) return 'paid';
+    return 'free';
+  }
+  if (provider === 'groq') return 'free';
+  if (provider === 'openrouter') {
+    if (/:free$/i.test(id)) return 'free';
+    if (rawPricingPrompt !== undefined && rawPricingPrompt !== '' && Number(rawPricingPrompt) === 0) {
+      return 'free';
+    }
+    return 'paid';
+  }
+  return 'paid';
+}
+
 function inferModelBadge(provider: CloudProviderId, id: string): string {
   if (/^gemini-([4-9]|\d{2,})/i.test(id) || /gpt-5|claude-.*5/i.test(id)) return 'New';
   if (/reasoner|^o\d|thinking/i.test(id)) return 'Reasoning';
@@ -251,6 +272,7 @@ function extractGeminiAvailableModels(payload: unknown): DiscoveredModelOption[]
     discovered.push({
       id,
       label: (item.displayName || '').trim() || id,
+      tier: inferModelTier('gemini', id),
       ...(prefersInteractions ? { apiMode: 'interactions' as const } : {}),
       priority: scoreGeminiModelPriority(id),
     });
@@ -259,9 +281,10 @@ function extractGeminiAvailableModels(payload: unknown): DiscoveredModelOption[]
   return discovered
     .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))
     .slice(0, 10)
-    .map(({ id, label, apiMode }) => ({
+    .map(({ id, label, tier, apiMode }) => ({
       id,
       label,
+      tier,
       ...(apiMode ? { apiMode } : {}),
     }));
 }
@@ -284,7 +307,13 @@ export function extractProviderAvailableModels(
 
   const rawData = (
     payload as {
-      data?: Array<{ id?: string; display_name?: string; name?: string; created?: number }>;
+      data?: Array<{
+        id?: string;
+        display_name?: string;
+        name?: string;
+        created?: number;
+        pricing?: { prompt?: string | number };
+      }>;
     } | null
   )?.data;
   if (!Array.isArray(rawData)) return [];
@@ -314,6 +343,7 @@ export function extractProviderAvailableModels(
       id,
       label,
       badge: inferModelBadge(provider, id),
+      tier: inferModelTier(provider, id, item?.pricing?.prompt),
       score: scoreGenericVersion(id, item?.created),
     });
   }
@@ -321,7 +351,7 @@ export function extractProviderAvailableModels(
   return scored
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
     .slice(0, 12)
-    .map(({ id, label, badge }) => ({ id, label, badge }));
+    .map(({ id, label, badge, tier }) => ({ id, label, badge, tier }));
 }
 
 function parseNumericHeader(headers: Headers | undefined, names: string[]): number | undefined {
@@ -702,10 +732,11 @@ export async function callDirectBrowserAI(options: {
           interactionInput =
             turns.length === 1
               ? turns[0].content
-              : turns.map((t) => ({
-                  role: t.role === 'assistant' ? 'model' : 'user',
-                  content: t.content,
-                }));
+              : turns.map((t) =>
+                  t.role === 'assistant'
+                    ? { type: 'model_output', content: [{ type: 'text', text: t.content }] }
+                    : { type: 'text', text: t.content }
+                );
         } else if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
           const [meta, imgData] = imageDataUrl.split(',');
           const mimeType = meta.replace(/^data:(.*);base64$/, '$1') || 'image/png';
@@ -717,19 +748,37 @@ export async function callDirectBrowserAI(options: {
           interactionInput = prompt || '';
         }
 
-        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': key,
-          },
-          body: JSON.stringify({
-            model: targetModel,
-            system_instruction: systemPrompt || undefined,
-            input: interactionInput,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
+        const sendInteractionRequest = async (inputPayload: unknown) => {
+          const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: JSON.stringify({
+              model: targetModel,
+              system_instruction: systemPrompt || undefined,
+              input: inputPayload,
+            }),
+          });
+          const body = await response.json().catch(() => ({}));
+          return { res: response, data: body };
+        };
+
+        let { res, data } = await sendInteractionRequest(interactionInput);
+
+        // Fallback once to plain transcript string if a specific steps-based revision rejects structured step_list
+        if (
+          res.status === 400 &&
+          turns &&
+          turns.length > 1 &&
+          /step_list|turn_list/i.test(String(data?.error?.message || ''))
+        ) {
+          const transcript = turns
+            .map((t) => `${t.role === 'assistant' ? 'Assistant' : 'User'}: ${t.content}`)
+            .join('\n\n');
+          ({ res, data } = await sendInteractionRequest(transcript));
+        }
 
         if (res.status === 429) {
           throw new AIProviderError({
@@ -1004,6 +1053,7 @@ export function getSelectableModelsForProvider(
       id: item.id,
       label: known?.label || item.label || item.id,
       badge: known?.badge || item.badge || inferModelBadge(provider, item.id),
+      tier: item.tier || inferModelTier(provider, item.id),
       apiMode: item.apiMode,
     });
   }
@@ -1021,10 +1071,14 @@ export function getSelectableModelsForProvider(
       id: modelId,
       label: known?.label || modelId,
       badge: known?.badge || inferModelBadge(provider, modelId),
+      tier: inferModelTier(provider, modelId),
     });
   }
 
-  return merged;
+  // Always list Free-tier models before Paid models while keeping relative priority order
+  const freeModels = merged.filter((m) => m.tier !== 'paid');
+  const paidModels = merged.filter((m) => m.tier === 'paid');
+  return [...freeModels, ...paidModels];
 }
 
 async function fetchModelsForConnectedProvider(

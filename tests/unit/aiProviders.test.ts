@@ -17,6 +17,7 @@ import {
   CLOUD_PROVIDER_CATALOG,
   extractProviderAvailableModels,
   getStoredProviderRecord,
+  inferModelTier,
   isGeminiInteractionsModel,
   refreshConnectedProviderModels,
   setStoredProviderRecord,
@@ -524,6 +525,48 @@ describe('AI Provider Architecture & Prompt Mode', () => {
       'gpt-5',
       'gpt-4.1-mini',
     ]);
+
+    // Multi-turn Gemini 4 Interactions uses step_list (text + model_output), never role/content turn_list
+    const multiTurnMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'interaction_multi',
+          steps: [
+            { type: 'model_output', content: [{ type: 'text', text: 'Siap lanjutkan topik carousel!' }] },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const multiReply = await callDirectBrowserAI({
+      provider: 'gemini',
+      apiKey: 'test-g4-key',
+      model: 'gemini-4-hydrogen',
+      turns: [
+        { role: 'user', content: 'haloo' },
+        { role: 'assistant', content: 'Halo! Mau bahas apa?' },
+        { role: 'user', content: 'bahas productivity' },
+      ],
+    });
+    expect(multiReply).toBe('Siap lanjutkan topik carousel!');
+    const sentBody = JSON.parse(String(multiTurnMock.mock.calls[0]?.[1]?.body || '{}')) as {
+      input?: unknown;
+    };
+    expect(sentBody.input).toEqual([
+      { type: 'text', text: 'haloo' },
+      { type: 'model_output', content: [{ type: 'text', text: 'Halo! Mau bahas apa?' }] },
+      { type: 'text', text: 'bahas productivity' },
+    ]);
+
+    // Tier classification: Free vs Paid
+    expect(inferModelTier('gemini', 'gemini-4-hydrogen')).toBe('free');
+    expect(inferModelTier('gemini', 'gemini-3-flash-preview')).toBe('free');
+    expect(inferModelTier('gemini', 'gemini-3.1-pro-preview')).toBe('paid');
+    expect(inferModelTier('openai', 'gpt-5-mini')).toBe('paid');
+    expect(inferModelTier('groq', 'llama-3.3-70b-versatile')).toBe('free');
+    expect(inferModelTier('openrouter', 'meta-llama/llama-3.3-70b-instruct:free')).toBe('free');
+    expect(inferModelTier('openrouter', 'openai/gpt-4.1-mini', '0.0004')).toBe('paid');
 
     clearAllStoredProviderKeys();
     vi.restoreAllMocks();

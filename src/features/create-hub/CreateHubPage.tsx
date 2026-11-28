@@ -133,6 +133,7 @@ interface ConnectedModelOption {
   model: string;
   label: string;
   badge: string;
+  tier: 'free' | 'paid';
 }
 
 type AssistantMessage =
@@ -266,6 +267,7 @@ const BUILTIN_AGENT_MODEL: ConnectedModelOption = {
   model: 'local-structured-engine',
   label: 'Cozel Agent',
   badge: 'Built-in',
+  tier: 'free',
 };
 
 const SAMPLE_MULTI_CSV = `project_title,platform,slide_number,headline,subheadline,body
@@ -431,6 +433,7 @@ export default function CreateHubPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
+  const [modelTierFilter, setModelTierFilter] = useState<'free' | 'all'>('free');
   const [preparingCanvaPpt, setPreparingCanvaPpt] = useState(false);
   const [canvaPptReady, setCanvaPptReady] = useState(false);
   const [exportingPptx, setExportingPptx] = useState(false);
@@ -524,6 +527,7 @@ export default function CreateHubPage() {
           model: item.id,
           label: item.label,
           badge: item.badge || status.provider.toUpperCase(),
+          tier: item.tier || 'free',
         });
       }
     }
@@ -2700,73 +2704,117 @@ export default function CreateHubPage() {
                           id={modelMenuId}
                           role="menu"
                           aria-label="Connected AI models"
-                          className="absolute bottom-full left-0 z-40 mb-2 w-72 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 text-[var(--text-primary)] shadow-xl"
+                          className="absolute bottom-full left-0 z-40 mb-2 w-80 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 text-[var(--text-primary)] shadow-xl"
                         >
-                          <div className="flex items-center justify-between px-3 py-1.5">
+                          <div className="flex items-center justify-between gap-2 px-3 py-1.5">
                             <p className="text-[11px] font-medium text-[var(--text-muted)]">Model Terhubung</p>
-                            <button
-                              type="button"
-                              disabled={refreshingModels}
-                              onClick={() => {
-                                setRefreshingModels(true);
-                                void refreshConnectedProviderModels({ force: true })
-                                  .then((res) => {
-                                    pushToast({
-                                      title: 'Daftar model AI diperbarui',
-                                      description:
-                                        res.refreshedProviders.length > 0
-                                          ? `${res.totalModels} model terbaru siap dipilih.`
-                                          : 'Semua model sudah sinkron dengan API provider.',
-                                      variant: 'success',
-                                    });
-                                  })
-                                  .finally(() => setRefreshingModels(false));
-                              }}
-                              title="Cek & muat model baru otomatis dari API provider"
-                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
-                            >
-                              <RefreshCw className={cn('h-3 w-3', refreshingModels && 'animate-spin')} />
-                              <span>Refresh</span>
-                            </button>
-                          </div>
-                          <div className="cs-scroller max-h-60 space-y-0.5 overflow-y-auto">
-                            {connectedModels.map((opt) => {
-                              const selected = opt.key === activeModelOption.key;
-                              return (
-                                <button
-                                  key={opt.key}
-                                  type="button"
-                                  role="menuitemradio"
-                                  aria-checked={selected}
-                                  onClick={() => handleSelectConnectedModel(opt)}
-                                  className={cn(
-                                    'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-secondary)] cs-focus cursor-pointer',
-                                    selected
-                                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
-                                      : 'text-[var(--text-primary)]'
-                                  )}
-                                >
-                                  <span className="flex min-w-0 items-center gap-2">
-                                    <span className="truncate">{opt.label}</span>
-                                    <span
+                            <div className="flex items-center gap-1.5">
+                              {connectedModels.some((m) => m.tier === 'paid') ? (
+                                <div className="inline-flex rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[10px]">
+                                  {(
+                                    [
+                                      ['free', 'Free'],
+                                      ['all', 'Semua'],
+                                    ] as const
+                                  ).map(([key, label]) => (
+                                    <button
+                                      key={key}
+                                      type="button"
+                                      onClick={() => setModelTierFilter(key)}
                                       className={cn(
-                                        'rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
-                                        selected
-                                          ? 'border-[var(--editorial-highlight)]/30 bg-[var(--surface-primary)] text-[var(--editorial-highlight)]'
-                                          : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+                                        'rounded-md px-1.5 py-0.5 font-medium transition-colors cursor-pointer',
+                                        modelTierFilter === key
+                                          ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                                       )}
                                     >
-                                      {opt.badge}
+                                      {label}
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : null}
+                              <button
+                                type="button"
+                                disabled={refreshingModels}
+                                onClick={() => {
+                                  setRefreshingModels(true);
+                                  void refreshConnectedProviderModels({ force: true })
+                                    .then((res) => {
+                                      pushToast({
+                                        title: 'Daftar model AI diperbarui',
+                                        description:
+                                          res.refreshedProviders.length > 0
+                                            ? `${res.totalModels} model terbaru siap dipilih.`
+                                            : 'Semua model sudah sinkron dengan API provider.',
+                                        variant: 'success',
+                                      });
+                                    })
+                                    .finally(() => setRefreshingModels(false));
+                                }}
+                                title="Cek & muat model baru otomatis dari API provider"
+                                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
+                              >
+                                <RefreshCw className={cn('h-3 w-3', refreshingModels && 'animate-spin')} />
+                                <span>Refresh</span>
+                              </button>
+                            </div>
+                          </div>
+                          <div className="cs-scroller max-h-60 space-y-0.5 overflow-y-auto">
+                            {connectedModels
+                              .filter(
+                                (opt) =>
+                                  modelTierFilter === 'all' ||
+                                  opt.tier === 'free' ||
+                                  opt.key === activeModelOption.key
+                              )
+                              .map((opt) => {
+                                const selected = opt.key === activeModelOption.key;
+                                const isPaid = opt.tier === 'paid';
+                                return (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    role="menuitemradio"
+                                    aria-checked={selected}
+                                    onClick={() => handleSelectConnectedModel(opt)}
+                                    className={cn(
+                                      'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-secondary)] cs-focus cursor-pointer',
+                                      selected
+                                        ? 'bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
+                                        : 'text-[var(--text-primary)]'
+                                    )}
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                      <span className="truncate">{opt.label}</span>
+                                      <span
+                                        className={cn(
+                                          'rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
+                                          selected
+                                            ? 'border-[var(--editorial-highlight)]/30 bg-[var(--surface-primary)] text-[var(--editorial-highlight)]'
+                                            : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+                                        )}
+                                      >
+                                        {opt.badge}
+                                      </span>
                                     </span>
-                                  </span>
-                                  {selected ? (
-                                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--editorial-highlight)]" />
-                                  ) : (
-                                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                                  )}
-                                </button>
-                              );
-                            })}
+                                    <span className="flex shrink-0 items-center gap-1.5">
+                                      <span
+                                        className={cn(
+                                          'rounded-md border px-1.5 py-0.5 text-[10px] font-semibold',
+                                          isPaid
+                                            ? 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                        )}
+                                      >
+                                        {isPaid ? 'Paid' : 'Free'}
+                                      </span>
+                                      {selected ? (
+                                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--editorial-highlight)]" />
+                                      ) : null}
+                                    </span>
+                                  </button>
+                                );
+                              })}
                           </div>
 
                           <div className="mt-1 border-t border-[var(--border-color)] pt-1">
