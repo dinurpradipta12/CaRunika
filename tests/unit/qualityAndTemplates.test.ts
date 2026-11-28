@@ -166,6 +166,37 @@ describe('Template Layout Engine, Quality Checker & Export Validation', () => {
     expect(manropeSlide.some((e) => e.name === 'Bottom Progress Track')).toBe(true);
     expect(manropeSlide.some((e) => e.name === 'Manrope CTA Pill')).toBe(true);
 
+    // Verify Minimalis Manrope big-typography renders highlight kicker + headline + body cleanly without dropping text
+    const bigTypoManrope = buildLayoutElements(
+      {
+        headline: 'Kita Ini Strategist',
+        supportingText: 'BUKAN DUKUN ALGORITMA',
+        body: 'Konten yang bertahan lama dibangun dari riset audiens, bukan tebak-tebakan tren semalam.',
+        layout: 'big-typography',
+        background: '#FFFFFF',
+        imagePrompt: '',
+        elements: [],
+      },
+      {
+        width: 1080,
+        height: 1350,
+        slideIndex: 1,
+        totalSlides: 7,
+        palette: manropeTpl.palette,
+        headingFont: 'Manrope',
+        bodyFont: 'Manrope',
+        themeStyle: 'minimalis-manrope',
+        authorName: 'Dinur',
+      }
+    );
+    expect(bigTypoManrope.some((e) => e.role === 'kicker' && 'text' in e && e.text === 'BUKAN DUKUN ALGORITMA')).toBe(true);
+    expect(bigTypoManrope.some((e) => e.role === 'headline' && 'text' in e && e.text === 'Kita Ini Strategist')).toBe(true);
+    expect(
+      bigTypoManrope.some(
+        (e) => e.role === 'body' && 'text' in e && e.text.includes('riset audiens')
+      )
+    ).toBe(true);
+
     // Inline numbered lists ("1. ... 2. ... 3. ...") auto-classify as numbered-list and format left-aligned per line
     const inlineBody =
       '1. Kurangi kebiasaan overthinking. 2. Berhenti jadi people pleaser. 3. Mulai investasi ke hobi.';

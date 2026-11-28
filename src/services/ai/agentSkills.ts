@@ -462,7 +462,7 @@ export function buildCarouselAgentSystemPrompt(options: {
     `       - Boleh sisipkan 1-2 slide transisi/pattern-interrupt di tengah berupa satu pernyataan kuat saja (\`headline\` diisi, \`subheadline\` = "", \`body\` = ""), supaya ritme baca punya napas sebelum masuk ke slide penjelasan yang mendalam.`,
     `       - Slide insight/studi kasus memakai \`headline\` sebagai klaim utama dan \`body\` yang mendalam (3-5 kalimat jelas & kontekstual), dengan \`subheadline\` kosong "" atau diisi kicker super singkat (2-4 kata konteks).`,
     `       - Slide penutup (Closing & CTA): buat penutup yang organik, reflektif, dan memicu diskusi/aksi, tidak harus kaku.`,
-    `     • Bungkus nilai yang mengandung koma, tanda kutip, atau baris baru dengan tanda kutip ganda ("...").`,
+    `     • WAJIB bungkus setiap nilai teks (project_title, headline, subheadline, body) dengan tanda kutip ganda ("...") pada setiap baris CSV agar koma di dalam kalimat tidak memecah kolom.`,
   ]
     .filter(Boolean)
     .join('\n');

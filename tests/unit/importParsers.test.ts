@@ -217,4 +217,17 @@ project_title,platform,slide_number,headline,subheadline,body
     expect(result.projects[0].slides).toHaveLength(3);
     expect(result.projects[0].slides[1].layout).toBe('numbered-list');
   });
+
+  it('recovers unquoted commas in headline and preserves trailing extra columns in body', () => {
+    const unquotedCsv = `project_title,platform,slide_number,headline,subheadline,body
+"Jebakan Viralitas",Instagram,1,Stop Kejar Viral Semu,Fokus pada konversi nyata,""
+"Jebakan Viralitas",Instagram,2,Jadi,masih mau minta viral besok pagi?,Mulai bangun strategi jangka panjang,tanpa drama kejar angka kosong`;
+
+    const res = importCsvText(unquotedCsv);
+    expect(res.projects).toHaveLength(1);
+    const slide2 = res.projects[0].slides[1];
+    expect(slide2.headline).toBe('Jadi, masih mau minta viral besok pagi?');
+    expect(slide2.body).toContain('Mulai bangun strategi jangka panjang');
+    expect(slide2.body).toContain('tanpa drama kejar angka kosong');
+  });
 });

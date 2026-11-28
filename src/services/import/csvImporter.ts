@@ -243,15 +243,39 @@ export function buildCanonicalFromCsvRows(
 
     const firstRow = sorted[0]?.row || {};
     const slides = sorted.map(({ row, rowNum }, idx) => {
-      const headline = (row[mapping.headline] || '').trim();
+      let headline = (row[mapping.headline] || '').trim();
+      let bodyText = (row[mapping.body] || '').replace(/\\n/g, '\n').trim();
+      let supportingText = (row[mapping.supporting_text] || '').replace(/\\n/g, '\n').trim();
+
+      // Reconstruct trailing fragments if unquoted commas caused PapaParse to emit __parsed_extra
+      const extraRaw = (row as Record<string, unknown>).__parsed_extra;
+      if (Array.isArray(extraRaw) && extraRaw.length > 0) {
+        const extraClean = extraRaw
+          .map((v) => String(v ?? '').replace(/\\n/g, '\n').trim())
+          .filter(Boolean);
+        if (extraClean.length > 0) {
+          bodyText = bodyText ? `${bodyText}, ${extraClean.join(', ')}` : extraClean.join(', ');
+        }
+      }
+
+      // Auto-repair unquoted comma split inside headline (e.g. "Jadi, masih mau...")
+      if (
+        headline &&
+        headline.length <= 16 &&
+        headline.split(/\s+/).length <= 2 &&
+        !/[.?!:]$/.test(headline) &&
+        /^[a-z]/.test(supportingText)
+      ) {
+        headline = `${headline}, ${supportingText}`;
+        supportingText = '';
+      }
+
       if (!headline) {
         errors.push({
           path: `row ${rowNum} (${mapping.headline})`,
           message: `Missing headline on row ${rowNum} for project "${projectTitle}".`,
         });
       }
-      const bodyText = (row[mapping.body] || '').replace(/\\n/g, '\n').trim();
-      const supportingText = (row[mapping.supporting_text] || '').replace(/\\n/g, '\n').trim();
       const rawSlideType = (row[mapping.slide_type] || '').trim();
       const rawLayout = (row[mapping.layout] || '').trim();
 

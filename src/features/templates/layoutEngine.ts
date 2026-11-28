@@ -6847,37 +6847,118 @@ function buildMinimalisManropeSlide(meta: ResolvedSlideMeta): SlideElement[] {
     }
 
     case 'big-typography': {
+      const kickerFit = supporting
+        ? fitTextBlock(
+            supporting,
+            contentW,
+            Math.round(height * 0.08),
+            Math.round(20 * scale),
+            Math.round(15 * scale),
+            1.25,
+            110,
+            true
+          )
+        : null;
+      const kickerGap = kickerFit ? Math.round(16 * scale) : 0;
+      const headMaxH = Math.round(height * (body ? 0.36 : 0.52));
       const headFit = fitTextBlock(
         headline,
         contentW,
-        Math.round(height * 0.56),
-        Math.round(78 * scale),
-        Math.round(44 * scale),
+        headMaxH,
+        Math.round(body ? 64 * scale : 76 * scale),
+        Math.round(38 * scale),
         1.06,
-        -35
+        -30
       );
-      const startY = topSafeY + Math.max(Math.round(24 * scale), Math.round((bottomSafeY - topSafeY - headFit.height) / 2));
+      const bodyFit = body
+        ? fitTextBlock(
+            body,
+            contentW,
+            Math.round(height * 0.24),
+            Math.round(27 * scale),
+            Math.round(20 * scale),
+            1.48
+          )
+        : null;
+      const bodyGap = bodyFit ? Math.round(26 * scale) : 0;
 
-      return [
-        ...chromeEls,
+      const totalH =
+        (kickerFit ? kickerFit.height + kickerGap : 0) +
+        headFit.height +
+        (bodyFit ? bodyGap + bodyFit.height : 0);
+      const startY =
+        topSafeY + Math.max(Math.round(20 * scale), Math.round((bottomSafeY - topSafeY - totalH) / 2));
+
+      const els: SlideElement[] = [...chromeEls];
+      let cursorY = startY;
+
+      if (kickerFit && supporting) {
+        els.push(
+          makeText({
+            type: 'text',
+            name: 'Manrope Highlight Kicker',
+            role: 'kicker',
+            text: supporting,
+            x: padX,
+            y: cursorY,
+            width: contentW,
+            height: kickerFit.height,
+            fontFamily: bodyFont,
+            fontSize: kickerFit.fontSize,
+            fontWeight: 700,
+            letterSpacing: 110,
+            lineHeight: 1.25,
+            textTransform: 'uppercase',
+            color: progCol,
+            zIndex: 12,
+          })
+        );
+        cursorY += kickerFit.height + kickerGap;
+      }
+
+      els.push(
         makeText({
           type: 'heading',
           name: 'Manrope Display Statement',
           role: 'headline',
           text: headline,
           x: padX,
-          y: startY,
+          y: cursorY,
           width: contentW,
           height: headFit.height,
           fontFamily: headingFont,
           fontSize: headFit.fontSize,
           fontWeight: 800,
-          letterSpacing: -35,
+          letterSpacing: -30,
           lineHeight: 1.06,
           color: ink,
           zIndex: 12,
-        }),
-      ];
+        })
+      );
+      cursorY += headFit.height + bodyGap;
+
+      if (bodyFit && body) {
+        els.push(
+          makeText({
+            type: 'paragraph',
+            name: 'Manrope Display Body',
+            role: 'body',
+            text: body,
+            x: padX,
+            y: cursorY,
+            width: contentW,
+            height: bodyFit.height,
+            fontFamily: bodyFont,
+            fontSize: bodyFit.fontSize,
+            fontWeight: 400,
+            lineHeight: 1.48,
+            color: mute,
+            zIndex: 12,
+          })
+        );
+      }
+
+      return els;
     }
 
     case 'quote': {
