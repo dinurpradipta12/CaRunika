@@ -1,0 +1,596 @@
+import { useMemo, useState, type CSSProperties } from 'react';
+import {
+  Calendar,
+  CalendarDays,
+  Download,
+  GitBranch,
+  Layers,
+  ListChecks,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { Badge } from '@/components/common/Badge';
+import { Button } from '@/components/common/Button';
+import { exportPhasingTimelineToPdf } from '@/services/export/phasingPdfExporter';
+import { DAY_SHORT_LABELS_ID, PHASING_STRATEGY_META } from '@/services/ideation/phasingEngine';
+import { useToastStore } from '@/stores/useToastStore';
+import type { ContentIdeationTree } from '@/types/ideation';
+import type {
+  ContentPhasingTimelinePlan,
+  PhasingStrategyId,
+  ScheduledContentItem,
+} from '@/types/phasing';
+import { cn } from '@/utils/cn';
+
+const VALUE_STYLE_PALETTE = [
+  { bg: '#C4C3E3', pillBg: '#EAEAF6', border: '#9D9BC9', text: '#22203A', sub: '#504E76' },
+  { bg: '#CDD8A2', pillBg: '#EBF0D6', border: '#A3B565', text: '#222B10', sub: '#48591C' },
+  { bg: '#FCDD9D', pillBg: '#FEF2D8', border: '#E5BC69', text: '#3B220B', sub: '#B84317' },
+  { bg: '#FDF8E2', pillBg: '#FEFBF0', border: '#DFD6AF', text: '#2B281E', sub: '#6B613E' },
+];
+
+const FUNNEL_BADGE_STYLE: Record<ScheduledContentItem['funnel'], CSSProperties> = {
+  TOFU: { backgroundColor: '#E5F2FC', borderColor: '#B5D7F2', color: '#1F4B73' },
+  MOFU: { backgroundColor: '#FDF1D2', borderColor: '#EBD192', color: '#61410A' },
+  BOFU: { backgroundColor: '#E1F2E3', borderColor: '#B3D9B7', color: '#1F5327' },
+  Retention: { backgroundColor: '#ECEAF8', borderColor: '#C4C3E3', color: '#504E76' },
+};
+
+function getValStyle(colorIndex: number) {
+  return VALUE_STYLE_PALETTE[Math.abs(colorIndex) % VALUE_STYLE_PALETTE.length];
+}
+
+export function ContentPhasingTimelineBoard({
+  tree,
+  plan,
+  onGoToIdeation,
+  onChangeMonth,
+  onChangeStrategy,
+  onMoveItemDate,
+  onRemoveItem,
+  onCreateScriptFromItem,
+}: {
+  tree: ContentIdeationTree | null;
+  plan: ContentPhasingTimelinePlan | null;
+  onGoToIdeation: () => void;
+  onChangeMonth: (year: number, month: number) => void;
+  onChangeStrategy: (strategy: PhasingStrategyId) => void;
+  onMoveItemDate: (itemId: string, targetDateIso: string) => void;
+  onRemoveItem: (itemId: string) => void;
+  onCreateScriptFromItem: (item: ScheduledContentItem) => void;
+}) {
+  const pushToast = useToastStore((s) => s.pushToast);
+  const [viewMode, setViewMode] = useState<'both' | 'calendar' | 'timeline'>('both');
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const itemsByDate = useMemo(() => {
+    const map = new Map<string, ScheduledContentItem[]>();
+    if (!plan) return map;
+    for (const item of plan.items) {
+      const list = map.get(item.dateIso) || [];
+      list.push(item);
+      map.set(item.dateIso, list);
+    }
+    return map;
+  }, [plan]);
+
+  const inMonthDates = useMemo(() => {
+    if (!plan) return [];
+    return plan.weeks.flatMap((w) =>
+      w.days.filter((d) => d.inMonth).map((d) => ({
+        isoDate: d.isoDate,
+        label: `${d.dayLabel}, ${d.dayOfMonth} ${plan.monthLabel}`,
+      }))
+    );
+  }, [plan]);
+
+  const activeItem = useMemo(
+    () => (plan && activeItemId ? plan.items.find((it) => it.id === activeItemId) || null : null),
+    [plan, activeItemId]
+  );
+
+  if (!plan || !tree) {
+    return (
+      <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-4 overflow-y-auto rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-6 text-center">
+        <div
+          style={{ backgroundColor: '#FDF8E2', borderColor: '#DFD6AF', color: '#504E76' }}
+          className="flex h-11 w-11 items-center justify-center rounded-2xl border"
+        >
+          <CalendarDays className="h-5 w-5" />
+        </div>
+        <div className="max-w-md space-y-1.5">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            Content Phasing &amp; Timeline Belum Dibuat
+          </h3>
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+            Buka tab <strong>Content Ideation</strong>, centang beberapa topik <strong>Specific Content</strong> yang siap diproduksi, lalu klik tombol <strong>&ldquo;Buat Content Phasing &amp; Timeline&rdquo;</strong> di bagian bawah.
+          </p>
+        </div>
+
+        <Button size="md" onClick={onGoToIdeation}>
+          <GitBranch className="h-4 w-4" />
+          <span>Pilih Ide di Tab Content Ideation</span>
+        </Button>
+      </div>
+    );
+  }
+
+  const monthInputValue = `${plan.year}-${String(plan.month).padStart(2, '0')}`;
+
+  const handleExportPdf = () => {
+    setExportingPdf(true);
+    try {
+      exportPhasingTimelineToPdf(plan, { save: true });
+      pushToast({
+        title: 'PDF HD (1 Halaman) berhasil diunduh',
+        description: `${plan.monthLabel} • ${plan.items.length} konten terjadwal`,
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal export PDF',
+        description: err instanceof Error ? err.message : 'Coba ulangi beberapa saat lagi.',
+        variant: 'error',
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  return (
+    <div className="relative flex flex-1 min-h-0 flex-col gap-2.5 overflow-hidden">
+      {/* Top Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)] px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)]">
+            <Calendar className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+            <input
+              type="month"
+              aria-label="Pilih bulan kalender"
+              value={monthInputValue}
+              onChange={(e) => {
+                const [yStr, mStr] = e.target.value.split('-');
+                const y = Number(yStr);
+                const m = Number(mStr);
+                if (Number.isFinite(y) && Number.isFinite(m) && m >= 1 && m <= 12) {
+                  onChangeMonth(y, m);
+                }
+              }}
+              className="bg-transparent text-[11px] font-semibold outline-none"
+            />
+          </label>
+
+          <select
+            aria-label="Strategi phasing konten"
+            value={plan.strategy}
+            onChange={(e) => onChangeStrategy(e.target.value as PhasingStrategyId)}
+            className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] outline-none"
+          >
+            {(Object.keys(PHASING_STRATEGY_META) as PhasingStrategyId[]).map((sid) => (
+              <option key={sid} value={sid}>
+                {PHASING_STRATEGY_META[sid].label}
+              </option>
+            ))}
+          </select>
+
+          <Badge tone="accent">{plan.items.length} konten</Badge>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] p-0.5 text-[11px]">
+            {(
+              [
+                ['both', 'Semua'],
+                ['calendar', 'Kalender'],
+                ['timeline', 'Timeline'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setViewMode(key)}
+                className={cn(
+                  'rounded-md px-2 py-1 font-medium transition-colors cursor-pointer',
+                  viewMode === key
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <Button size="xs" variant="primary" disabled={exportingPdf} onClick={handleExportPdf}>
+            <Download className="h-3.5 w-3.5" />
+            <span>{exportingPdf ? 'Membuat PDF...' : 'Export PDF HD (1 Hal)'}</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Main Scrollable Phasing & Timeline Workspace Canvas */}
+      <div className="cs-scroller flex-1 min-h-0 space-y-4 overflow-y-auto rounded-2xl border border-[var(--border-color)] bg-[var(--app-background)] p-4">
+        {/* Strategic Recommendation + Proportion Summary Strip */}
+        <section className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3.5 text-xs">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--editorial-highlight)]">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Proporsi &amp; Rekomendasi Penempatan Konten</span>
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                {plan.recommendationNote}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {plan.valueProportions.map((vp) => {
+              const vs = getValStyle(vp.colorIndex);
+              return (
+                <span
+                  key={vp.valueId}
+                  style={{ backgroundColor: vs.bg, borderColor: vs.border, color: vs.text }}
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  <span>{vp.valueName}:</span>
+                  <span>
+                    {vp.actualCount} ({vp.actualPct}%)
+                  </span>
+                  <span style={{ color: vs.sub }} className="font-normal">
+                    / target {vp.targetPct}%
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Section 1: Content Phasing (Week 1–5 Multi-Value Mix) */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <Layers className="h-4 w-4 text-[var(--editorial-highlight)]" />
+              <span>Content Phasing (Week 1–5 • Multi-Value per Minggu)</span>
+            </div>
+            <span className="text-[11px] text-[var(--text-muted)]">{plan.monthLabel}</span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            {plan.weeks.map((week) => (
+              <div
+                key={week.weekNumber}
+                className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 text-xs"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-bold text-[var(--text-primary)]">{week.label}</span>
+                    <span className="rounded bg-[var(--surface-secondary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                      {week.dateRangeLabel}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
+                    {week.focusNote}
+                  </p>
+                </div>
+
+                <div className="space-y-1 border-t border-[var(--border-color)]/60 pt-2">
+                  {week.valueCounts.length === 0 ? (
+                    <p className="text-[10px] text-[var(--text-muted)]">Kosong</p>
+                  ) : (
+                    week.valueCounts.map((vc) => {
+                      const vs = getValStyle(vc.colorIndex);
+                      return (
+                        <div
+                          key={vc.valueId}
+                          style={{
+                            backgroundColor: vs.pillBg,
+                            borderColor: vs.border,
+                            color: vs.text,
+                          }}
+                          className="flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold"
+                        >
+                          <span className="truncate">{vc.valueName}</span>
+                          <span className="shrink-0">{vc.count}</span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Section 2A: Calendar View (Week 1-5 x Senin-Minggu) */}
+        {viewMode === 'both' || viewMode === 'calendar' ? (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <CalendarDays className="h-4 w-4 text-[var(--editorial-highlight)]" />
+                <span>Calendar View ({plan.monthLabel} • Senin–Minggu)</span>
+              </div>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Klik item konten untuk pindah tanggal atau buat script
+              </span>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)]">
+              <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-color)] bg-[var(--surface-secondary)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <th className="w-24 border-r border-[var(--border-color)] px-2.5 py-2">
+                      Minggu
+                    </th>
+                    {DAY_SHORT_LABELS_ID.map((dayName) => (
+                      <th
+                        key={dayName}
+                        className="border-r border-[var(--border-color)] px-2.5 py-2 last:border-r-0"
+                      >
+                        {dayName}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.weeks.map((week) => (
+                    <tr
+                      key={week.weekNumber}
+                      className="border-b border-[var(--border-color)] align-top last:border-b-0"
+                    >
+                      <td
+                        style={{ backgroundColor: '#FDF8E2', color: '#2B281E' }}
+                        className="border-r border-[var(--border-color)] p-2.5"
+                      >
+                        <p className="text-[11px] font-bold">{week.label}</p>
+                        <p className="text-[10px] opacity-80">{week.dateRangeLabel}</p>
+                        <p className="mt-1 text-[10px] font-semibold">
+                          {week.totalItems} konten
+                        </p>
+                      </td>
+
+                      {week.days.slice(0, 7).map((day) => {
+                        const dayItems = itemsByDate.get(day.isoDate) || [];
+                        return (
+                          <td
+                            key={day.isoDate}
+                            className={cn(
+                              'min-h-[92px] border-r border-[var(--border-color)] p-1.5 last:border-r-0',
+                              !day.inMonth && 'bg-[var(--surface-secondary)]/55 opacity-50'
+                            )}
+                          >
+                            <div className="mb-1 flex items-center justify-between px-0.5">
+                              <span className="text-[10px] font-bold text-[var(--text-secondary)]">
+                                {day.dayOfMonth}
+                              </span>
+                            </div>
+
+                            <div className="space-y-1">
+                              {dayItems.map((it) => {
+                                const vs = getValStyle(it.valueColorIndex);
+                                const isActive = activeItemId === it.id;
+                                return (
+                                  <button
+                                    key={it.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveItemId(isActive ? null : it.id)
+                                    }
+                                    style={{
+                                      backgroundColor: isActive ? vs.bg : vs.pillBg,
+                                      borderColor: vs.border,
+                                      color: vs.text,
+                                    }}
+                                    className="w-full cursor-pointer rounded-lg border px-2 py-1.5 text-left transition-all hover:brightness-[0.98]"
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span
+                                        style={{ color: vs.sub }}
+                                        className="font-mono text-[9px] font-bold"
+                                      >
+                                        {it.ideaId}
+                                      </span>
+                                      <span
+                                        style={FUNNEL_BADGE_STYLE[it.funnel]}
+                                        className="rounded border px-1 py-0.2 text-[8px] font-bold leading-none"
+                                      >
+                                        {it.funnel}
+                                      </span>
+                                    </div>
+                                    <p className="mt-0.5 line-clamp-2 text-[10px] font-semibold leading-tight">
+                                      {it.title}
+                                    </p>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Section 2B: Chronological Timeline View */}
+        {viewMode === 'both' || viewMode === 'timeline' ? (
+          <section className="space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <ListChecks className="h-4 w-4 text-[var(--editorial-highlight)]" />
+              <span>Timeline View (Urutan Eksekusi per Minggu)</span>
+            </div>
+
+            <div className="space-y-2.5">
+              {plan.weeks.map((week) => {
+                const weekItems = plan.items.filter((it) => it.weekNumber === week.weekNumber);
+                return (
+                  <div
+                    key={week.weekNumber}
+                    className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)]/60 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[var(--text-primary)]">
+                          {week.label} ({week.dateRangeLabel})
+                        </span>
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          — {week.focusNote}
+                        </span>
+                      </div>
+                      <Badge tone="neutral">{weekItems.length} item</Badge>
+                    </div>
+
+                    {weekItems.length === 0 ? (
+                      <p className="pt-2 text-[11px] text-[var(--text-muted)]">
+                        Belum ada konten di minggu ini.
+                      </p>
+                    ) : (
+                      <div className="mt-2 space-y-1.5">
+                        {weekItems.map((it) => {
+                          const vs = getValStyle(it.valueColorIndex);
+                          return (
+                            <div
+                              key={it.id}
+                              style={{
+                                backgroundColor: vs.pillBg,
+                                borderColor: vs.border,
+                                color: vs.text,
+                              }}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                            >
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                  <span className="rounded bg-white/80 px-1.5 py-0.5 font-semibold text-[var(--text-primary)]">
+                                    {DAY_SHORT_LABELS_ID[it.dayOfWeek]}, {it.dateIso}
+                                  </span>
+                                  <span style={{ color: vs.sub }} className="font-mono font-bold">
+                                    {it.ideaId}
+                                  </span>
+                                  <span
+                                    style={FUNNEL_BADGE_STYLE[it.funnel]}
+                                    className="rounded border px-1.5 py-0.2 text-[9px] font-bold"
+                                  >
+                                    {it.funnel}
+                                  </span>
+                                  <span style={{ color: vs.sub }} className="font-medium">
+                                    {it.valueName} → {it.pillarName}
+                                  </span>
+                                </div>
+                                <p className="text-xs font-semibold">{it.title}</p>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  size="xs"
+                                  variant="secondary"
+                                  onClick={() => onCreateScriptFromItem(it)}
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  <span>Buat Script</span>
+                                </Button>
+                                <button
+                                  type="button"
+                                  aria-label={`Edit jadwal ${it.title}`}
+                                  onClick={() => setActiveItemId(it.id)}
+                                  className="rounded-lg border border-black/15 bg-white/75 px-2 py-1 text-[10px] font-semibold hover:bg-white cursor-pointer"
+                                >
+                                  Pindah Tgl
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      {/* Quick Action Bar when user clicks any scheduled item in Calendar / Timeline */}
+      {activeItem ? (
+        <div
+          role="dialog"
+          aria-label="Atur Jadwal Konten"
+          className="cs-panel-stack-in absolute inset-x-3 bottom-3 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 text-xs shadow-2xl"
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex items-center gap-1.5 text-[10px]">
+              <span className="font-mono font-bold text-[var(--editorial-highlight)]">
+                {activeItem.ideaId}
+              </span>
+              <span style={FUNNEL_BADGE_STYLE[activeItem.funnel]} className="rounded border px-1.5 py-0.5 font-semibold">
+                {activeItem.funnel}
+              </span>
+              <span className="truncate text-[var(--text-muted)]">
+                {activeItem.valueName} • {activeItem.pillarName}
+              </span>
+            </div>
+            <p className="truncate font-bold text-[var(--text-primary)]">{activeItem.title}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+              <span>Tanggal:</span>
+              <select
+                aria-label="Pindah ke tanggal"
+                value={activeItem.dateIso}
+                onChange={(e) => onMoveItemDate(activeItem.id, e.target.value)}
+                className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+              >
+                {inMonthDates.map((d) => (
+                  <option key={d.isoDate} value={d.isoDate}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <Button
+              size="xs"
+              variant="primary"
+              onClick={() => {
+                const target = activeItem;
+                setActiveItemId(null);
+                onCreateScriptFromItem(target);
+              }}
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>Buat Script di Chat</span>
+            </Button>
+
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                const idToRemove = activeItem.id;
+                setActiveItemId(null);
+                onRemoveItem(idToRemove);
+              }}
+            >
+              <Trash2 className="h-3 w-3 text-[var(--danger-color)]" />
+              <span>Hapus</span>
+            </Button>
+
+            <button
+              type="button"
+              aria-label="Tutup panel jadwal"
+              onClick={() => setActiveItemId(null)}
+              className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

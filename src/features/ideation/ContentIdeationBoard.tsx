@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import { saveAs } from 'file-saver';
 import {
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronRight,
@@ -184,6 +185,10 @@ export function ContentIdeationBoard({
   expanding = false,
   savingBoard = false,
   isBoardSaved = false,
+  selectedForTimelineIds = [],
+  onToggleSelectForTimeline,
+  onClearTimelineSelection,
+  onOpenCreatePhasingModal,
   onSaveBoard,
   onStartIdeationInChat,
   onSelectIdeaForAngles,
@@ -195,6 +200,10 @@ export function ContentIdeationBoard({
   expanding?: boolean;
   savingBoard?: boolean;
   isBoardSaved?: boolean;
+  selectedForTimelineIds?: string[];
+  onToggleSelectForTimeline?: (ideaId: string) => void;
+  onClearTimelineSelection?: () => void;
+  onOpenCreatePhasingModal?: () => void;
   onSaveBoard?: () => void;
   onStartIdeationInChat: () => void;
   onSelectIdeaForAngles: (lineage: IdeationLineage, platform: string) => void;
@@ -639,21 +648,25 @@ export function ContentIdeationBoard({
     isSubNode = false
   ) => {
     const isSelected = selectedIdeaId === idea.id;
+    const isCheckedForTimeline = selectedForTimelineIds.includes(idea.id);
     const isScripted = idea.status === 'scripted';
     const subCount = idea.subIdeas?.length || 0;
 
     return (
       <div key={idea.id} className="flex items-center gap-12">
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           data-node-id={`idea:${idea.id}`}
           style={{
             backgroundColor: isSelected
               ? pal.valueBg
-              : isSubNode
-                ? '#FFFFFF'
-                : pal.specificBg,
-            borderColor: isSelected
+              : isCheckedForTimeline
+                ? pal.pillarBg
+                : isSubNode
+                  ? '#FFFFFF'
+                  : pal.specificBg,
+            borderColor: isSelected || isCheckedForTimeline
               ? pal.lineActive
               : isScripted
                 ? '#55A668'
@@ -665,16 +678,46 @@ export function ContentIdeationBoard({
             setSelectedIdeaId(idea.id);
             setPopoverCoords(computePopoverPosition(rect));
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              const rect = e.currentTarget.getBoundingClientRect();
+              setSelectedIdeaId(idea.id);
+              setPopoverCoords(computePopoverPosition(rect));
+            }
+          }}
           className={cn(
             NODE_PILL_BASE,
             isSubNode ? 'w-64' : 'w-72',
-            'shrink-0 cursor-pointer hover:brightness-[0.98]'
+            'shrink-0 cursor-pointer hover:brightness-[0.98]',
+            isCheckedForTimeline && 'ring-1 ring-offset-0'
           )}
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span style={{ color: pal.labelColor }} className="font-mono text-[10px] font-semibold">
-              {idea.id}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {onToggleSelectForTimeline ? (
+                <button
+                  type="button"
+                  aria-label={`Tandai ${idea.id} untuk Phasing & Timeline`}
+                  aria-pressed={isCheckedForTimeline}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleSelectForTimeline(idea.id);
+                  }}
+                  style={{
+                    backgroundColor: isCheckedForTimeline ? '#504E76' : '#FFFFFF',
+                    borderColor: isCheckedForTimeline ? '#504E76' : '#B8B4A8',
+                    color: '#FFFFFF',
+                  }}
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors cursor-pointer"
+                >
+                  {isCheckedForTimeline ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : null}
+                </button>
+              ) : null}
+              <span style={{ color: pal.labelColor }} className="font-mono text-[10px] font-semibold">
+                {idea.id}
+              </span>
+            </div>
             <div className="flex items-center gap-1">
               {subCount > 0 ? (
                 <span
@@ -702,7 +745,7 @@ export function ContentIdeationBoard({
             </div>
           </div>
           <p className="mt-1 text-[11px] font-semibold leading-snug">{idea.title}</p>
-        </button>
+        </div>
 
         {subCount > 0 ? (
           <div className="flex flex-col gap-2">
@@ -1163,6 +1206,30 @@ export function ContentIdeationBoard({
         </div>
       </div>
 
+      {/* Bottom Selection Action Bar for Content Phasing & Timeline */}
+      {selectedForTimelineIds.length > 0 && onOpenCreatePhasingModal ? (
+        <div className="cs-panel-stack-in flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3.5 py-2.5 text-xs shadow-xs">
+          <div className="flex items-center gap-2">
+            <Badge tone="accent">{selectedForTimelineIds.length} konten dipilih</Badge>
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              Siap dijadwalkan ke minggu 1–5 Content Phasing &amp; Timeline.
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onClearTimelineSelection ? (
+              <Button size="xs" variant="outline" onClick={onClearTimelineSelection}>
+                Bersihkan Pilihan
+              </Button>
+            ) : null}
+            <Button size="sm" variant="primary" onClick={onOpenCreatePhasingModal}>
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>Buat Content Phasing &amp; Timeline</span>
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Compact Floating Action Popover rendered in Top-Layer Portal next to clicked pill */}
       {activeLineage && popoverCoords && typeof document !== 'undefined'
         ? createPortal(
@@ -1279,6 +1346,26 @@ export function ContentIdeationBoard({
                   <Split className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
                   <span>Spesifikkan Lagi (Tambah Cabang)</span>
                 </Button>
+
+                {onToggleSelectForTimeline ? (
+                  <Button
+                    size="xs"
+                    variant={
+                      selectedForTimelineIds.includes(activeLineage.idea.id)
+                        ? 'secondary'
+                        : 'outline'
+                    }
+                    className="w-full justify-start"
+                    onClick={() => onToggleSelectForTimeline(activeLineage.idea.id)}
+                  >
+                    <CalendarDays className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                    <span>
+                      {selectedForTimelineIds.includes(activeLineage.idea.id)
+                        ? 'Batalkan Tandai Timeline'
+                        : 'Tandai untuk Timeline'}
+                    </span>
+                  </Button>
+                ) : null}
               </div>
 
               <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-[var(--border-color)] pt-2">

@@ -3,6 +3,7 @@ import { db, type SavedIdeationRecord, type StoredChatMessage } from '@/services
 import { localPrefs } from '@/services/storage/localPrefs';
 import { ensureAnonymousSession, getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
 import type { ContentIdeationTree, IdeationSpecificIdea } from '@/types/ideation';
+import type { ContentPhasingTimelinePlan } from '@/types/phasing';
 import { createId } from '@/utils/id';
 
 function countScriptedRecursive(ideas: IdeationSpecificIdea[]): number {
@@ -31,6 +32,10 @@ function isOwnedByActiveUser(ownerId: string | undefined, activeOwnerId: string)
   return ownerId === activeOwnerId;
 }
 
+interface StoredTreePayload extends ContentIdeationTree {
+  __phasingPlan?: ContentPhasingTimelinePlan | null;
+}
+
 interface CloudIdeationBoardRow {
   id: string;
   owner_id: string;
@@ -41,11 +46,22 @@ interface CloudIdeationBoardRow {
   status: 'active' | 'archived';
   total_ideas: number;
   scripted_ideas: number;
-  tree_data: ContentIdeationTree;
+  tree_data: StoredTreePayload;
   chat_session_id: string | null;
   chat_messages: StoredChatMessage[] | null;
   created_at: string;
   updated_at: string;
+}
+
+function unwrapTreePayload(raw: StoredTreePayload): {
+  tree: ContentIdeationTree;
+  phasingPlan: ContentPhasingTimelinePlan | null;
+} {
+  const { __phasingPlan, ...pureTree } = raw;
+  return {
+    tree: pureTree,
+    phasingPlan: __phasingPlan ?? null,
+  };
 }
 
 async function pushIdeationToCloud(record: SavedIdeationRecord, workspaceKey: string): Promise<void> {
@@ -54,6 +70,11 @@ async function pushIdeationToCloud(record: SavedIdeationRecord, workspaceKey: st
     const client = getSupabaseClient();
     const { user } = await ensureAnonymousSession();
     if (!client || !user) return;
+
+    const payloadTree: StoredTreePayload = {
+      ...record.tree,
+      __phasingPlan: record.phasingPlan ?? null,
+    };
 
     await client.from('ideation_boards').upsert(
       {
@@ -66,7 +87,7 @@ async function pushIdeationToCloud(record: SavedIdeationRecord, workspaceKey: st
         status: record.status,
         total_ideas: record.totalIdeas,
         scripted_ideas: record.scriptedIdeas,
-        tree_data: record.tree,
+        tree_data: payloadTree,
         chat_session_id: record.chatSessionId || null,
         chat_messages: record.chatMessages,
         created_at: record.createdAt,
@@ -105,6 +126,7 @@ export async function loadSavedIdeations(): Promise<SavedIdeationRecord[]> {
             if (!row.tree_data) continue;
             const localExisting = merged.get(row.id);
             if (!localExisting || Date.parse(row.updated_at) > Date.parse(localExisting.updatedAt)) {
+              const { tree, phasingPlan } = unwrapTreePayload(row.tree_data);
               const cloudRecord: SavedIdeationRecord = {
                 id: row.id,
                 ownerId: activeOwnerId,
@@ -114,7 +136,8 @@ export async function loadSavedIdeations(): Promise<SavedIdeationRecord[]> {
                 status: row.status === 'archived' ? 'archived' : 'active',
                 totalIdeas: row.total_ideas,
                 scriptedIdeas: row.scripted_ideas,
-                tree: row.tree_data,
+                tree,
+                phasingPlan,
                 chatSessionId: row.chat_session_id || undefined,
                 chatMessages: Array.isArray(row.chat_messages) ? row.chat_messages : [],
                 createdAt: row.created_at,
@@ -159,6 +182,7 @@ export async function getSavedIdeationById(id: string): Promise<SavedIdeationRec
 
         const row = data as CloudIdeationBoardRow | null;
         if (row?.tree_data) {
+          const { tree, phasingPlan } = unwrapTreePayload(row.tree_data);
           const restored: SavedIdeationRecord = {
             id: row.id,
             ownerId: activeOwnerId,
@@ -168,7 +192,8 @@ export async function getSavedIdeationById(id: string): Promise<SavedIdeationRec
             status: row.status === 'archived' ? 'archived' : 'active',
             totalIdeas: row.total_ideas,
             scriptedIdeas: row.scripted_ideas,
-            tree: row.tree_data,
+            tree,
+            phasingPlan,
             chatSessionId: row.chat_session_id || undefined,
             chatMessages: Array.isArray(row.chat_messages) ? row.chat_messages : [],
             createdAt: row.created_at,
@@ -191,6 +216,7 @@ export async function saveIdeationBoard(input: {
   id?: string;
   title?: string;
   tree: ContentIdeationTree;
+  phasingPlan?: ContentPhasingTimelinePlan | null;
   chatSessionId?: string;
   chatMessages?: StoredChatMessage[];
   status?: 'active' | 'archived';
@@ -216,6 +242,7 @@ export async function saveIdeationBoard(input: {
     totalIdeas: audit.specificsCount,
     scriptedIdeas,
     tree: input.tree,
+    phasingPlan: input.phasingPlan !== undefined ? input.phasingPlan : existing?.phasingPlan ?? null,
     chatSessionId: input.chatSessionId || existing?.chatSessionId,
     chatMessages: input.chatMessages ?? existing?.chatMessages ?? [],
     createdAt: existing?.createdAt || nowIso,

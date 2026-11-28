@@ -19,6 +19,7 @@ import {
   ArrowRight,
   ArrowUp,
   Briefcase,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -42,6 +43,7 @@ import {
   Square,
   Terminal,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ClarifyQuestionForm, FormattedChatText } from '@/components/chat/ChatMessageContent';
 import { Badge } from '@/components/common/Badge';
@@ -53,6 +55,7 @@ import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { FONT_PAIRING_PRESETS } from '@/constants/fonts';
 import { BUILT_IN_TEMPLATES, resolveThemeSlideAppearance } from '@/constants/templates';
 import { ContentIdeationBoard } from '@/features/ideation/ContentIdeationBoard';
+import { ContentPhasingTimelineBoard } from '@/features/ideation/ContentPhasingTimelineBoard';
 import {
   buildSlidesFromCanonical,
   LAYOUT_DEFINITIONS,
@@ -87,8 +90,16 @@ import {
   isIdeationIntent,
   mergeExpandedSpecifics,
   parseDrillDownSubIdeas,
+  resolveLineageForIdea,
   runLocalIdeationTurn,
 } from '@/services/ai/ideationEngine';
+import {
+  DAY_SHORT_LABELS_ID,
+  generatePhasingTimelinePlan,
+  moveScheduledItemToDate,
+  PHASING_STRATEGY_META,
+  removeScheduledItem,
+} from '@/services/ideation/phasingEngine';
 import { AI_PROVIDER_REGISTRY, getPromptOnlyProvider } from '@/services/ai/aiService';
 import {
   CLOUD_PROVIDER_CATALOG,
@@ -137,6 +148,11 @@ import { useToastStore } from '@/stores/useToastStore';
 import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { FontRecord } from '@/types/domain';
 import type { ContentIdeationTree, IdeationLineage } from '@/types/ideation';
+import type {
+  ContentPhasingTimelinePlan,
+  PhasingStrategyId,
+  ScheduledContentItem,
+} from '@/types/phasing';
 import type { AspectRatioKey, LayoutId, Project } from '@/types/project';
 import type { AIProviderId } from '@/types/settings';
 import { cn } from '@/utils/cn';
@@ -148,7 +164,7 @@ const EmbeddedCarouselEditor = lazy(
   () => import('@/features/carousel-editor/CarouselEditorPage')
 );
 
-type RightStageView = 'carousel' | 'ideation';
+type RightStageView = 'carousel' | 'ideation' | 'phasing';
 
 interface ConnectedModelOption {
   key: string;
@@ -408,6 +424,15 @@ export default function CreateHubPage() {
   const [ideationTree, setIdeationTree] = useState<ContentIdeationTree | null>(null);
   const [activeIdeationBoardId, setActiveIdeationBoardId] = useState<string | null>(null);
   const [savingIdeationBoard, setSavingIdeationBoard] = useState<boolean>(false);
+  const [selectedTimelineIdeaIds, setSelectedTimelineIdeaIds] = useState<string[]>([]);
+  const [phasingPlan, setPhasingPlan] = useState<ContentPhasingTimelinePlan | null>(null);
+  const [phasingModalOpen, setPhasingModalOpen] = useState<boolean>(false);
+  const [phasingMonthInput, setPhasingMonthInput] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [phasingStrategy, setPhasingStrategy] = useState<PhasingStrategyId>('funnel-progression');
+  const [phasingPreferredDays, setPhasingPreferredDays] = useState<number[]>([0, 2, 4]);
   const [ideationMode, setIdeationMode] = useState<boolean>(false);
   const [expandingIdeation, setExpandingIdeation] = useState<boolean>(false);
   const activeIdeationIdeaIdRef = useRef<string | null>(null);
@@ -575,6 +600,8 @@ export default function CreateHubPage() {
 
       setActiveIdeationBoardId(saved.id);
       setIdeationTree(saved.tree);
+      setPhasingPlan(saved.phasingPlan || null);
+      setSelectedTimelineIdeaIds(saved.phasingPlan?.selectedIdeaIds || []);
       setMessages(fallbackSummary);
       setActiveSessionId(saved.chatSessionId || createId('chat'));
       setRightView('ideation');
@@ -1592,6 +1619,7 @@ export default function CreateHubPage() {
         id: activeIdeationBoardId || undefined,
         title: ideationTree.mainNiche,
         tree: ideationTree,
+        phasingPlan,
         chatSessionId: activeSessionId,
         chatMessages: serializeMessagesForStorage(),
       });
@@ -1611,6 +1639,7 @@ export default function CreateHubPage() {
     }
   }, [
     ideationTree,
+    phasingPlan,
     savingIdeationBoard,
     activeIdeationBoardId,
     activeSessionId,
@@ -1618,7 +1647,7 @@ export default function CreateHubPage() {
     pushToast,
   ]);
 
-  // Keep already-saved ideation board synced when user drills down or marks scripted
+  // Keep already-saved ideation board synced when user drills down, updates phasing, or marks scripted
   useEffect(() => {
     if (!activeIdeationBoardId || !ideationTree) return;
     const timer = window.setTimeout(() => {
@@ -1626,12 +1655,97 @@ export default function CreateHubPage() {
         id: activeIdeationBoardId,
         title: ideationTree.mainNiche,
         tree: ideationTree,
+        phasingPlan,
         chatSessionId: activeSessionId,
         chatMessages: serializeMessagesForStorage(),
       }).catch(() => undefined);
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [activeIdeationBoardId, ideationTree, activeSessionId, serializeMessagesForStorage]);
+  }, [activeIdeationBoardId, ideationTree, phasingPlan, activeSessionId, serializeMessagesForStorage]);
+
+  const handleToggleSelectForTimeline = useCallback((ideaId: string) => {
+    setSelectedTimelineIdeaIds((prev) =>
+      prev.includes(ideaId) ? prev.filter((id) => id !== ideaId) : [...prev, ideaId]
+    );
+  }, []);
+
+  const handleCreatePhasingPlan = () => {
+    if (!ideationTree || selectedTimelineIdeaIds.length === 0) return;
+    const [yStr, mStr] = phasingMonthInput.split('-');
+    const year = Number(yStr) || new Date().getFullYear();
+    const month = Math.min(12, Math.max(1, Number(mStr) || new Date().getMonth() + 1));
+    const created = generatePhasingTimelinePlan({
+      tree: ideationTree,
+      selectedIdeaIds: selectedTimelineIdeaIds,
+      year,
+      month,
+      strategy: phasingStrategy,
+      preferredDays: phasingPreferredDays,
+    });
+    setPhasingPlan(created);
+    setPhasingModalOpen(false);
+    setRightView('phasing');
+    pushToast({
+      title: 'Content Phasing & Timeline dibuat',
+      description: `${created.items.length} konten dijadwalkan untuk ${created.monthLabel}`,
+      variant: 'success',
+    });
+  };
+
+  const handleChangePhasingMonth = (year: number, month: number) => {
+    setPhasingMonthInput(`${year}-${String(month).padStart(2, '0')}`);
+    if (!ideationTree || !phasingPlan) return;
+    setPhasingPlan(
+      generatePhasingTimelinePlan({
+        tree: ideationTree,
+        selectedIdeaIds:
+          selectedTimelineIdeaIds.length > 0
+            ? selectedTimelineIdeaIds
+            : phasingPlan.selectedIdeaIds,
+        year,
+        month,
+        strategy: phasingPlan.strategy,
+        preferredDays: phasingPlan.preferredDays,
+      })
+    );
+  };
+
+  const handleChangePhasingStrategy = (strategy: PhasingStrategyId) => {
+    setPhasingStrategy(strategy);
+    if (!ideationTree || !phasingPlan) return;
+    setPhasingPlan(
+      generatePhasingTimelinePlan({
+        tree: ideationTree,
+        selectedIdeaIds:
+          selectedTimelineIdeaIds.length > 0
+            ? selectedTimelineIdeaIds
+            : phasingPlan.selectedIdeaIds,
+        year: phasingPlan.year,
+        month: phasingPlan.month,
+        strategy,
+        preferredDays: phasingPlan.preferredDays,
+      })
+    );
+  };
+
+  const handleMovePhasingItemDate = (itemId: string, targetDateIso: string) => {
+    if (!ideationTree || !phasingPlan) return;
+    setPhasingPlan(moveScheduledItemToDate(ideationTree, phasingPlan, itemId, targetDateIso));
+  };
+
+  const handleRemovePhasingItem = (itemId: string) => {
+    if (!ideationTree || !phasingPlan) return;
+    const nextPlan = removeScheduledItem(ideationTree, phasingPlan, itemId);
+    setPhasingPlan(nextPlan);
+    setSelectedTimelineIdeaIds(nextPlan.selectedIdeaIds);
+  };
+
+  const handleCreateScriptFromScheduledItem = (item: ScheduledContentItem) => {
+    if (!ideationTree) return;
+    const lineage = resolveLineageForIdea(ideationTree, item.ideaId);
+    if (!lineage) return;
+    handleSelectIdeaForAngles(lineage, item.platform || 'Instagram');
+  };
 
   const handleStopGeneration = () => {
     activeTurnTokenRef.current += 1;
@@ -2069,6 +2183,9 @@ export default function CreateHubPage() {
       setLocalDraft({});
       setIdeationTree(null);
       setActiveIdeationBoardId(null);
+      setSelectedTimelineIdeaIds([]);
+      setPhasingPlan(null);
+      setPhasingModalOpen(false);
       setIdeationMode(false);
       activeIdeationIdeaIdRef.current = null;
       activeLocalAngleCtxRef.current = null;
@@ -3656,7 +3773,11 @@ export default function CreateHubPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                {rightView === 'ideation' ? 'Content Ideation Map' : 'Live Preview'}
+                {rightView === 'ideation'
+                  ? 'Content Ideation Map'
+                  : rightView === 'phasing'
+                    ? 'Content Phasing & Timeline'
+                    : 'Live Preview'}
               </h2>
               {rightView === 'carousel' ? (
                 <>
@@ -3671,12 +3792,20 @@ export default function CreateHubPage() {
                     <Badge tone="neutral">Menunggu Script</Badge>
                   )}
                 </>
-              ) : ideationTree ? (
+              ) : rightView === 'ideation' ? (
+                ideationTree ? (
+                  <Badge tone="accent">
+                    {computeIdeationAudit(ideationTree).specificsCount} ide spesifik
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">Belum ada bagan</Badge>
+                )
+              ) : phasingPlan ? (
                 <Badge tone="accent">
-                  {computeIdeationAudit(ideationTree).specificsCount} ide spesifik
+                  {phasingPlan.items.length} konten • {phasingPlan.monthLabel}
                 </Badge>
               ) : (
-                <Badge tone="neutral">Belum ada bagan</Badge>
+                <Badge tone="neutral">Siap dijadwalkan</Badge>
               )}
             </div>
 
@@ -3689,6 +3818,12 @@ export default function CreateHubPage() {
                     ideationTree
                       ? `Content Ideation (${computeIdeationAudit(ideationTree).specificsCount})`
                       : 'Content Ideation',
+                  ],
+                  [
+                    'phasing',
+                    phasingPlan
+                      ? `Phasing & Timeline (${phasingPlan.items.length})`
+                      : 'Phasing & Timeline',
                   ],
                 ] as const
               ).map(([viewKey, label]) => (
@@ -3840,18 +3975,33 @@ export default function CreateHubPage() {
                   </div>
                 )}
               </section>
-            ) : (
+            ) : rightView === 'ideation' ? (
               <ContentIdeationBoard
                 tree={ideationTree}
                 expanding={expandingIdeation}
                 savingBoard={savingIdeationBoard}
                 isBoardSaved={Boolean(activeIdeationBoardId)}
+                selectedForTimelineIds={selectedTimelineIdeaIds}
+                onToggleSelectForTimeline={handleToggleSelectForTimeline}
+                onClearTimelineSelection={() => setSelectedTimelineIdeaIds([])}
+                onOpenCreatePhasingModal={() => setPhasingModalOpen(true)}
                 onSaveBoard={() => void handleSaveCurrentIdeation()}
                 onStartIdeationInChat={() => executeSlashCommand('/ideation')}
                 onSelectIdeaForAngles={handleSelectIdeaForAngles}
                 onSelectIdeaDirectScript={handleSelectIdeaDirectScript}
                 onDrillDownIdea={handleDrillDownIdea}
                 onToggleIdeaStatus={handleToggleIdeationStatus}
+              />
+            ) : (
+              <ContentPhasingTimelineBoard
+                tree={ideationTree}
+                plan={phasingPlan}
+                onGoToIdeation={() => setRightView('ideation')}
+                onChangeMonth={handleChangePhasingMonth}
+                onChangeStrategy={handleChangePhasingStrategy}
+                onMoveItemDate={handleMovePhasingItemDate}
+                onRemoveItem={handleRemovePhasingItem}
+                onCreateScriptFromItem={handleCreateScriptFromScheduledItem}
               />
             )}
 
@@ -4111,6 +4261,125 @@ export default function CreateHubPage() {
           )}
         </aside>
       </div>
+
+      {/* Setup Modal for Content Phasing & Timeline */}
+      {phasingModalOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Buat Content Phasing & Timeline"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+        >
+          <div className="cs-panel-stack-in w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5 text-xs shadow-2xl">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-color)] pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  Buat Content Phasing &amp; Timeline
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  {selectedTimelineIdeaIds.length} topik spesifik siap disebar ke kalender minggu 1–5.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup modal phasing"
+                onClick={() => setPhasingModalOpen(false)}
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  1. Pilih Bulan Kalender (Week 1–5)
+                </span>
+                <input
+                  type="month"
+                  value={phasingMonthInput}
+                  onChange={(e) => setPhasingMonthInput(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs font-medium text-[var(--text-primary)]"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <span className="block font-semibold text-[var(--text-primary)]">
+                  2. Proporsi &amp; Strategi Phasing
+                </span>
+                <div className="space-y-1.5">
+                  {(Object.keys(PHASING_STRATEGY_META) as PhasingStrategyId[]).map((sid) => {
+                    const active = phasingStrategy === sid;
+                    const meta = PHASING_STRATEGY_META[sid];
+                    return (
+                      <button
+                        key={sid}
+                        type="button"
+                        onClick={() => setPhasingStrategy(sid)}
+                        className={cn(
+                          'w-full rounded-xl border p-2.5 text-left transition-colors cursor-pointer',
+                          active
+                            ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border-color)] bg-[var(--surface-secondary)]/60 hover:bg-[var(--surface-secondary)]'
+                        )}
+                      >
+                        <p className="font-semibold text-[var(--text-primary)]">{meta.label}</p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-secondary)]">
+                          {meta.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block font-semibold text-[var(--text-primary)]">
+                  3. Hari Tayang Utama (Senin–Minggu)
+                </span>
+                <div className="grid grid-cols-7 gap-1">
+                  {DAY_SHORT_LABELS_ID.map((dayLabel, dayIdx) => {
+                    const selected = phasingPreferredDays.includes(dayIdx);
+                    return (
+                      <button
+                        key={dayLabel}
+                        type="button"
+                        onClick={() =>
+                          setPhasingPreferredDays((prev) =>
+                            prev.includes(dayIdx)
+                              ? prev.length > 1
+                                ? prev.filter((d) => d !== dayIdx)
+                                : prev
+                              : [...prev, dayIdx].sort((a, b) => a - b)
+                          )
+                        }
+                        className={cn(
+                          'rounded-lg border py-1.5 text-center text-[11px] font-semibold transition-colors cursor-pointer',
+                          selected
+                            ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                            : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-muted)]'
+                        )}
+                      >
+                        {dayLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[var(--border-color)] pt-3">
+              <Button size="sm" variant="outline" onClick={() => setPhasingModalOpen(false)}>
+                Batal
+              </Button>
+              <Button size="sm" variant="primary" onClick={handleCreatePhasingPlan}>
+                <CalendarDays className="h-3.5 w-3.5" />
+                <span>Generate Phasing &amp; Timeline</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

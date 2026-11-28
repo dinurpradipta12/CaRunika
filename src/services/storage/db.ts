@@ -27,6 +27,7 @@ export interface PreferenceRecord {
 
 import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { ContentIdeationTree } from '@/types/ideation';
+import type { ContentPhasingTimelinePlan } from '@/types/phasing';
 import type { LocalDraftState } from '@/services/ai/agentSkills';
 
 export interface StoredChatMessage {
@@ -77,6 +78,7 @@ export interface SavedIdeationRecord {
   totalIdeas: number;
   scriptedIdeas: number;
   tree: ContentIdeationTree;
+  phasingPlan?: ContentPhasingTimelinePlan | null;
   chatSessionId?: string;
   chatMessages: StoredChatMessage[];
   createdAt: string;
