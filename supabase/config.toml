@@ -1,0 +1,26 @@
+project_id = "carousel-studio"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage", "graphql_public"]
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+enable_anonymous_sign_ins = true
+
+[functions.ai-generate]
+verify_jwt = false
+
+[functions.ai-rewrite]
+verify_jwt = false
+
+[functions.ai-evaluate]
+verify_jwt = false
+
+[functions.sync-project]
+verify_jwt = true
+
+[functions.upload-asset]
+verify_jwt = true

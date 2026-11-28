@@ -1,0 +1,327 @@
+import {
+  Circle,
+  FabricImage,
+  Gradient,
+  Line,
+  Rect,
+  Shadow,
+  Textbox,
+  loadSVGFromString,
+  util,
+  type FabricObject,
+  type StaticCanvas,
+} from 'fabric';
+import type {
+  ImageSlideElement,
+  ShapeSlideElement,
+  Slide,
+  SlideElement,
+  SvgSlideElement,
+  TextSlideElement,
+} from '@/types/project';
+
+export type TaggedFabricObject = FabricObject & {
+  elementId?: string;
+  elementType?: SlideElement['type'];
+};
+
+function transformTextDisplay(text: string, mode: TextSlideElement['textTransform']): string {
+  if (mode === 'uppercase') return text.toUpperCase();
+  if (mode === 'lowercase') return text.toLowerCase();
+  if (mode === 'capitalize') {
+    return text.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+  return text;
+}
+
+function buildShadow(el: SlideElement): Shadow | undefined {
+  if (!el.shadow?.enabled) return undefined;
+  return new Shadow({
+    color: el.shadow.color || 'rgba(15, 23, 42, 0.28)',
+    blur: el.shadow.blur ?? 12,
+    offsetX: el.shadow.offsetX ?? 0,
+    offsetY: el.shadow.offsetY ?? 4,
+  });
+}
+
+function applyCommonProps(obj: TaggedFabricObject, el: SlideElement, interactive: boolean): void {
+  const canInteract = interactive && !el.locked;
+  obj.set({
+    left: el.x,
+    top: el.y,
+    angle: el.rotation || 0,
+    opacity: el.opacity ?? 1,
+    originX: 'left',
+    originY: 'top',
+    selectable: canInteract,
+    evented: interactive,
+    hasControls: canInteract,
+    hasBorders: interactive,
+    lockMovementX: el.locked,
+    lockMovementY: el.locked,
+    lockScalingX: el.locked,
+    lockScalingY: el.locked,
+    lockRotation: el.locked,
+    shadow: buildShadow(el),
+    objectCaching: false,
+    noScaleCache: true,
+  });
+  obj.elementId = el.id;
+  obj.elementType = el.type;
+}
+
+async function createFabricObjectForElement(
+  el: SlideElement,
+  interactive: boolean
+): Promise<TaggedFabricObject | null> {
+  if (el.hidden) return null;
+
+  if (el.type === 'text' || el.type === 'heading' || el.type === 'paragraph') {
+    const txt = el as TextSlideElement;
+    const displayText = transformTextDisplay(txt.text || '', txt.textTransform);
+    const textbox = new Textbox(displayText, {
+      left: txt.x,
+      top: txt.y,
+      width: Math.max(40, txt.width),
+      fontFamily: txt.fontFamily || 'Plus Jakarta Sans',
+      fontSize: Math.max(8, txt.fontSize || 24),
+      fontWeight: String(txt.fontWeight || 400),
+      fontStyle: txt.italic ? 'italic' : 'normal',
+      underline: Boolean(txt.underline),
+      textAlign: txt.textAlign || 'left',
+      lineHeight: txt.lineHeight || 1.35,
+      charSpacing: txt.letterSpacing || 0,
+      fill: txt.color || '#1F2933',
+      backgroundColor: txt.backgroundColor || '',
+      stroke: txt.strokeWidth && txt.strokeWidth > 0 ? txt.strokeColor || '#000000' : undefined,
+      strokeWidth: txt.strokeWidth || 0,
+      editable: interactive && !txt.locked,
+      splitByGrapheme: false,
+      objectCaching: false,
+      noScaleCache: true,
+    }) as TaggedFabricObject;
+    applyCommonProps(textbox, txt, interactive);
+    return textbox;
+  }
+
+  if (el.type === 'rect') {
+    const sh = el as ShapeSlideElement;
+    const rect = new Rect({
+      left: sh.x,
+      top: sh.y,
+      width: Math.max(4, sh.width),
+      height: Math.max(4, sh.height),
+      rx: sh.borderRadius || 0,
+      ry: sh.borderRadius || 0,
+      fill: sh.fill || '#E5E7EB',
+      stroke: sh.strokeWidth > 0 ? sh.stroke : undefined,
+      strokeWidth: sh.strokeWidth || 0,
+    }) as TaggedFabricObject;
+    applyCommonProps(rect, sh, interactive);
+    return rect;
+  }
+
+  if (el.type === 'circle') {
+    const sh = el as ShapeSlideElement;
+    const radius = Math.max(4, Math.min(sh.width, sh.height) / 2);
+    const circle = new Circle({
+      left: sh.x,
+      top: sh.y,
+      radius,
+      scaleX: sh.width / (radius * 2),
+      scaleY: sh.height / (radius * 2),
+      fill: sh.fill || '#E5E7EB',
+      stroke: sh.strokeWidth > 0 ? sh.stroke : undefined,
+      strokeWidth: sh.strokeWidth || 0,
+    }) as TaggedFabricObject;
+    applyCommonProps(circle, sh, interactive);
+    return circle;
+  }
+
+  if (el.type === 'line' || el.type === 'divider') {
+    const sh = el as ShapeSlideElement;
+    const line = new Line([0, 0, Math.max(10, sh.width), 0], {
+      left: sh.x,
+      top: sh.y,
+      stroke: sh.fill || '#CBD5E1',
+      strokeWidth: Math.max(1, sh.height || sh.strokeWidth || 3),
+      strokeDashArray: sh.dashArray,
+    }) as TaggedFabricObject;
+    applyCommonProps(line, sh, interactive);
+    return line;
+  }
+
+  if (el.type === 'image' || el.type === 'logo') {
+    const im = el as ImageSlideElement;
+    if (!im.src) return null;
+    try {
+      const img = (await FabricImage.fromURL(im.src, { crossOrigin: 'anonymous' })) as TaggedFabricObject & FabricImage;
+      const natW = Math.max(1, img.width || im.width);
+      const natH = Math.max(1, img.height || im.height);
+      if (im.fit === 'contain') {
+        const uniformScale = Math.min(im.width / natW, im.height / natH);
+        const drawnW = natW * uniformScale;
+        const drawnH = natH * uniformScale;
+        applyCommonProps(img, im, interactive);
+        img.set({
+          scaleX: uniformScale,
+          scaleY: uniformScale,
+          left: im.x + (im.width - drawnW) / 2,
+          top: im.y + (im.height - drawnH) / 2,
+          stroke: im.strokeWidth && im.strokeWidth > 0 ? im.stroke : undefined,
+          strokeWidth: im.strokeWidth || 0,
+        });
+        return img;
+      }
+
+      const scaleX = im.width / natW;
+      const scaleY = im.height / natH;
+      img.set({
+        scaleX,
+        scaleY,
+        stroke: im.strokeWidth && im.strokeWidth > 0 ? im.stroke : undefined,
+        strokeWidth: im.strokeWidth || 0,
+      });
+      if (im.borderRadius && im.borderRadius > 0) {
+        img.clipPath = new Rect({
+          width: natW,
+          height: natH,
+          rx: im.borderRadius / Math.max(scaleX, 0.01),
+          ry: im.borderRadius / Math.max(scaleY, 0.01),
+          originX: 'center',
+          originY: 'center',
+        });
+      }
+      applyCommonProps(img, im, interactive);
+      return img;
+    } catch {
+      const placeholder = new Rect({
+        width: im.width,
+        height: im.height,
+        rx: im.borderRadius || 12,
+        ry: im.borderRadius || 12,
+        fill: '#E2E8F0',
+        stroke: '#94A3B8',
+        strokeWidth: 2,
+      }) as TaggedFabricObject;
+      applyCommonProps(placeholder, im, interactive);
+      return placeholder;
+    }
+  }
+
+  if (el.type === 'svg') {
+    const svgEl = el as SvgSlideElement;
+    try {
+      const parsed = await loadSVGFromString(svgEl.svgContent);
+      const objs = (parsed.objects || []).filter((o): o is FabricObject => Boolean(o));
+      if (objs.length === 0) return null;
+      objs.forEach((child) => {
+        if (svgEl.fill) child.set('fill', svgEl.fill);
+        if (svgEl.stroke) child.set('stroke', svgEl.stroke);
+      });
+      const grouped = util.groupSVGElements(objs, parsed.options) as TaggedFabricObject;
+      const bw = Math.max(1, grouped.width || 100);
+      const bh = Math.max(1, grouped.height || 100);
+      grouped.set({
+        scaleX: svgEl.width / bw,
+        scaleY: svgEl.height / bh,
+      });
+      applyCommonProps(grouped, svgEl, interactive);
+      return grouped;
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+export async function renderSlideToFabricCanvas(
+  canvas: StaticCanvas,
+  slide: Slide,
+  logicalWidth: number,
+  logicalHeight: number,
+  options: {
+    interactive?: boolean;
+    renderScale?: number;
+    shouldAbort?: () => boolean;
+  } = {}
+): Promise<void> {
+  const { interactive = false, renderScale = 1, shouldAbort } = options;
+
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await Promise.race([
+      document.fonts.ready.catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 250)),
+    ]);
+    if (shouldAbort?.()) return;
+  }
+
+  canvas.clear();
+
+  if (slide.backgroundGradientStops && slide.backgroundGradientStops.length >= 2) {
+    canvas.backgroundColor = new Gradient({
+      type: 'linear',
+      coords: { x1: 0, y1: 0, x2: logicalWidth, y2: logicalHeight },
+      colorStops: slide.backgroundGradientStops,
+    });
+  } else if (slide.backgroundGradientTo) {
+    canvas.backgroundColor = new Gradient({
+      type: 'linear',
+      coords: { x1: 0, y1: 0, x2: logicalWidth, y2: logicalHeight },
+      colorStops: [
+        { offset: 0, color: slide.background || '#FFFFFF' },
+        { offset: 1, color: slide.backgroundGradientTo },
+      ],
+    });
+  } else {
+    canvas.backgroundColor = slide.background || '#FFFFFF';
+  }
+
+  canvas.setZoom(renderScale);
+
+  const sorted = [...slide.elements].sort((a, b) => a.zIndex - b.zIndex);
+  for (const el of sorted) {
+    if (shouldAbort?.()) return;
+    const obj = await createFabricObjectForElement(el, interactive);
+    if (shouldAbort?.()) return;
+    if (obj) {
+      canvas.add(obj);
+    }
+  }
+
+  canvas.renderAll();
+}
+
+export function extractElementUpdateFromFabricObject(
+  obj: TaggedFabricObject,
+  existing: SlideElement
+): Partial<SlideElement> {
+  const left = Math.round(obj.left ?? existing.x);
+  const top = Math.round(obj.top ?? existing.y);
+  const rotation = Math.round(obj.angle ?? existing.rotation ?? 0);
+
+  if (existing.type === 'text' || existing.type === 'heading' || existing.type === 'paragraph') {
+    const tb = obj as unknown as Textbox;
+    const width = Math.max(40, Math.round((tb.width ?? existing.width) * (tb.scaleX ?? 1)));
+    const height = Math.max(24, Math.round((tb.height ?? existing.height) * (tb.scaleY ?? 1)));
+    return {
+      x: left,
+      y: top,
+      width,
+      height,
+      rotation,
+      text: tb.text ?? (existing as TextSlideElement).text,
+    } as Partial<TextSlideElement>;
+  }
+
+  const scaledW = Math.max(4, Math.round((obj.width ?? existing.width) * (obj.scaleX ?? 1)));
+  const scaledH = Math.max(4, Math.round((obj.height ?? existing.height) * (obj.scaleY ?? 1)));
+  return {
+    x: left,
+    y: top,
+    width: scaledW,
+    height: existing.type === 'line' || existing.type === 'divider' ? existing.height : scaledH,
+    rotation,
+  };
+}

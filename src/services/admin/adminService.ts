@@ -1,0 +1,760 @@
+import { listConnectedProviderRecords } from '@/services/ai/byokStorage';
+import { db } from '@/services/storage/db';
+import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
+import { createId } from '@/utils/id';
+
+const ADMIN_USER_HASH = '58b83350f120644c';
+const ADMIN_PASS_HASH = '4c1614dc076681f8';
+
+// Opaque sessionStorage key (no plaintext admin identifiers or persistent localStorage)
+const ADMIN_SESSION_STORAGE_KEY = '__cz_s_v2';
+const LEGACY_ADMIN_SESSION_KEY = 'cozel_admin_session_v1';
+const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
+
+const EARLY_ACCESS_CONFIG_KEY = 'cozel_early_access_config_v1';
+const EARLY_ACCESS_GRANT_KEY = 'cozel_early_access_grant_v1';
+
+interface StoredAdminSessionPayload {
+  t: string;
+  exp: number;
+  sig: string;
+  srv?: boolean;
+}
+
+export interface AdminSession {
+  token: string;
+  expiresAt: number;
+  serverVerified: boolean;
+}
+
+export interface EarlyAccessLink {
+  id: string;
+  code: string;
+  label: string;
+  active: boolean;
+  createdAt: string;
+  expiresAt?: string | null;
+  maxUses?: number | null;
+  uses: number;
+  lastUsedAt?: string | null;
+}
+
+export interface EarlyAccessConfig {
+  gateEnabled: boolean;
+  headline: string;
+  message: string;
+  links: EarlyAccessLink[];
+  updatedAt: string;
+}
+
+export interface EarlyAccessGrant {
+  code: string;
+  label: string;
+  grantedAt: string;
+}
+
+export interface AdminUsageStats {
+  totalProjects: number;
+  activeProjects: number;
+  archivedProjects: number;
+  totalSlides: number;
+  activeChatSessions24h: number;
+  totalChatMessages: number;
+  uploadedFonts: number;
+  storedAssets: number;
+  exportCount: number;
+  connectedProvidersCount: number;
+  totalSessionTokens: number;
+  providerBreakdowns: Array<{
+    id: string;
+    name: string;
+    tokensUsed: number;
+    remainingTokens?: number;
+    remainingCreditsUsd?: number;
+  }>;
+  supabaseConnected: boolean;
+  collectedAt: string;
+}
+
+function hashCredentialPart(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+function computeSessionSignature(token: string, exp: number, serverVerified: boolean): string {
+  return hashCredentialPart(
+    `${token}|${exp}|${serverVerified ? '1' : '0'}|${ADMIN_USER_HASH}:${ADMIN_PASS_HASH}`
+  );
+}
+
+function generateOpaqueToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return createId('sess') + Date.now().toString(36);
+}
+
+function isMissingRpcError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const msg = String(error.message || '');
+  return (
+    error.code === 'PGRST202' ||
+    error.code === '42883' ||
+    /could not find the function|function .* does not exist/i.test(msg)
+  );
+}
+
+function clearLegacyAdminKeys(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(LEGACY_ADMIN_SESSION_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function persistAdminSession(token: string, expiresAt: number, serverVerified: boolean): void {
+  const payload: StoredAdminSessionPayload = {
+    t: token,
+    exp: expiresAt,
+    sig: computeSessionSignature(token, expiresAt, serverVerified),
+    srv: serverVerified,
+  };
+  clearLegacyAdminKeys();
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(payload));
+      window.dispatchEvent(new CustomEvent('carousel:admin-updated', { detail: { active: true } }));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
+export function verifyAdminCredentials(username: string, password: string): boolean {
+  const cleanUser = username.trim().toLowerCase();
+  const cleanPass = password.trim();
+  if (!cleanUser || !cleanPass) return false;
+  return (
+    hashCredentialPart(cleanUser) === ADMIN_USER_HASH &&
+    hashCredentialPart(cleanPass) === ADMIN_PASS_HASH
+  );
+}
+
+export function loadAdminSession(): AdminSession | null {
+  clearLegacyAdminKeys();
+  if (typeof window === 'undefined' || !window.sessionStorage) return null;
+  try {
+    const raw = window.sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredAdminSessionPayload>;
+    if (
+      typeof parsed.t !== 'string' ||
+      !parsed.t ||
+      typeof parsed.exp !== 'number' ||
+      !Number.isFinite(parsed.exp) ||
+      typeof parsed.sig !== 'string'
+    ) {
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      return null;
+    }
+
+    if (parsed.exp <= Date.now()) {
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      return null;
+    }
+
+    const serverVerified = Boolean(parsed.srv);
+    const expectedSig = computeSessionSignature(parsed.t, parsed.exp, serverVerified);
+    if (parsed.sig !== expectedSig) {
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      return null;
+    }
+
+    return {
+      token: parsed.t,
+      expiresAt: parsed.exp,
+      serverVerified,
+    };
+  } catch {
+    try {
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  }
+}
+
+export function isAdminAuthenticated(): boolean {
+  return loadAdminSession() !== null;
+}
+
+export function loginAdmin(username: string, password: string): { ok: boolean; error?: string } {
+  if (!verifyAdminCredentials(username, password)) {
+    return { ok: false, error: 'Username atau password tidak valid.' };
+  }
+  const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
+  persistAdminSession(generateOpaqueToken(), expiresAt, false);
+  return { ok: true };
+}
+
+export async function loginAdminAsync(
+  username: string,
+  password: string
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanUser = username.trim().toLowerCase();
+  const cleanPass = password.trim();
+  if (!cleanUser || !cleanPass) {
+    return { ok: false, error: 'Masukkan username dan password.' };
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const client = getSupabaseClient();
+      if (client) {
+        const { data, error } = await client.rpc('admin_login', {
+          p_username: cleanUser,
+          p_password: cleanPass,
+        });
+
+        if (!error && data && typeof data === 'object') {
+          const res = data as { ok?: boolean; token?: string; expires_at?: string; error?: string };
+          if (!res.ok || !res.token) {
+            return { ok: false, error: res.error || 'Username atau password tidak valid.' };
+          }
+          const expiresAt = Date.parse(res.expires_at || '') || Date.now() + ADMIN_SESSION_TTL_MS;
+          persistAdminSession(res.token, expiresAt, true);
+          return { ok: true };
+        }
+
+        if (error && !isMissingRpcError(error)) {
+          return { ok: false, error: 'Gagal memverifikasi sesi di server.' };
+        }
+      }
+    } catch {
+      // Fall through only if Supabase RPC is unavailable offline
+    }
+  }
+
+  return loginAdmin(cleanUser, cleanPass);
+}
+
+export function logoutAdmin(): void {
+  const current = loadAdminSession();
+  clearLegacyAdminKeys();
+  if (current?.serverVerified && isSupabaseConfigured()) {
+    try {
+      const client = getSupabaseClient();
+      if (client) {
+        void client.rpc('admin_logout', { p_token: current.token });
+      }
+    } catch {
+      // Ignore network errors on logout
+    }
+  }
+
+  // When cloud is enabled, strip private invite links from localStorage upon logout
+  if (isSupabaseConfigured() && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const local = loadEarlyAccessConfig();
+      if (local.links.length > 0) {
+        window.localStorage.setItem(
+          EARLY_ACCESS_CONFIG_KEY,
+          JSON.stringify({ ...local, links: [] })
+        );
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      window.dispatchEvent(new CustomEvent('carousel:admin-updated', { detail: { active: false } }));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+function defaultEarlyAccessConfig(): EarlyAccessConfig {
+  return {
+    gateEnabled: false,
+    headline: 'Akses Privat Cozel — Early Access',
+    message:
+      'Aplikasi ini sedang dalam tahap uji coba terbatas sebelum rilis publik. Buka melalui link undangan Early Access atau masukkan kode akses Anda.',
+    links: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadEarlyAccessConfig(): EarlyAccessConfig {
+  const fallback = defaultEarlyAccessConfig();
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(EARLY_ACCESS_CONFIG_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<EarlyAccessConfig>;
+    return {
+      gateEnabled: Boolean(parsed.gateEnabled),
+      headline:
+        typeof parsed.headline === 'string' && parsed.headline.trim()
+          ? parsed.headline
+          : fallback.headline,
+      message:
+        typeof parsed.message === 'string' && parsed.message.trim()
+          ? parsed.message
+          : fallback.message,
+      links: Array.isArray(parsed.links) ? parsed.links : [],
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : fallback.updatedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+async function pushEarlyAccessToCloud(config: EarlyAccessConfig): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const session = loadAdminSession();
+  if (!session || !session.serverVerified) return;
+
+  try {
+    const client = getSupabaseClient();
+    if (!client) return;
+    await client.rpc('admin_save_early_access_config', {
+      p_token: session.token,
+      p_gate_enabled: config.gateEnabled,
+      p_headline: config.headline,
+      p_message: config.message,
+      p_links: config.links,
+    });
+  } catch {
+    // Cloud RPC optional until SQL migration 004 is applied
+  }
+}
+
+export function saveEarlyAccessConfig(config: EarlyAccessConfig): EarlyAccessConfig {
+  const stamped: EarlyAccessConfig = {
+    ...config,
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(EARLY_ACCESS_CONFIG_KEY, JSON.stringify(stamped));
+      window.dispatchEvent(new CustomEvent('carousel:early-access-updated', { detail: stamped }));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
+  void pushEarlyAccessToCloud(stamped);
+  return stamped;
+}
+
+/**
+ * Visitor-safe sync: calls `get_early_access_public_status` RPC and NEVER receives
+ * private invite link codes from the database.
+ */
+export async function syncEarlyAccessFromCloud(): Promise<EarlyAccessConfig> {
+  const local = loadEarlyAccessConfig();
+  if (!isSupabaseConfigured()) return local;
+
+  try {
+    const client = getSupabaseClient();
+    if (!client) return local;
+
+    const { data, error } = await client.rpc('get_early_access_public_status');
+    if (error || !data || typeof data !== 'object') return local;
+
+    const payload = data as {
+      gate_enabled?: boolean;
+      headline?: string;
+      message?: string;
+      updated_at?: string;
+    };
+
+    const next: EarlyAccessConfig = {
+      gateEnabled: Boolean(payload.gate_enabled),
+      headline: typeof payload.headline === 'string' && payload.headline ? payload.headline : local.headline,
+      message: typeof payload.message === 'string' && payload.message ? payload.message : local.message,
+      links: isAdminAuthenticated() ? local.links : [],
+      updatedAt: typeof payload.updated_at === 'string' ? payload.updated_at : local.updatedAt,
+    };
+
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(EARLY_ACCESS_CONFIG_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('carousel:early-access-updated', { detail: next }));
+    }
+    return next;
+  } catch {
+    return local;
+  }
+}
+
+/**
+ * Authenticated Admin sync: fetches full invite link configuration via server-verified token.
+ */
+export async function syncAdminEarlyAccessConfigFromCloud(): Promise<EarlyAccessConfig> {
+  const local = loadEarlyAccessConfig();
+  const session = loadAdminSession();
+  if (!session) return local;
+  if (!isSupabaseConfigured() || !session.serverVerified) return local;
+
+  try {
+    const client = getSupabaseClient();
+    if (!client) return local;
+    const { data, error } = await client.rpc('admin_get_early_access_config', {
+      p_token: session.token,
+    });
+
+    if (error) {
+      if (/unauthorized/i.test(error.message || '')) {
+        logoutAdmin();
+      }
+      return local;
+    }
+
+    if (!data || typeof data !== 'object') return local;
+    const payload = data as {
+      gate_enabled?: boolean;
+      headline?: string;
+      message?: string;
+      links?: EarlyAccessLink[];
+      updated_at?: string;
+    };
+
+    const merged: EarlyAccessConfig = {
+      gateEnabled: Boolean(payload.gate_enabled),
+      headline: typeof payload.headline === 'string' ? payload.headline : local.headline,
+      message: typeof payload.message === 'string' ? payload.message : local.message,
+      links: Array.isArray(payload.links) ? payload.links : local.links,
+      updatedAt: typeof payload.updated_at === 'string' ? payload.updated_at : new Date().toISOString(),
+    };
+
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(EARLY_ACCESS_CONFIG_KEY, JSON.stringify(merged));
+      window.dispatchEvent(new CustomEvent('carousel:early-access-updated', { detail: merged }));
+    }
+    return merged;
+  } catch {
+    return local;
+  }
+}
+
+export function generateInviteCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(6);
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < 6; i++) {
+      suffix += chars[buf[i] % chars.length];
+    }
+  } else {
+    for (let i = 0; i < 6; i++) {
+      suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+  }
+  return `COZEL-${suffix}`;
+}
+
+export function buildEarlyAccessUrl(code: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://cozel.app';
+  return `${origin}/?ea=${encodeURIComponent(code.trim())}`;
+}
+
+export function isLinkUsable(link: EarlyAccessLink, nowMs = Date.now()): boolean {
+  if (!link.active) return false;
+  if (link.expiresAt) {
+    const exp = Date.parse(link.expiresAt);
+    if (Number.isFinite(exp) && exp <= nowMs) return false;
+  }
+  if (typeof link.maxUses === 'number' && link.maxUses > 0 && link.uses >= link.maxUses) {
+    return false;
+  }
+  return true;
+}
+
+export function createEarlyAccessLink(options: {
+  label: string;
+  expiryHours?: number | null;
+  maxUses?: number | null;
+}): { config: EarlyAccessConfig; link: EarlyAccessLink } {
+  const current = loadEarlyAccessConfig();
+  const now = Date.now();
+  const link: EarlyAccessLink = {
+    id: createId('ea'),
+    code: generateInviteCode(),
+    label: options.label.trim() || `Tester ${current.links.length + 1}`,
+    active: true,
+    createdAt: new Date(now).toISOString(),
+    expiresAt:
+      typeof options.expiryHours === 'number' && options.expiryHours > 0
+        ? new Date(now + options.expiryHours * 3600_000).toISOString()
+        : null,
+    maxUses: typeof options.maxUses === 'number' && options.maxUses > 0 ? options.maxUses : null,
+    uses: 0,
+    lastUsedAt: null,
+  };
+  const next = saveEarlyAccessConfig({
+    ...current,
+    links: [link, ...current.links],
+  });
+  return { config: next, link };
+}
+
+export function toggleEarlyAccessLink(linkId: string): EarlyAccessConfig {
+  const current = loadEarlyAccessConfig();
+  return saveEarlyAccessConfig({
+    ...current,
+    links: current.links.map((l) => (l.id === linkId ? { ...l, active: !l.active } : l)),
+  });
+}
+
+export function deleteEarlyAccessLink(linkId: string): EarlyAccessConfig {
+  const current = loadEarlyAccessConfig();
+  return saveEarlyAccessConfig({
+    ...current,
+    links: current.links.filter((l) => l.id !== linkId),
+  });
+}
+
+export function setEarlyAccessGateEnabled(enabled: boolean): EarlyAccessConfig {
+  const current = loadEarlyAccessConfig();
+  return saveEarlyAccessConfig({
+    ...current,
+    gateEnabled: enabled,
+  });
+}
+
+export function updateEarlyAccessCopy(headline: string, message: string): EarlyAccessConfig {
+  const current = loadEarlyAccessConfig();
+  return saveEarlyAccessConfig({
+    ...current,
+    headline: headline.trim() || current.headline,
+    message: message.trim() || current.message,
+  });
+}
+
+export function loadStoredEarlyAccessGrant(): EarlyAccessGrant | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(EARLY_ACCESS_GRANT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<EarlyAccessGrant>;
+    if (!parsed.code || !parsed.grantedAt) return null;
+    return {
+      code: parsed.code,
+      label: parsed.label || parsed.code,
+      grantedAt: parsed.grantedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearEarlyAccessGrant(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(EARLY_ACCESS_GRANT_KEY);
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function saveGrantLocally(grant: EarlyAccessGrant): void {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(EARLY_ACCESS_GRANT_KEY, JSON.stringify(grant));
+    } catch {
+      // Ignore quota issues
+    }
+  }
+}
+
+export function validateAndConsumeEarlyAccessCode(rawCode: string): {
+  ok: boolean;
+  reason?: string;
+  grant?: EarlyAccessGrant;
+} {
+  const normalized = rawCode.trim().toUpperCase();
+  if (!normalized) {
+    return { ok: false, reason: 'Masukkan kode Early Access terlebih dahulu.' };
+  }
+  const config = loadEarlyAccessConfig();
+  const target = config.links.find((l) => l.code.toUpperCase() === normalized);
+  if (!target) {
+    return { ok: false, reason: 'Kode Early Access tidak ditemukan.' };
+  }
+  if (!target.active) {
+    return { ok: false, reason: 'Link Early Access ini telah dinonaktifkan.' };
+  }
+  if (target.expiresAt && Date.parse(target.expiresAt) <= Date.now()) {
+    return { ok: false, reason: 'Masa aktif link Early Access ini sudah habis.' };
+  }
+  if (typeof target.maxUses === 'number' && target.maxUses > 0 && target.uses >= target.maxUses) {
+    return { ok: false, reason: 'Batas pemakaian link Early Access ini sudah tercapai.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const grant: EarlyAccessGrant = {
+    code: target.code,
+    label: target.label,
+    grantedAt: nowIso,
+  };
+
+  saveGrantLocally(grant);
+
+  saveEarlyAccessConfig({
+    ...config,
+    links: config.links.map((l) =>
+      l.id === target.id ? { ...l, uses: l.uses + 1, lastUsedAt: nowIso } : l
+    ),
+  });
+
+  return { ok: true, grant };
+}
+
+export async function validateAndConsumeEarlyAccessCodeAsync(rawCode: string): Promise<{
+  ok: boolean;
+  reason?: string;
+  grant?: EarlyAccessGrant;
+}> {
+  const normalized = rawCode.trim().toUpperCase();
+  if (!normalized) {
+    return { ok: false, reason: 'Masukkan kode Early Access terlebih dahulu.' };
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const client = getSupabaseClient();
+      if (client) {
+        const { data, error } = await client.rpc('verify_early_access_code', {
+          p_code: normalized,
+        });
+
+        if (!error && data && typeof data === 'object') {
+          const res = data as {
+            ok?: boolean;
+            reason?: string;
+            code?: string;
+            label?: string;
+            granted_at?: string;
+          };
+          if (!res.ok) {
+            return { ok: false, reason: res.reason || 'Kode Early Access tidak valid.' };
+          }
+          const grant: EarlyAccessGrant = {
+            code: res.code || normalized,
+            label: res.label || normalized,
+            grantedAt: res.granted_at || new Date().toISOString(),
+          };
+          saveGrantLocally(grant);
+          return { ok: true, grant };
+        }
+
+        if (error && !isMissingRpcError(error)) {
+          return { ok: false, reason: 'Gagal memverifikasi kode akses.' };
+        }
+      }
+    } catch {
+      // Fallback only when offline / RPC absent
+    }
+  }
+
+  return validateAndConsumeEarlyAccessCode(normalized);
+}
+
+export function isCurrentVisitorAllowed(config = loadEarlyAccessConfig()): boolean {
+  if (isAdminAuthenticated()) return true;
+  if (!config.gateEnabled) return true;
+  const grant = loadStoredEarlyAccessGrant();
+  if (!grant) return false;
+  const match = config.links.find((l) => l.code.toUpperCase() === grant.code.toUpperCase());
+  if (!match) return false;
+  if (!match.active) return false;
+  if (match.expiresAt && Date.parse(match.expiresAt) <= Date.now()) return false;
+  return true;
+}
+
+export async function checkVisitorAllowedAsync(config = loadEarlyAccessConfig()): Promise<boolean> {
+  if (isAdminAuthenticated()) return true;
+  if (!config.gateEnabled) return true;
+  const grant = loadStoredEarlyAccessGrant();
+  if (!grant) return false;
+
+  if (isSupabaseConfigured()) {
+    try {
+      const client = getSupabaseClient();
+      if (client) {
+        const { data, error } = await client.rpc('check_early_access_grant', {
+          p_code: grant.code,
+        });
+        if (!error && data && typeof data === 'object') {
+          return Boolean((data as { allowed?: boolean }).allowed);
+        }
+      }
+    } catch {
+      // Fallback to local evaluation when offline
+    }
+  }
+
+  return isCurrentVisitorAllowed(config);
+}
+
+export async function collectAdminUsageStats(): Promise<AdminUsageStats> {
+  const [projects, chatSessions, uploadedFonts, storedAssets, exportCount] = await Promise.all([
+    db.projects.toArray().catch(() => []),
+    db.chatSessions.toArray().catch(() => []),
+    db.fonts.count().catch(() => 0),
+    db.assets.count().catch(() => 0),
+    db.exportHistory.count().catch(() => 0),
+  ]);
+
+  const nowMs = Date.now();
+  const activeSessions = chatSessions.filter((s) => Date.parse(s.expiresAt) > nowMs);
+  const totalChatMessages = activeSessions.reduce((acc, s) => acc + (s.messages?.length || 0), 0);
+  const totalSlides = projects.reduce((acc, p) => acc + (p.slides?.length || 0), 0);
+  const archivedProjects = projects.filter((p) => p.status === 'archived').length;
+
+  const connected = listConnectedProviderRecords();
+  const providerBreakdowns = connected.map(({ meta, record }) => ({
+    id: meta.id,
+    name: meta.name,
+    tokensUsed: record.quota?.sessionTokensUsed || 0,
+    remainingTokens: record.quota?.remainingTokens,
+    remainingCreditsUsd: record.quota?.remainingCreditsUsd,
+  }));
+  const totalSessionTokens = providerBreakdowns.reduce((sum, p) => sum + p.tokensUsed, 0);
+
+  return {
+    totalProjects: projects.length,
+    activeProjects: projects.length - archivedProjects,
+    archivedProjects,
+    totalSlides,
+    activeChatSessions24h: activeSessions.length,
+    totalChatMessages,
+    uploadedFonts,
+    storedAssets,
+    exportCount,
+    connectedProvidersCount: connected.length,
+    totalSessionTokens,
+    providerBreakdowns,
+    supabaseConnected: isSupabaseConfigured(),
+    collectedAt: new Date().toISOString(),
+  };
+}

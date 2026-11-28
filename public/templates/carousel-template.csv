@@ -1,0 +1,6 @@
+project_title,platform,slide_number,slide_type,headline,body,supporting_text,visual_direction,image_prompt,layout,background
+Social Media Reporting,Instagram,1,cover,Reporting Bukan Sekadar Screenshot,"Memahami angka bukan berarti memahami performa. Pelajari cara membaca data yang benar.",Geser untuk panduan lengkap,Large editorial headline with generous whitespace and minimal accent bar,,editorial-cover,#F8F7F4
+Social Media Reporting,Instagram,2,content,Mulai dari Tujuan Analisis,"Setiap metrik harus terhubung dengan tujuan campaign, bukan sekadar vanity metrics.",Fokus pada reach vs conversion,Clean editorial layout,,editorial-content,#FFFFFF
+Social Media Reporting,Instagram,3,list,3 Metrik yang Sering Disalahpahami,"1. Reach tinggi tanpa engagement. 2. Followers naik tanpa leads. 3. Impressions tanpa retention.",Catat pola mingguan bukan harian,Numbered list cards,,numbered-list,#FFFFFF
+Social Media Reporting,Instagram,4,stats,72% Tim Kehilangan Konteks,"Laporan yang baik menjawab 'mengapa' dan 'apa langkah berikutnya' dalam satu halaman.",Audit reporting internal,Bold stat highlight block,,statistics,#F4EFE6
+Social Media Reporting,Instagram,5,cta,Ubah Cara Anda Membuat Report,"Simpan carousel ini dan terapkan struktur reporting baru minggu depan.",Komentar TEMPLATE untuk checklist,High contrast closing CTA,,cta-closing,#2F3E46

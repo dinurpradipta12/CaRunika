@@ -1,0 +1,66 @@
+{
+  "project": {
+    "title": "Social Media Reporting",
+    "platform": "Instagram",
+    "aspectRatio": "4:5",
+    "brandId": null,
+    "totalSlides": 5
+  },
+  "slides": [
+    {
+      "id": "slide-001",
+      "type": "cover",
+      "headline": "Reporting Bukan Sekadar Screenshot",
+      "body": "Memahami angka bukan berarti memahami performa.",
+      "supportingText": "Geser untuk memahami kerangka reporting yang strategis",
+      "visualDirection": "Large editorial headline with minimal layout",
+      "imagePrompt": "",
+      "layout": "editorial-cover",
+      "background": "#F8F7F4"
+    },
+    {
+      "id": "slide-002",
+      "type": "content",
+      "headline": "Mulai dari Tujuan",
+      "body": "Setiap metrik harus memiliki konteks dan tujuan analisis sebelum dibandingkan antar periode.",
+      "supportingText": "Awareness • Engagement • Conversion",
+      "visualDirection": "Clean typography with numbered content",
+      "imagePrompt": "",
+      "layout": "editorial-content",
+      "background": "#FFFFFF"
+    },
+    {
+      "id": "slide-003",
+      "type": "list",
+      "headline": "3 Pilar Report yang Efektif",
+      "body": "1. Konteks Campaign — apa yang diuji minggu ini\n2. Insight Utama — konten mana yang mendorong aksi\n3. Rencana Eksekusi — perbaikan konkrit minggu depan",
+      "supportingText": "",
+      "visualDirection": "Three numbered blocks with soft accent highlight",
+      "imagePrompt": "",
+      "layout": "numbered-list",
+      "background": "#FFFFFF"
+    },
+    {
+      "id": "slide-004",
+      "type": "comparison",
+      "headline": "Vanity Report vs Strategic Report",
+      "body": "Lama: Menumpuk 20 grafik tanpa kesimpulan.\nBaru: 3 metrik kunci + 1 rekomendasi eksperimen.",
+      "supportingText": "Ringkas & actionable",
+      "visualDirection": "Two-column comparison layout",
+      "imagePrompt": "",
+      "layout": "comparison",
+      "background": "#F4EFE6"
+    },
+    {
+      "id": "slide-005",
+      "type": "cta",
+      "headline": "Terapkan di Laporan Berikutnya",
+      "body": "Simpan carousel ini dan bagikan ke rekan social media Anda.",
+      "supportingText": "Simpan • Bagikan • Diskusi di komentar",
+      "visualDirection": "Bold closing CTA with centered focal typography",
+      "imagePrompt": "",
+      "layout": "cta-closing",
+      "background": "#2F3E46"
+    }
+  ]
+}

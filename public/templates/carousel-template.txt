@@ -1,0 +1,45 @@
+PROJECT: Social Media Reporting
+PLATFORM: Instagram
+ASPECT RATIO: 4:5
+
+SLIDE 1
+TYPE: COVER
+HEADLINE: Reporting Bukan Sekadar Screenshot
+BODY: Memahami angka bukan berarti memahami performa.
+SUPPORTING: Geser untuk baca selengkapnya
+VISUAL: Large editorial headline with minimal layout
+LAYOUT: editorial-cover
+BACKGROUND: #F8F7F4
+
+SLIDE 2
+TYPE: CONTENT
+HEADLINE: Mulai dari Tujuan
+BODY: Setiap metrik harus memiliki konteks dan tujuan analisis yang jelas.
+VISUAL: Clean typography with structured editorial block
+LAYOUT: editorial-content
+BACKGROUND: #FFFFFF
+
+SLIDE 3
+TYPE: LIST
+HEADLINE: 3 Kesalahan Umum dalam Reporting
+BODY: 1. Hanya melampirkan angka tanpa insight\n2. Membandingkan periode tanpa konteks campaign\n3. Tidak ada rekomendasi aksi berikutnya
+VISUAL: Numbered list blocks with accent badge
+LAYOUT: numbered-list
+BACKGROUND: #FFFFFF
+
+SLIDE 4
+TYPE: QUOTE
+HEADLINE: Data tanpa narasi hanyalah tabel angka.
+BODY: Tugas strategist adalah menerjemahkan angka menjadi keputusan kreatif.
+VISUAL: Centered editorial quotation
+LAYOUT: quote
+BACKGROUND: #F4EFE6
+
+SLIDE 5
+TYPE: CTA
+HEADLINE: Siap Upgrade Reporting Tim Anda?
+BODY: Simpan post ini sebagai referensi sebelum menyusun laporan bulanan berikutnya.
+SUPPORTING: Follow & bagikan ke tim Anda
+VISUAL: High contrast closing CTA slide
+LAYOUT: cta-closing
+BACKGROUND: #2F3E46

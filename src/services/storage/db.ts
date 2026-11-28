@@ -1,0 +1,168 @@
+import Dexie, { type Table } from 'dexie';
+import type { AspectRatioKey, Project, ProjectVersion, SyncStatus } from '@/types/project';
+import type {
+  Brand,
+  CarouselTemplate,
+  ContentLibraryItem,
+  ExportHistoryItem,
+  FontRecord,
+  ReferenceImageRecord,
+  StoredAsset,
+} from '@/types/domain';
+
+export interface SyncMetadataRecord {
+  id: string;
+  entityType: 'project' | 'brand' | 'template' | 'content_library' | 'font' | 'asset';
+  entityId: string;
+  localUpdatedAt: string;
+  cloudUpdatedAt: string | null;
+  syncStatus: SyncStatus;
+  lastError?: string;
+}
+
+export interface PreferenceRecord {
+  key: string;
+  value: unknown;
+}
+
+import type { CanonicalCarouselPayload } from '@/types/ai';
+import type { LocalDraftState } from '@/services/ai/agentSkills';
+
+export interface StoredChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  kind?: 'chat' | 'prompt';
+  text?: string;
+  payload?: CanonicalCarouselPayload | null;
+  isError?: boolean;
+  format?: 'csv' | 'batch-csv' | 'txt' | 'json';
+  phase?: 'thinking' | 'streaming' | 'done';
+  visibleChars?: number;
+}
+
+export interface ChatSessionRecord {
+  id: string;
+  ownerId?: string;
+  title: string;
+  messages: StoredChatMessage[];
+  localDraft: LocalDraftState;
+  previewData: CanonicalCarouselPayload | null;
+  selectedTemplateId: string;
+  aspectRatio: AspectRatioKey;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  syncStatus: SyncStatus;
+}
+
+export interface SyncConflictRecord {
+  id: string;
+  entityType: 'project';
+  entityId: string;
+  title: string;
+  localProject: Project;
+  cloudProject: Project;
+  detectedAt: string;
+}
+
+export class CarouselStudioDB extends Dexie {
+  projects!: Table<Project, string>;
+  projectVersions!: Table<ProjectVersion, string>;
+  brands!: Table<Brand, string>;
+  templates!: Table<CarouselTemplate, string>;
+  fonts!: Table<FontRecord, string>;
+  assets!: Table<StoredAsset, string>;
+  referenceImages!: Table<ReferenceImageRecord, string>;
+  contentLibrary!: Table<ContentLibraryItem, string>;
+  exportHistory!: Table<ExportHistoryItem, string>;
+  syncMetadata!: Table<SyncMetadataRecord, string>;
+  syncConflicts!: Table<SyncConflictRecord, string>;
+  preferences!: Table<PreferenceRecord, string>;
+  chatSessions!: Table<ChatSessionRecord, string>;
+
+  constructor() {
+    super('carousel_studio_v2');
+    this.version(1).stores({
+      projects: 'id, title, brandId, status, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+    });
+    this.version(2).stores({
+      projects: 'id, title, brandId, status, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+      chatSessions: 'id, updatedAt, expiresAt, syncStatus',
+    });
+    this.version(3).stores({
+      projects: 'id, ownerId, title, brandId, status, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+      chatSessions: 'id, ownerId, updatedAt, expiresAt, syncStatus',
+    });
+  }
+}
+
+export const db = new CarouselStudioDB();
+
+export async function clearAllLocalData(): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.projects,
+      db.projectVersions,
+      db.brands,
+      db.fonts,
+      db.assets,
+      db.referenceImages,
+      db.contentLibrary,
+      db.exportHistory,
+      db.syncMetadata,
+      db.syncConflicts,
+      db.preferences,
+      db.chatSessions,
+    ],
+    async () => {
+      await Promise.all([
+        db.projects.clear(),
+        db.projectVersions.clear(),
+        db.brands.clear(),
+        db.fonts.clear(),
+        db.assets.clear(),
+        db.referenceImages.clear(),
+        db.contentLibrary.clear(),
+        db.exportHistory.clear(),
+        db.syncMetadata.clear(),
+        db.syncConflicts.clear(),
+        db.preferences.clear(),
+        db.chatSessions.clear(),
+      ]);
+    }
+  );
+}
