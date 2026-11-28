@@ -1671,8 +1671,26 @@ export default function CreateHubPage() {
           {/* Agent Top Header Bar */}
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)]/70 px-3.5 py-2.5 sm:px-4">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1">
-                <BrandLogo className="h-full w-full" />
+              <span
+                className={cn(
+                  'flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 transition-shadow',
+                  messages.some(
+                    (m) =>
+                      m.role === 'assistant' &&
+                      (m.kind === 'thinking' || (m.kind === 'prompt' && (m.phase === 'thinking' || m.phase === 'streaming')))
+                  ) && 'cs-thinking-avatar'
+                )}
+              >
+                <BrandLogo
+                  className={cn(
+                    'h-full w-full',
+                    messages.some(
+                      (m) =>
+                        m.role === 'assistant' &&
+                        (m.kind === 'thinking' || (m.kind === 'prompt' && (m.phase === 'thinking' || m.phase === 'streaming')))
+                    ) && 'cs-thinking-pulse'
+                  )}
+                />
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -1969,7 +1987,7 @@ export default function CreateHubPage() {
                       <div key={msg.id} className="flex items-start gap-2.5">
                         <span
                           aria-hidden="true"
-                          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 shadow-2xs"
+                          className="cs-thinking-avatar mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 shadow-2xs"
                         >
                           <BrandLogo className="cs-thinking-pulse h-full w-full" />
                         </span>
@@ -1986,7 +2004,7 @@ export default function CreateHubPage() {
                         <div key={msg.id} className="flex items-start gap-2.5">
                           <span
                             aria-hidden="true"
-                            className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 shadow-2xs"
+                            className="cs-thinking-avatar mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 shadow-2xs"
                           >
                             <BrandLogo className="cs-thinking-pulse h-full w-full" />
                           </span>
@@ -2008,9 +2026,12 @@ export default function CreateHubPage() {
                       <div key={msg.id} className="flex items-start gap-2.5">
                         <span
                           aria-hidden="true"
-                          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 shadow-2xs"
+                          className={cn(
+                            'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 shadow-2xs',
+                            msg.phase === 'streaming' && 'cs-thinking-avatar'
+                          )}
                         >
-                          <BrandLogo className="h-full w-full" />
+                          <BrandLogo className={cn('h-full w-full', msg.phase === 'streaming' && 'cs-thinking-pulse')} />
                         </span>
                         <div className="min-w-0 flex-1 space-y-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3.5 shadow-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
