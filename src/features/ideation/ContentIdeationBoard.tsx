@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { saveAs } from 'file-saver';
 import {
   Check,
@@ -41,32 +41,134 @@ const FUNNEL_BADGE_TONE: Record<IdeationFunnelStage, string> = {
 };
 
 const NODE_PILL_BASE =
-  'rounded-xl border px-3 py-2 text-left text-xs shadow-xs transition-all';
+  'rounded-xl border px-3 py-2 text-left text-xs transition-colors';
 
-function FlowArrowRight({ active = false }: { active?: boolean }) {
+interface PillarPastelPalette {
+  pillar: string;
+  generic: string;
+  specific: string;
+  label: string;
+}
+
+const PILLAR_PASTEL_PALETTES: PillarPastelPalette[] = [
+  {
+    pillar: 'border-emerald-300/70 bg-emerald-50/90 dark:border-emerald-500/35 dark:bg-emerald-950/35',
+    generic: 'border-emerald-200/80 bg-emerald-50/55 dark:border-emerald-500/25 dark:bg-emerald-950/20',
+    specific: 'border-emerald-200/70 bg-emerald-50/35 dark:border-emerald-500/20 dark:bg-emerald-950/15',
+    label: 'text-emerald-700/90 dark:text-emerald-300',
+  },
+  {
+    pillar: 'border-sky-300/70 bg-sky-50/90 dark:border-sky-500/35 dark:bg-sky-950/35',
+    generic: 'border-sky-200/80 bg-sky-50/55 dark:border-sky-500/25 dark:bg-sky-950/20',
+    specific: 'border-sky-200/70 bg-sky-50/35 dark:border-sky-500/20 dark:bg-sky-950/15',
+    label: 'text-sky-700/90 dark:text-sky-300',
+  },
+  {
+    pillar: 'border-violet-300/70 bg-violet-50/90 dark:border-violet-500/35 dark:bg-violet-950/35',
+    generic: 'border-violet-200/80 bg-violet-50/55 dark:border-violet-500/25 dark:bg-violet-950/20',
+    specific: 'border-violet-200/70 bg-violet-50/35 dark:border-violet-500/20 dark:bg-violet-950/15',
+    label: 'text-violet-700/90 dark:text-violet-300',
+  },
+  {
+    pillar: 'border-amber-300/70 bg-amber-50/85 dark:border-amber-500/35 dark:bg-amber-950/35',
+    generic: 'border-amber-200/80 bg-amber-50/50 dark:border-amber-500/25 dark:bg-amber-950/20',
+    specific: 'border-amber-200/70 bg-amber-50/30 dark:border-amber-500/20 dark:bg-amber-950/15',
+    label: 'text-amber-700/90 dark:text-amber-300',
+  },
+  {
+    pillar: 'border-rose-300/70 bg-rose-50/90 dark:border-rose-500/35 dark:bg-rose-950/35',
+    generic: 'border-rose-200/80 bg-rose-50/55 dark:border-rose-500/25 dark:bg-rose-950/20',
+    specific: 'border-rose-200/70 bg-rose-50/35 dark:border-rose-500/20 dark:bg-rose-950/15',
+    label: 'text-rose-700/90 dark:text-rose-300',
+  },
+  {
+    pillar: 'border-teal-300/70 bg-teal-50/90 dark:border-teal-500/35 dark:bg-teal-950/35',
+    generic: 'border-teal-200/80 bg-teal-50/55 dark:border-teal-500/25 dark:bg-teal-950/20',
+    specific: 'border-teal-200/70 bg-teal-50/35 dark:border-teal-500/20 dark:bg-teal-950/15',
+    label: 'text-teal-700/90 dark:text-teal-300',
+  },
+  {
+    pillar: 'border-indigo-300/70 bg-indigo-50/90 dark:border-indigo-500/35 dark:bg-indigo-950/35',
+    generic: 'border-indigo-200/80 bg-indigo-50/55 dark:border-indigo-500/25 dark:bg-indigo-950/20',
+    specific: 'border-indigo-200/70 bg-indigo-50/35 dark:border-indigo-500/20 dark:bg-indigo-950/15',
+    label: 'text-indigo-700/90 dark:text-indigo-300',
+  },
+  {
+    pillar: 'border-orange-300/70 bg-orange-50/85 dark:border-orange-500/35 dark:bg-orange-950/35',
+    generic: 'border-orange-200/80 bg-orange-50/50 dark:border-orange-500/25 dark:bg-orange-950/20',
+    specific: 'border-orange-200/70 bg-orange-50/30 dark:border-orange-500/20 dark:bg-orange-950/15',
+    label: 'text-orange-700/90 dark:text-orange-300',
+  },
+  {
+    pillar: 'border-lime-300/70 bg-lime-50/85 dark:border-lime-500/35 dark:bg-lime-950/35',
+    generic: 'border-lime-200/80 bg-lime-50/50 dark:border-lime-500/25 dark:bg-lime-950/20',
+    specific: 'border-lime-200/70 bg-lime-50/30 dark:border-lime-500/20 dark:bg-lime-950/15',
+    label: 'text-lime-700/90 dark:text-lime-300',
+  },
+];
+
+function HorizontalStem({ active = false }: { active?: boolean }) {
   return (
-    <div aria-hidden="true" className="flex shrink-0 items-center self-center px-1">
-      <div
-        className={cn(
-          'h-[1.5px] w-5 transition-colors',
-          active ? 'bg-amber-500' : 'bg-[var(--border-color)]'
-        )}
-      />
-      <ChevronRight
-        className={cn(
-          '-ml-1.5 h-3.5 w-3.5 shrink-0',
-          active ? 'text-amber-500' : 'text-[var(--text-muted)]'
-        )}
-      />
-    </div>
+    <div
+      aria-hidden="true"
+      className={cn(
+        'h-[1.5px] w-6 shrink-0 self-center transition-colors',
+        active ? 'bg-[var(--editorial-highlight)]' : 'bg-[var(--border-color)]'
+      )}
+    />
   );
 }
 
-function FlowArrowUp({ active = false }: { active?: boolean }) {
+function VerticalStem({ active = false }: { active?: boolean }) {
   return (
-    <div aria-hidden="true" className="flex flex-col items-center py-0.5">
-      <div className="h-0 w-0 border-x-[4px] border-b-[6px] border-x-transparent border-b-amber-500/80" />
-      <div className={cn('h-4 w-[1.5px]', active ? 'bg-amber-500' : 'bg-[var(--border-color)]')} />
+    <div
+      aria-hidden="true"
+      className={cn(
+        'h-5 w-[1.5px] shrink-0 self-center transition-colors',
+        active ? 'bg-[var(--editorial-highlight)]' : 'bg-[var(--border-color)]'
+      )}
+    />
+  );
+}
+
+function TreeBranchRow({
+  index,
+  total,
+  active = false,
+  convergeRight = false,
+  children,
+}: {
+  index: number;
+  total: number;
+  active?: boolean;
+  convergeRight?: boolean;
+  children: ReactNode;
+}) {
+  const lineTone = active ? 'bg-[var(--editorial-highlight)]' : 'bg-[var(--border-color)]';
+  const spineClass =
+    index === 0 ? 'top-1/2 bottom-0' : index === total - 1 ? 'top-0 bottom-1/2' : 'top-0 bottom-0';
+
+  return (
+    <div className={cn('relative flex items-center py-1 pl-6', convergeRight && 'pr-6')}>
+      {total > 1 ? (
+        <span aria-hidden="true" className={cn('absolute left-0 w-[1.5px]', spineClass, 'bg-[var(--border-color)]')} />
+      ) : null}
+      <span
+        aria-hidden="true"
+        className={cn('absolute left-0 top-1/2 h-[1.5px] w-6 -translate-y-1/2 transition-colors', lineTone)}
+      />
+      {children}
+      {convergeRight ? (
+        <>
+          <span
+            aria-hidden="true"
+            className={cn('absolute right-0 top-1/2 h-[1.5px] w-6 -translate-y-1/2 transition-colors', lineTone)}
+          />
+          {total > 1 ? (
+            <span aria-hidden="true" className={cn('absolute right-0 w-[1.5px]', spineClass, 'bg-[var(--border-color)]')} />
+          ) : null}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -135,6 +237,19 @@ export function ContentIdeationBoard({
       })
       .filter((v) => v.pillars.length > 0);
   }, [tree, activeValueFilter, searchQuery]);
+
+  const pillarPaletteMap = useMemo(() => {
+    const map = new Map<string, PillarPastelPalette>();
+    if (!tree) return map;
+    let idx = 0;
+    for (const v of tree.values) {
+      for (const p of v.pillars) {
+        map.set(p.id, PILLAR_PASTEL_PALETTES[idx % PILLAR_PASTEL_PALETTES.length]);
+        idx += 1;
+      }
+    }
+    return map;
+  }, [tree]);
 
   if (!tree || !audit) {
     const previewSteps = [
@@ -384,72 +499,79 @@ export function ContentIdeationBoard({
             transform: `scale(${zoom})`,
             transformOrigin: 'top left',
           }}
-          className="inline-flex min-w-max items-start gap-2 pb-16 pr-16"
+          className="inline-flex min-w-max items-center pb-16 pr-16"
         >
           {/* Column 1: Niche Utama */}
-          <div className="flex flex-col items-center self-center">
+          <div className="flex shrink-0 flex-col items-center self-center">
             <div
               className={cn(
                 NODE_PILL_BASE,
-                'w-44 border-amber-500/60 bg-amber-400/20 text-[var(--text-primary)]'
+                'w-44 border-[var(--border-color)] bg-stone-100/90 text-[var(--text-primary)] dark:bg-stone-800/45'
               )}
             >
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Niche Utama
               </p>
               <p className="mt-0.5 font-semibold leading-snug">{tree.mainNiche}</p>
             </div>
           </div>
 
-          <FlowArrowRight active={Boolean(activeLineage)} />
+          <HorizontalStem active={Boolean(activeLineage)} />
 
           {/* Column 2: Produk 1..3+ */}
-          <div className="flex flex-col justify-center gap-2 self-center">
+          <div className="flex flex-col self-center">
             {tree.products.map((prod, idx) => {
-              const isLinked = activeLineage?.linkedProducts.some((lp) => lp.id === prod.id);
+              const isLinked = Boolean(activeLineage?.linkedProducts.some((lp) => lp.id === prod.id));
               return (
-                <div
+                <TreeBranchRow
                   key={prod.id}
-                  className={cn(
-                    NODE_PILL_BASE,
-                    'w-48',
-                    isLinked
-                      ? 'border-amber-500 bg-amber-500/20 ring-2 ring-amber-500/25'
-                      : 'border-amber-500/45 bg-[var(--surface-primary)]'
-                  )}
+                  index={idx}
+                  total={tree.products.length}
+                  active={isLinked}
+                  convergeRight
                 >
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                    Produk {idx + 1} • {prod.id}
-                  </p>
-                  <p className="mt-0.5 font-semibold leading-snug text-[var(--text-primary)]">{prod.name}</p>
-                </div>
+                  <div
+                    className={cn(
+                      NODE_PILL_BASE,
+                      'w-48',
+                      isLinked
+                        ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border-color)] bg-[var(--surface-primary)]'
+                    )}
+                  >
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Produk {idx + 1} • {prod.id}
+                    </p>
+                    <p className="mt-0.5 font-semibold leading-snug text-[var(--text-primary)]">{prod.name}</p>
+                  </div>
+                </TreeBranchRow>
               );
             })}
           </div>
 
-          <FlowArrowRight active={Boolean(activeLineage)} />
+          <HorizontalStem active={Boolean(activeLineage)} />
 
           {/* Column 3: Brand Objective (top) + Niche Spesifik (bottom) */}
-          <div className="flex flex-col items-center self-center">
+          <div className="flex shrink-0 flex-col items-center self-center">
             <div
               className={cn(
                 NODE_PILL_BASE,
-                'w-56 border-amber-500/55 bg-amber-400/15 text-[var(--text-primary)]'
+                'w-56 border-[var(--border-color)] bg-stone-100/90 text-[var(--text-primary)] dark:bg-stone-800/45'
               )}
             >
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Brand Objective
               </p>
               <p className="mt-0.5 font-semibold leading-snug">{tree.brandObjective}</p>
             </div>
-            <FlowArrowUp active={Boolean(activeLineage)} />
+            <VerticalStem active={Boolean(activeLineage)} />
             <div
               className={cn(
                 NODE_PILL_BASE,
-                'w-56 border-amber-500/60 bg-[var(--surface-primary)] text-[var(--text-primary)]'
+                'w-56 border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]'
               )}
             >
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Niche Spesifik
               </p>
               <p className="mt-0.5 text-[11px] font-medium leading-snug">{tree.specificNiche}</p>
@@ -457,11 +579,11 @@ export function ContentIdeationBoard({
             </div>
           </div>
 
-          <FlowArrowRight active={Boolean(activeLineage)} />
+          <HorizontalStem active={Boolean(activeLineage)} />
 
           {/* Columns 4-7: Per Content Value -> Objective Funnel -> Pillar -> Generic -> Specific */}
-          <div className="flex flex-col gap-5">
-            {filteredValues.map((value) => {
+          <div className="flex flex-col">
+            {filteredValues.map((value, vIdx) => {
               const isValueActive = activeLineage?.value.id === value.id;
               const funnelSummary = Object.entries(value.funnelSplit || {})
                 .filter(([, pct]) => typeof pct === 'number' && pct > 0)
@@ -469,201 +591,245 @@ export function ContentIdeationBoard({
                 .join(' • ');
 
               return (
-                <div key={value.id} className="flex items-start gap-2 rounded-2xl border border-[var(--border-color)]/70 bg-[var(--surface-primary)]/45 p-3">
-                  {/* Column 4: Objective Funnel (top) + Content Value */}
-                  <div className="flex flex-col items-center pt-1">
-                    <div
-                      className={cn(
-                        NODE_PILL_BASE,
-                        'w-52 border-amber-500/45 bg-[var(--surface-primary)] text-[var(--text-primary)]'
-                      )}
-                    >
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        Objective Funnel
-                      </p>
-                      <p className="mt-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                        {funnelSummary || 'TOFU • MOFU • BOFU'}
-                      </p>
-                    </div>
-                    <FlowArrowUp active={isValueActive} />
-                    <div
-                      className={cn(
-                        NODE_PILL_BASE,
-                        'w-52',
-                        isValueActive
-                          ? 'border-amber-500 bg-amber-500/20 ring-2 ring-amber-500/25'
-                          : 'border-amber-500/60 bg-amber-400/18'
-                      )}
-                    >
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        Content Value • {value.id}
-                      </p>
-                      <p className="mt-0.5 text-xs font-bold text-[var(--text-primary)]">
-                        {value.name} ({value.percentage}%)
-                      </p>
-                      {value.rationale ? (
-                        <p className="mt-1 text-[10px] leading-snug text-[var(--text-secondary)]">
-                          {value.rationale}
+                <TreeBranchRow
+                  key={value.id}
+                  index={vIdx}
+                  total={filteredValues.length}
+                  active={isValueActive}
+                >
+                  <div className="flex items-center py-2">
+                    {/* Column 4: Objective Funnel (top) + Content Value */}
+                    <div className="flex shrink-0 flex-col items-center self-center">
+                      <div
+                        className={cn(
+                          NODE_PILL_BASE,
+                          'w-52 border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]'
+                        )}
+                      >
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          Objective Funnel
                         </p>
-                      ) : null}
+                        <p className="mt-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                          {funnelSummary || 'TOFU • MOFU • BOFU'}
+                        </p>
+                      </div>
+                      <VerticalStem active={isValueActive} />
+                      <div
+                        className={cn(
+                          NODE_PILL_BASE,
+                          'w-52',
+                          isValueActive
+                            ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border-color)] bg-stone-100/90 dark:bg-stone-800/45'
+                        )}
+                      >
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          Content Value • {value.id}
+                        </p>
+                        <p className="mt-0.5 text-xs font-bold text-[var(--text-primary)]">
+                          {value.name} ({value.percentage}%)
+                        </p>
+                        {value.rationale ? (
+                          <p className="mt-1 text-[10px] leading-snug text-[var(--text-secondary)]">
+                            {value.rationale}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
 
-                  <FlowArrowRight active={isValueActive} />
+                    <HorizontalStem active={isValueActive} />
 
-                  {/* Column 5: Content Pillars (3-5) */}
-                  <div className="flex flex-col gap-3">
-                    {value.pillars.map((pillar) => {
-                      const isPillarCollapsed = Boolean(collapsedPillars[pillar.id]);
-                      const isPillarActive = activeLineage?.pillar.id === pillar.id;
-                      const pillarIdeasCount = pillar.generics.reduce(
-                        (sum, g) => sum + g.specificIdeas.length,
-                        0
-                      );
+                    {/* Column 5: Content Pillars (3-5) */}
+                    <div className="flex flex-col">
+                      {value.pillars.map((pillar, pIdx) => {
+                        const isPillarCollapsed = Boolean(collapsedPillars[pillar.id]);
+                        const isPillarActive = activeLineage?.pillar.id === pillar.id;
+                        const pillarIdeasCount = pillar.generics.reduce(
+                          (sum, g) => sum + g.specificIdeas.length,
+                          0
+                        );
+                        const palette =
+                          pillarPaletteMap.get(pillar.id) ||
+                          PILLAR_PASTEL_PALETTES[pIdx % PILLAR_PASTEL_PALETTES.length];
 
-                      return (
-                        <div key={pillar.id} className="flex items-start gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCollapsedPillars((prev) => ({ ...prev, [pillar.id]: !prev[pillar.id] }))
-                            }
-                            className={cn(
-                              NODE_PILL_BASE,
-                              'w-52 cursor-pointer hover:border-amber-500',
-                              isPillarActive
-                                ? 'border-amber-500 bg-amber-500/20 ring-2 ring-amber-500/25'
-                                : 'border-amber-500/50 bg-[var(--surface-primary)]'
-                            )}
+                        return (
+                          <TreeBranchRow
+                            key={pillar.id}
+                            index={pIdx}
+                            total={value.pillars.length}
+                            active={isPillarActive}
                           >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                                Pillar • {pillar.id}
-                              </span>
-                              <span className="inline-flex items-center gap-0.5 text-[10px] text-[var(--text-muted)]">
-                                {pillarIdeasCount} ide
-                                {isPillarCollapsed ? (
-                                  <ChevronRight className="h-3 w-3" />
-                                ) : (
-                                  <ChevronDown className="h-3 w-3" />
+                            <div className="flex items-center py-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCollapsedPillars((prev) => ({
+                                    ...prev,
+                                    [pillar.id]: !prev[pillar.id],
+                                  }))
+                                }
+                                className={cn(
+                                  NODE_PILL_BASE,
+                                  'w-52 shrink-0 cursor-pointer hover:opacity-90',
+                                  palette.pillar,
+                                  isPillarActive && 'ring-1 ring-[var(--editorial-highlight)]'
                                 )}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 font-semibold leading-snug text-[var(--text-primary)]">
-                              {pillar.name}
-                            </p>
-                          </button>
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span
+                                    className={cn(
+                                      'text-[10px] font-bold uppercase tracking-wider',
+                                      palette.label
+                                    )}
+                                  >
+                                    Pillar • {pillar.id}
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] text-[var(--text-muted)]">
+                                    {pillarIdeasCount} ide
+                                    {isPillarCollapsed ? (
+                                      <ChevronRight className="h-3 w-3" />
+                                    ) : (
+                                      <ChevronDown className="h-3 w-3" />
+                                    )}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 font-semibold leading-snug text-[var(--text-primary)]">
+                                  {pillar.name}
+                                </p>
+                              </button>
 
-                          {!isPillarCollapsed ? (
-                            <>
-                              <FlowArrowRight active={isPillarActive} />
+                              {!isPillarCollapsed && pillar.generics.length > 0 ? (
+                                <>
+                                  <HorizontalStem active={isPillarActive} />
 
-                              {/* Column 6: Generic Content (3-5) */}
-                              <div className="flex flex-col gap-2.5">
-                                {pillar.generics.map((gen) => {
-                                  const isGenCollapsed = Boolean(collapsedGenerics[gen.id]);
-                                  const isGenActive = activeLineage?.generic.id === gen.id;
-                                  return (
-                                    <div key={gen.id} className="flex items-start gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setCollapsedGenerics((prev) => ({
-                                            ...prev,
-                                            [gen.id]: !prev[gen.id],
-                                          }))
-                                        }
-                                        className={cn(
-                                          NODE_PILL_BASE,
-                                          'w-52 cursor-pointer hover:border-amber-500',
-                                          isGenActive
-                                            ? 'border-amber-500 bg-amber-500/20 ring-2 ring-amber-500/25'
-                                            : 'border-amber-500/45 bg-[var(--surface-primary)]'
-                                        )}
-                                      >
-                                        <div className="flex items-center justify-between gap-1">
-                                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                                            Generic • {gen.id}
-                                          </span>
-                                          <span className="inline-flex items-center gap-0.5 text-[10px] text-[var(--text-muted)]">
-                                            {gen.specificIdeas.length}
-                                            {isGenCollapsed ? (
-                                              <ChevronRight className="h-3 w-3" />
-                                            ) : (
-                                              <ChevronDown className="h-3 w-3" />
-                                            )}
-                                          </span>
-                                        </div>
-                                        <p className="mt-0.5 font-medium leading-snug text-[var(--text-primary)]">
-                                          {gen.name}
-                                        </p>
-                                      </button>
-
-                                      {!isGenCollapsed ? (
-                                        <>
-                                          <FlowArrowRight active={isGenActive} />
-
-                                          {/* Column 7: Specific Content Clickable Pills (3-5) */}
-                                          <div className="flex flex-col gap-1.5">
-                                            {gen.specificIdeas.map((idea: IdeationSpecificIdea) => {
-                                              const isSelected = selectedIdeaId === idea.id;
-                                              const isScripted = idea.status === 'scripted';
-                                              return (
-                                                <button
-                                                  key={idea.id}
-                                                  type="button"
-                                                  onClick={() => setSelectedIdeaId(idea.id)}
+                                  {/* Column 6: Generic Content (3-5) */}
+                                  <div className="flex flex-col">
+                                    {pillar.generics.map((gen, gIdx) => {
+                                      const isGenCollapsed = Boolean(collapsedGenerics[gen.id]);
+                                      const isGenActive = activeLineage?.generic.id === gen.id;
+                                      return (
+                                        <TreeBranchRow
+                                          key={gen.id}
+                                          index={gIdx}
+                                          total={pillar.generics.length}
+                                          active={isGenActive}
+                                        >
+                                          <div className="flex items-center py-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setCollapsedGenerics((prev) => ({
+                                                  ...prev,
+                                                  [gen.id]: !prev[gen.id],
+                                                }))
+                                              }
+                                              className={cn(
+                                                NODE_PILL_BASE,
+                                                'w-52 shrink-0 cursor-pointer hover:opacity-90',
+                                                palette.generic,
+                                                isGenActive && 'ring-1 ring-[var(--editorial-highlight)]'
+                                              )}
+                                            >
+                                              <div className="flex items-center justify-between gap-1">
+                                                <span
                                                   className={cn(
-                                                    NODE_PILL_BASE,
-                                                    'w-72 cursor-pointer hover:border-[var(--editorial-highlight)]',
-                                                    isSelected
-                                                      ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)] ring-2 ring-[var(--editorial-highlight)]/30'
-                                                      : isScripted
-                                                        ? 'border-[var(--success-color)]/45 bg-[var(--success-soft)]/50'
-                                                        : 'border-amber-500/40 bg-[var(--surface-primary)]'
+                                                    'text-[10px] font-bold uppercase tracking-wider',
+                                                    palette.label
                                                   )}
                                                 >
-                                                  <div className="flex items-center justify-between gap-1.5">
-                                                    <span className="font-mono text-[10px] font-semibold text-[var(--text-muted)]">
-                                                      {idea.id}
-                                                    </span>
-                                                    <div className="flex items-center gap-1">
-                                                      <span
-                                                        className={cn(
-                                                          'rounded border px-1.5 py-0.2 text-[9px] font-semibold',
-                                                          FUNNEL_BADGE_TONE[idea.primaryFunnel]
-                                                        )}
-                                                      >
-                                                        {idea.primaryFunnel}
-                                                      </span>
-                                                      {isScripted ? (
-                                                        <span className="inline-flex items-center gap-0.5 rounded bg-[var(--success-soft)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--success-color)]">
-                                                          <Check className="h-2.5 w-2.5" />
-                                                          Scripted
-                                                        </span>
-                                                      ) : null}
-                                                    </div>
-                                                  </div>
-                                                  <p className="mt-1 text-[11px] font-semibold leading-snug text-[var(--text-primary)]">
-                                                    {idea.title}
-                                                  </p>
-                                                </button>
-                                              );
-                                            })}
+                                                  Generic • {gen.id}
+                                                </span>
+                                                <span className="inline-flex items-center gap-0.5 text-[10px] text-[var(--text-muted)]">
+                                                  {gen.specificIdeas.length}
+                                                  {isGenCollapsed ? (
+                                                    <ChevronRight className="h-3 w-3" />
+                                                  ) : (
+                                                    <ChevronDown className="h-3 w-3" />
+                                                  )}
+                                                </span>
+                                              </div>
+                                              <p className="mt-0.5 font-medium leading-snug text-[var(--text-primary)]">
+                                                {gen.name}
+                                              </p>
+                                            </button>
+
+                                            {!isGenCollapsed && gen.specificIdeas.length > 0 ? (
+                                              <>
+                                                <HorizontalStem active={isGenActive} />
+
+                                                {/* Column 7: Specific Content Clickable Pills (3-5) */}
+                                                <div className="flex flex-col">
+                                                  {gen.specificIdeas.map(
+                                                    (idea: IdeationSpecificIdea, sIdx) => {
+                                                      const isSelected = selectedIdeaId === idea.id;
+                                                      const isScripted = idea.status === 'scripted';
+                                                      return (
+                                                        <TreeBranchRow
+                                                          key={idea.id}
+                                                          index={sIdx}
+                                                          total={gen.specificIdeas.length}
+                                                          active={isSelected}
+                                                        >
+                                                          <button
+                                                            type="button"
+                                                            onClick={() => setSelectedIdeaId(idea.id)}
+                                                            className={cn(
+                                                              NODE_PILL_BASE,
+                                                              'w-72 cursor-pointer hover:border-[var(--editorial-highlight)]',
+                                                              palette.specific,
+                                                              isSelected
+                                                                ? 'border-[var(--editorial-highlight)] ring-1 ring-[var(--editorial-highlight)]'
+                                                                : isScripted
+                                                                  ? 'border-[var(--success-color)]/45'
+                                                                  : ''
+                                                            )}
+                                                          >
+                                                            <div className="flex items-center justify-between gap-1.5">
+                                                              <span className="font-mono text-[10px] font-semibold text-[var(--text-muted)]">
+                                                                {idea.id}
+                                                              </span>
+                                                              <div className="flex items-center gap-1">
+                                                                <span
+                                                                  className={cn(
+                                                                    'rounded border px-1.5 py-0.2 text-[9px] font-semibold',
+                                                                    FUNNEL_BADGE_TONE[idea.primaryFunnel]
+                                                                  )}
+                                                                >
+                                                                  {idea.primaryFunnel}
+                                                                </span>
+                                                                {isScripted ? (
+                                                                  <span className="inline-flex items-center gap-0.5 rounded bg-[var(--success-soft)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--success-color)]">
+                                                                    <Check className="h-2.5 w-2.5" />
+                                                                    Scripted
+                                                                  </span>
+                                                                ) : null}
+                                                              </div>
+                                                            </div>
+                                                            <p className="mt-1 text-[11px] font-semibold leading-snug text-[var(--text-primary)]">
+                                                              {idea.title}
+                                                            </p>
+                                                          </button>
+                                                        </TreeBranchRow>
+                                                      );
+                                                    }
+                                                  )}
+                                                </div>
+                                              </>
+                                            ) : null}
                                           </div>
-                                        </>
-                                      ) : null}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </>
-                          ) : null}
-                        </div>
-                      );
-                    })}
+                                        </TreeBranchRow>
+                                      );
+                                    })}
+                                  </div>
+                                </>
+                              ) : null}
+                            </div>
+                          </TreeBranchRow>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                </TreeBranchRow>
               );
             })}
           </div>
