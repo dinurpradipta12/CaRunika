@@ -15,7 +15,11 @@ import {
   callDirectBrowserAI,
   clearAllStoredProviderKeys,
   CLOUD_PROVIDER_CATALOG,
+  extractProviderAvailableModels,
   getStoredProviderRecord,
+  isGeminiInteractionsModel,
+  refreshConnectedProviderModels,
+  setStoredProviderRecord,
   verifyAndConnectProviderKey,
 } from '@/services/ai/byokStorage';
 import { GeminiProvider, OpenAIProvider } from '@/services/ai/providers/EdgeAIProvider';
@@ -446,5 +450,82 @@ describe('AI Provider Architecture & Prompt Mode', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it('auto-discovers newly released models across providers, ranks newer versions higher, and refreshes cleanly', async () => {
+    clearAllStoredProviderKeys();
+
+    // Dynamic future-version ranking & Interactions auto-routing for Gemini >= 4
+    const geminiModels = extractProviderAvailableModels('gemini', {
+      models: [
+        { name: 'models/gemini-3-flash-preview', displayName: 'Gemini 3 Flash', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen', supportedGenerationMethods: ['interactions'] },
+        { name: 'models/gemini-5-pro', displayName: 'Gemini 5 Pro', supportedGenerationMethods: ['interactions'] },
+        { name: 'models/gemini-embedding-001', displayName: 'Embedding', supportedGenerationMethods: ['embedContent'] },
+      ],
+    });
+    expect(geminiModels.map((m) => m.id)).toEqual([
+      'gemini-5-pro',
+      'gemini-4-hydrogen',
+      'gemini-3-flash-preview',
+    ]);
+    expect(isGeminiInteractionsModel('gemini-5-flash')).toBe(true);
+
+    // OpenAI & Anthropic auto-discovery filters non-chat models & ranks newer versions first
+    const openaiModels = extractProviderAvailableModels('openai', {
+      data: [
+        { id: 'whisper-1', created: 1700000000 },
+        { id: 'gpt-4.1-mini', created: 1740000000 },
+        { id: 'gpt-5-mini', created: 1780000000 },
+      ],
+    });
+    expect(openaiModels.map((m) => m.id)).toEqual(['gpt-5-mini', 'gpt-4.1-mini']);
+
+    const anthropicModels = extractProviderAvailableModels('anthropic', {
+      data: [
+        { id: 'claude-sonnet-4-20250514', display_name: 'Claude Sonnet 4' },
+        { id: 'claude-sonnet-5-20260101', display_name: 'Claude Sonnet 5' },
+      ],
+    });
+    expect(anthropicModels.map((m) => m.id)).toEqual([
+      'claude-sonnet-5-20260101',
+      'claude-sonnet-4-20250514',
+    ]);
+
+    // refreshConnectedProviderModels updates connected provider & preserves keys on network failure
+    setStoredProviderRecord('openai', {
+      apiKey: 'sk-live-test',
+      verified: true,
+      availableModels: [{ id: 'gpt-4.1-mini', label: 'gpt-4.1-mini' }],
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: 'gpt-5', created: 1790000000 },
+            { id: 'gpt-4.1-mini', created: 1740000000 },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const refreshRes = await refreshConnectedProviderModels({ force: true, provider: 'openai' });
+    expect(refreshRes.refreshedProviders).toEqual(['openai']);
+    const updated = getStoredProviderRecord('openai');
+    expect(updated?.availableModels?.map((m) => m.id)).toEqual(['gpt-5', 'gpt-4.1-mini']);
+    expect(updated?.modelsRefreshedAt).toBeTruthy();
+
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Network down'));
+    const failRes = await refreshConnectedProviderModels({ force: true, provider: 'openai' });
+    expect(failRes.refreshedProviders).toEqual([]);
+    expect(getStoredProviderRecord('openai')?.availableModels?.map((m) => m.id)).toEqual([
+      'gpt-5',
+      'gpt-4.1-mini',
+    ]);
+
+    clearAllStoredProviderKeys();
+    vi.restoreAllMocks();
   });
 });

@@ -36,6 +36,7 @@ import {
   Pencil,
   Plus,
   Presentation,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Terminal,
@@ -71,7 +72,12 @@ import {
   type LocalDraftState,
 } from '@/services/ai/agentSkills';
 import { AI_PROVIDER_REGISTRY, getPromptOnlyProvider } from '@/services/ai/aiService';
-import { CLOUD_PROVIDER_CATALOG, getStoredProviderRecord } from '@/services/ai/byokStorage';
+import {
+  CLOUD_PROVIDER_CATALOG,
+  getSelectableModelsForProvider,
+  getStoredProviderRecord,
+  refreshConnectedProviderModels,
+} from '@/services/ai/byokStorage';
 import {
   buildInteractivePromptText,
   type PromptOutputFormat,
@@ -424,6 +430,7 @@ export default function CreateHubPage() {
   const [totalCsvProjects, setTotalCsvProjects] = useState<number>(0);
   const [isDragging, setIsDragging] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [refreshingModels, setRefreshingModels] = useState(false);
   const [preparingCanvaPpt, setPreparingCanvaPpt] = useState(false);
   const [canvaPptReady, setCanvaPptReady] = useState(false);
   const [exportingPptx, setExportingPptx] = useState(false);
@@ -505,46 +512,18 @@ export default function CreateHubPage() {
     const availableCloud: ConnectedModelOption[] = [];
     for (const status of statuses) {
       if (!status.available || status.provider === 'prompt-only') continue;
-      if (status.provider === 'gemini') {
-        const discovered = getStoredProviderRecord('gemini')?.availableModels;
-        if (discovered && discovered.length > 0) {
-          for (const item of discovered) {
-            const known = MODEL_META_LABELS[item.id];
-            const inferredBadge = /pro/i.test(item.id)
-              ? 'Pro'
-              : /lite/i.test(item.id)
-                ? 'Light'
-                : /flash/i.test(item.id)
-                  ? 'Fast'
-                  : 'Gemini';
-            availableCloud.push({
-              key: `gemini:${item.id}`,
-              provider: 'gemini',
-              model: item.id,
-              label: known?.label || item.label,
-              badge: known?.badge || inferredBadge,
-            });
-          }
-          if (!discovered.some((m) => m.id === 'gemini-4-hydrogen')) {
-            availableCloud.push({
-              key: 'gemini:gemini-4-hydrogen',
-              provider: 'gemini',
-              model: 'gemini-4-hydrogen',
-              label: MODEL_META_LABELS['gemini-4-hydrogen'].label,
-              badge: MODEL_META_LABELS['gemini-4-hydrogen'].badge,
-            });
-          }
-          continue;
-        }
-      }
-      for (const modelId of PROVIDER_MODELS[status.provider]) {
-        const meta = MODEL_META_LABELS[modelId] || { label: modelId, badge: status.provider.toUpperCase() };
+      const selectable = getSelectableModelsForProvider(
+        status.provider,
+        PROVIDER_MODELS[status.provider],
+        MODEL_META_LABELS
+      );
+      for (const item of selectable) {
         availableCloud.push({
-          key: `${status.provider}:${modelId}`,
+          key: `${status.provider}:${item.id}`,
           provider: status.provider,
-          model: modelId,
-          label: meta.label,
-          badge: meta.badge,
+          model: item.id,
+          label: item.label,
+          badge: item.badge || status.provider.toUpperCase(),
         });
       }
     }
@@ -555,6 +534,9 @@ export default function CreateHubPage() {
   useEffect(() => {
     const alive = { current: true };
     void refreshConnectedModels(alive);
+    const bgTimer = window.setTimeout(() => {
+      void refreshConnectedProviderModels({ force: false });
+    }, 1200);
     const onRefresh = () => {
       void refreshConnectedModels(alive);
     };
@@ -562,6 +544,7 @@ export default function CreateHubPage() {
     window.addEventListener('carousel:ai-keys-updated', onRefresh);
     return () => {
       alive.current = false;
+      window.clearTimeout(bgTimer);
       window.removeEventListener('carousel:settings-closed', onRefresh);
       window.removeEventListener('carousel:ai-keys-updated', onRefresh);
     };
@@ -2719,7 +2702,33 @@ export default function CreateHubPage() {
                           aria-label="Connected AI models"
                           className="absolute bottom-full left-0 z-40 mb-2 w-72 rounded-2xl border border-white/10 bg-[#16181d] p-1.5 text-zinc-100 shadow-2xl"
                         >
-                          <p className="px-3 py-1.5 text-[11px] font-medium text-zinc-400">Model Terhubung</p>
+                          <div className="flex items-center justify-between px-3 py-1.5">
+                            <p className="text-[11px] font-medium text-zinc-400">Model Terhubung</p>
+                            <button
+                              type="button"
+                              disabled={refreshingModels}
+                              onClick={() => {
+                                setRefreshingModels(true);
+                                void refreshConnectedProviderModels({ force: true })
+                                  .then((res) => {
+                                    pushToast({
+                                      title: 'Daftar model AI diperbarui',
+                                      description:
+                                        res.refreshedProviders.length > 0
+                                          ? `${res.totalModels} model terbaru siap dipilih.`
+                                          : 'Semua model sudah sinkron dengan API provider.',
+                                      variant: 'success',
+                                    });
+                                  })
+                                  .finally(() => setRefreshingModels(false));
+                              }}
+                              title="Cek & muat model baru otomatis dari API provider"
+                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50 cursor-pointer"
+                            >
+                              <RefreshCw className={cn('h-3 w-3', refreshingModels && 'animate-spin')} />
+                              <span>Refresh</span>
+                            </button>
+                          </div>
                           <div className="cs-scroller max-h-60 space-y-0.5 overflow-y-auto">
                             {connectedModels.map((opt) => {
                               const selected = opt.key === activeModelOption.key;

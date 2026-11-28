@@ -13,6 +13,8 @@ export type CloudProviderId =
 export interface DiscoveredModelOption {
   id: string;
   label: string;
+  badge?: string;
+  apiMode?: 'generateContent' | 'interactions';
 }
 
 export interface ProviderUsageQuota {
@@ -32,6 +34,7 @@ export interface StoredProviderRecord {
   apiKey: string;
   verified: boolean;
   verifiedAt?: string;
+  modelsRefreshedAt?: string;
   availableModels?: DiscoveredModelOption[];
   quota?: ProviderUsageQuota;
 }
@@ -133,7 +136,11 @@ export function normalizeGeminiModelId(rawModel?: string): string {
 }
 
 export function isGeminiInteractionsModel(modelId: string): boolean {
-  return /^gemini-4/i.test((modelId || '').trim().replace(/^models\//i, ''));
+  const clean = (modelId || '').trim().replace(/^models\//i, '');
+  if (!clean) return false;
+  if (/^gemini-([4-9]|\d{2,})\b/i.test(clean)) return true;
+  const stored = getStoredProviderRecord('gemini')?.availableModels?.find((m) => m.id === clean);
+  return stored?.apiMode === 'interactions';
 }
 
 export function extractGeminiInteractionText(data: unknown): string {
@@ -179,7 +186,15 @@ export function extractGeminiInteractionText(data: unknown): string {
 }
 
 function scoreGeminiModelPriority(id: string): number {
-  if (/^gemini-4(?:-hydrogen)?/i.test(id)) return 110;
+  const verMatch = id.match(/^gemini-(\d+)(?:\.(\d+))?/i);
+  if (verMatch) {
+    const major = Number(verMatch[1]);
+    const minor = Number(verMatch[2] || 0);
+    if (major >= 4) {
+      const tierBonus = /pro/i.test(id) ? 8 : /flash|hydrogen|neon/i.test(id) ? 5 : 2;
+      return major * 100 + minor * 10 + tierBonus;
+    }
+  }
   if (/^gemini-3(?:\.\d+)?-flash(?:-preview)?$/i.test(id)) return 100;
   if (/^gemini-3\.1-pro(?:-preview)?$/i.test(id)) return 95;
   if (/^gemini-3(?:\.\d+)?-pro(?:-preview)?$/i.test(id)) return 90;
@@ -187,6 +202,16 @@ function scoreGeminiModelPriority(id: string): number {
   if (/^gemini-2\.5-flash$/i.test(id)) return 60;
   if (/^gemini-2\.5-flash-lite/i.test(id)) return 55;
   return 20;
+}
+
+function inferModelBadge(provider: CloudProviderId, id: string): string {
+  if (/^gemini-([4-9]|\d{2,})/i.test(id) || /gpt-5|claude-.*5/i.test(id)) return 'New';
+  if (/reasoner|^o\d|thinking/i.test(id)) return 'Reasoning';
+  if (/pro|opus|large/i.test(id)) return 'Pro';
+  if (/lite|mini|haiku|small|instant/i.test(id)) return 'Light';
+  if (/flash/i.test(id)) return 'Fast';
+  if (/vision/i.test(id)) return 'Vision';
+  return provider === 'gemini' ? 'Gemini' : provider.toUpperCase();
 }
 
 function extractGeminiAvailableModels(payload: unknown): DiscoveredModelOption[] {
@@ -205,10 +230,8 @@ function extractGeminiAvailableModels(payload: unknown): DiscoveredModelOption[]
     const id = rawName.replace(/^models\//i, '');
     if (!id.startsWith('gemini-') || seen.has(id)) continue;
 
-    if (
-      Array.isArray(item.supportedGenerationMethods) &&
-      !item.supportedGenerationMethods.some((m) => m === 'generateContent' || m === 'interactions')
-    ) {
+    const methods = Array.isArray(item.supportedGenerationMethods) ? item.supportedGenerationMethods : null;
+    if (methods && !methods.some((m) => m === 'generateContent' || m === 'interactions')) {
       continue;
     }
 
@@ -220,18 +243,85 @@ function extractGeminiAvailableModels(payload: unknown): DiscoveredModelOption[]
       continue;
     }
 
+    const prefersInteractions =
+      /^gemini-([4-9]|\d{2,})\b/i.test(id) ||
+      Boolean(methods && methods.includes('interactions') && !methods.includes('generateContent'));
+
     seen.add(id);
     discovered.push({
       id,
       label: (item.displayName || '').trim() || id,
+      ...(prefersInteractions ? { apiMode: 'interactions' as const } : {}),
       priority: scoreGeminiModelPriority(id),
     });
   }
 
   return discovered
     .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))
-    .slice(0, 6)
-    .map(({ id, label }) => ({ id, label }));
+    .slice(0, 10)
+    .map(({ id, label, apiMode }) => ({
+      id,
+      label,
+      ...(apiMode ? { apiMode } : {}),
+    }));
+}
+
+function scoreGenericVersion(id: string, created?: number): number {
+  const verMatch = id.match(/(?:gpt-|claude-(?:sonnet|opus|haiku)-?|grok-|mistral-|llama-?|o)(\d+)(?:[._-](\d+))?/i);
+  const major = verMatch ? Number(verMatch[1]) : 0;
+  const minor = verMatch?.[2] ? Number(verMatch[2]) : 0;
+  const recencyBonus = typeof created === 'number' && created > 0 ? Math.min(99, Math.floor(created / 1e8)) : 0;
+  return major * 1000 + minor * 50 + recencyBonus;
+}
+
+export function extractProviderAvailableModels(
+  provider: CloudProviderId,
+  payload: unknown
+): DiscoveredModelOption[] {
+  if (provider === 'gemini') {
+    return extractGeminiAvailableModels(payload);
+  }
+
+  const rawData = (
+    payload as {
+      data?: Array<{ id?: string; display_name?: string; name?: string; created?: number }>;
+    } | null
+  )?.data;
+  if (!Array.isArray(rawData)) return [];
+
+  const seen = new Set<string>();
+  const scored: Array<DiscoveredModelOption & { score: number }> = [];
+
+  for (const item of rawData) {
+    const id = (item?.id || '').trim();
+    if (!id || seen.has(id)) continue;
+
+    // Exclude non-text/chat models across providers
+    if (/(whisper|tts|audio|realtime|transcribe|embedding|dall-e|moderation|babbage|davinci|instruct|flux|stable-diffusion|imagen|sora)/i.test(id)) {
+      continue;
+    }
+
+    if (provider === 'openai' && !/^(gpt-|o\d|chatgpt-)/i.test(id)) {
+      continue;
+    }
+    if (provider === 'anthropic' && !/^claude-/i.test(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    const label = (item?.display_name || item?.name || '').trim() || id;
+    scored.push({
+      id,
+      label,
+      badge: inferModelBadge(provider, id),
+      score: scoreGenericVersion(id, item?.created),
+    });
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+    .slice(0, 12)
+    .map(({ id, label, badge }) => ({ id, label, badge }));
 }
 
 function parseNumericHeader(headers: Headers | undefined, names: string[]): number | undefined {
@@ -386,6 +476,7 @@ export function setStoredProviderRecord(
     apiKey: cleanKey,
     verified: Boolean(record.verified),
     verifiedAt: record.verifiedAt,
+    modelsRefreshedAt: record.modelsRefreshedAt,
     availableModels: record.availableModels,
     quota: record.quota,
   };
@@ -481,8 +572,9 @@ export async function verifyAndConnectProviderKey(
       ok = res.ok;
       const body = await res.json().catch(() => null);
       if (ok) {
+        availableModels = extractProviderAvailableModels('anthropic', body);
         quota = extractQuotaTelemetry(res.headers, body, existingQuota, {
-          note: 'Claude API aktif',
+          note: availableModels.length > 0 ? `${availableModels.length} model Claude siap dipakai` : 'Claude API aktif',
         });
       } else {
         errText = (body as { error?: { message?: string } } | null)?.error?.message || `HTTP ${res.status}`;
@@ -496,6 +588,17 @@ export async function verifyAndConnectProviderKey(
       if (ok) {
         const limitRemaining = (body as { data?: { limit_remaining?: number | null } } | null)?.data
           ?.limit_remaining;
+        try {
+          const modelsRes = await fetch('https://openrouter.ai/api/v1/models', {
+            headers: { Authorization: `Bearer ${key}` },
+          });
+          if (modelsRes.ok) {
+            const modelsBody = await modelsRes.json().catch(() => null);
+            availableModels = extractProviderAvailableModels('openrouter', modelsBody);
+          }
+        } catch {
+          // Non-fatal: OpenRouter /key succeeded
+        }
         quota = extractQuotaTelemetry(res.headers, body, existingQuota, {
           remainingCreditsUsd: typeof limitRemaining === 'number' ? limitRemaining : undefined,
           note: typeof limitRemaining === 'number' ? 'Saldo OpenRouter terbaca' : 'OpenRouter terhubung',
@@ -525,17 +628,22 @@ export async function verifyAndConnectProviderKey(
       ok = res.ok;
       const body = await res.json().catch(() => null);
       if (ok) {
-        quota = extractQuotaTelemetry(res.headers, body, existingQuota);
+        availableModels = extractProviderAvailableModels(provider, body);
+        quota = extractQuotaTelemetry(res.headers, body, existingQuota, {
+          note: availableModels.length > 0 ? `${availableModels.length} model aktif terdeteksi` : undefined,
+        });
       } else {
         errText = (body as { error?: { message?: string } } | null)?.error?.message || `HTTP ${res.status}`;
       }
     }
 
     if (ok) {
+      const nowIso = new Date().toISOString();
       setStoredProviderRecord(provider, {
         apiKey: key,
         verified: true,
-        verifiedAt: new Date().toISOString(),
+        verifiedAt: nowIso,
+        modelsRefreshedAt: availableModels && availableModels.length > 0 ? nowIso : undefined,
         availableModels,
         quota,
       });
@@ -871,4 +979,139 @@ export async function callDirectBrowserAI(options: {
       retryable: true,
     });
   }
+}
+
+export const MODELS_REFRESH_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+/**
+ * Merge live-discovered models from provider `/models` with static fallback IDs
+ * so newly launched models appear automatically while keeping curated labels.
+ */
+export function getSelectableModelsForProvider(
+  provider: CloudProviderId,
+  fallbackModelIds: string[],
+  labelLookup?: Record<string, { label: string; badge?: string }>
+): DiscoveredModelOption[] {
+  const discovered = getStoredProviderRecord(provider)?.availableModels || [];
+  const merged: DiscoveredModelOption[] = [];
+  const seen = new Set<string>();
+
+  for (const item of discovered) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    const known = labelLookup?.[item.id];
+    merged.push({
+      id: item.id,
+      label: known?.label || item.label || item.id,
+      badge: known?.badge || item.badge || inferModelBadge(provider, item.id),
+      apiMode: item.apiMode,
+    });
+  }
+
+  for (const modelId of fallbackModelIds) {
+    if (!modelId || seen.has(modelId)) continue;
+    // When live models are discovered, still ensure gemini-4-hydrogen is present for Gemini;
+    // otherwise only append fallbacks if discovery hasn't populated yet.
+    if (discovered.length > 0 && !(provider === 'gemini' && modelId === 'gemini-4-hydrogen')) {
+      continue;
+    }
+    seen.add(modelId);
+    const known = labelLookup?.[modelId];
+    merged.push({
+      id: modelId,
+      label: known?.label || modelId,
+      badge: known?.badge || inferModelBadge(provider, modelId),
+    });
+  }
+
+  return merged;
+}
+
+async function fetchModelsForConnectedProvider(
+  provider: CloudProviderId,
+  apiKey: string
+): Promise<DiscoveredModelOption[] | null> {
+  try {
+    if (provider === 'gemini') {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+        headers: { 'x-goog-api-key': apiKey },
+      });
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => null);
+      return extractProviderAvailableModels('gemini', body);
+    }
+    if (provider === 'anthropic') {
+      const res = await fetch('https://api.anthropic.com/v1/models', {
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+      });
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => null);
+      return extractProviderAvailableModels('anthropic', body);
+    }
+    const base = getOpenAICompatibleBaseUrl(provider);
+    const res = await fetch(`${base}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null);
+    return extractProviderAvailableModels(provider, body);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Automatically refresh `/models` lists for connected BYOK providers (12h TTL unless `force: true`).
+ * Non-destructive: failures leave existing stored keys and model lists intact.
+ */
+export async function refreshConnectedProviderModels(options?: {
+  force?: boolean;
+  provider?: CloudProviderId;
+}): Promise<{ refreshedProviders: CloudProviderId[]; totalModels: number }> {
+  const force = Boolean(options?.force);
+  const targets = options?.provider
+    ? CLOUD_PROVIDER_CATALOG.filter((p) => p.id === options.provider)
+    : CLOUD_PROVIDER_CATALOG;
+
+  const refreshedProviders: CloudProviderId[] = [];
+  let totalModels = 0;
+
+  await Promise.all(
+    targets.map(async (meta) => {
+      const rec = getStoredProviderRecord(meta.id);
+      if (!rec?.apiKey || !rec.verified) return;
+
+      const lastMs = rec.modelsRefreshedAt ? Date.parse(rec.modelsRefreshedAt) : 0;
+      const isFresh =
+        Number.isFinite(lastMs) &&
+        lastMs > 0 &&
+        Date.now() - lastMs < MODELS_REFRESH_TTL_MS &&
+        Array.isArray(rec.availableModels) &&
+        rec.availableModels.length > 0;
+
+      if (!force && isFresh) {
+        totalModels += rec.availableModels?.length || 0;
+        return;
+      }
+
+      const discovered = await fetchModelsForConnectedProvider(meta.id, rec.apiKey);
+      if (discovered && discovered.length > 0) {
+        setStoredProviderRecord(meta.id, {
+          ...rec,
+          availableModels: discovered,
+          modelsRefreshedAt: new Date().toISOString(),
+        });
+        refreshedProviders.push(meta.id);
+        totalModels += discovered.length;
+      } else {
+        totalModels += rec.availableModels?.length || 0;
+      }
+    })
+  );
+
+  return { refreshedProviders, totalModels };
 }

@@ -16,7 +16,11 @@ import { PersonalApiKeyManager } from '@/components/settings/PersonalApiKeyManag
 import { APP_THEME_PRESETS } from '@/constants/themes';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { AI_PROVIDER_REGISTRY } from '@/services/ai/aiService';
-import { CLOUD_PROVIDER_CATALOG } from '@/services/ai/byokStorage';
+import {
+  CLOUD_PROVIDER_CATALOG,
+  getSelectableModelsForProvider,
+  refreshConnectedProviderModels,
+} from '@/services/ai/byokStorage';
 import { PROVIDER_MODELS } from '@/services/ai/providers/EdgeAIProvider';
 import type { ProviderConnectionStatus } from '@/services/ai/types';
 import { clearAllLocalData } from '@/services/storage/db';
@@ -60,11 +64,17 @@ export function SettingsDrawer({
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => isAdminAuthenticated());
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
+  const [, setModelsRevision] = useState(0);
 
   useEffect(() => {
     const syncAdmin = () => setIsAdmin(isAdminAuthenticated());
+    const syncModels = () => setModelsRevision((v) => v + 1);
     window.addEventListener('carousel:admin-updated', syncAdmin);
-    return () => window.removeEventListener('carousel:admin-updated', syncAdmin);
+    window.addEventListener('carousel:ai-keys-updated', syncModels);
+    return () => {
+      window.removeEventListener('carousel:admin-updated', syncAdmin);
+      window.removeEventListener('carousel:ai-keys-updated', syncModels);
+    };
   }, []);
 
   useEffect(() => {
@@ -149,6 +159,7 @@ export function SettingsDrawer({
   const handleCheckProviders = async () => {
     setCheckingAi(true);
     try {
+      await refreshConnectedProviderModels({ force: true });
       const results = await Promise.all([
         ...CLOUD_PROVIDER_CATALOG.map((p) =>
           AI_PROVIDER_REGISTRY[p.id].checkStatus(settings.ai.models[p.id] || p.defaultModel)
@@ -479,9 +490,12 @@ export function SettingsDrawer({
                           }
                           className="mt-1 w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)]"
                         >
-                          {PROVIDER_MODELS[settings.ai.defaultProvider].map((m) => (
-                            <option key={m} value={m}>
-                              {m}
+                          {getSelectableModelsForProvider(
+                            settings.ai.defaultProvider,
+                            PROVIDER_MODELS[settings.ai.defaultProvider]
+                          ).map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label !== m.id ? `${m.label} (${m.id})` : m.id}
                             </option>
                           ))}
                         </select>
