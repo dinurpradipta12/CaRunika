@@ -16,7 +16,7 @@ export const CANONICAL_JSON_SCHEMA_TEXT = `{
       "id": "slide-001",
       "type": "cover | content | list | quote | comparison | stats | image-text | full-image | cta",
       "headline": "Short high-impact slide title (3-10 words)",
-      "body": "Concise slide body copy (1-3 short sentences or numbered points)",
+      "body": "Deep, well-contextualized slide body copy (3-5 clear sentences, ~45-85 words explaining the why, real-world context, and concrete examples — avoid overly brief 1-liners on explanation slides)",
       "supportingText": "Optional eyebrow, kicker, or CTA badge",
       "visualDirection": "Actionable visual and composition instruction",
       "imagePrompt": "Optional image prompt if visual photo/illustration helps",
@@ -33,7 +33,7 @@ Subheadline : <Kalimat pengantar singkat yang memperjelas konteks hook>
 Slide 2 (dan slide isi berikutnya)
 Headline : <Judul inti slide yang ringkas dan tajam>
 Sub headline : <Kalimat jembatan atau subjudul singkat penegas>
-Body : <Penjelasan utama 1-3 kalimat atau daftar bernomor 1. ...\\n2. ...; pada slide terakhir berisi ajakan CTA>`;
+Body : <Penjelasan mendalam 3-5 kalimat (~45-85 kata) yang memperjelas alasan, konteks nyata, atau daftar bernomor 1. ...\\n2. ...; pada slide terakhir berisi ajakan CTA>`;
 
 export function getFormatRulesText(format: PromptOutputFormat): string {
   if (format === 'csv') {
@@ -94,7 +94,7 @@ export function getFormatRulesText(format: PromptOutputFormat): string {
       `Slide 2`,
       `Headline : <Judul inti slide>`,
       `Sub headline : <Subjudul atau kalimat penegas singkat>`,
-      `Body : <Penjelasan ringkas 1-3 kalimat>`,
+      `Body : <Penjelasan mendalam 3-5 kalimat (~45-85 kata) agar konteks, alasan, dan contohnya jelas>`,
       ``,
       `Slide 3`,
       `Headline : <Judul slide penutup / CTA>`,
@@ -133,8 +133,8 @@ export function buildCarouselPromptText(input: AIProjectMetaInput): string {
     ``,
     `CONTENT RULES`,
     `1. Slide 1 must use a compelling Hook + Subheadline that sparks curiosity without clickbait.`,
-    `2. Slide 2 onwards must use Headline + Sub headline + concise Body (1-3 short sentences or numbered points).`,
-    `3. Keep each slide focused on ONE clear idea: headlines <= 10 words, body <= 40 words.`,
+    `2. Slide 2 onwards must vary copywriter pacing: use deep, contextual Body copy (3-5 sentences, ~45-85 words explaining the why and concrete examples) on core insight slides, instead of overly brief summaries.`,
+    `3. Keep each slide focused on ONE clear idea: headlines <= 10 words, body 45-85 words with clear context.`,
     `4. End with a clear CTA closing slide matching "${input.ctaType || 'Save & Share'}".`,
   ].join('\n');
 }

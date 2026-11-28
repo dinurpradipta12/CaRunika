@@ -72,7 +72,7 @@ export const BUILTIN_AGENT_SKILLS: AgentSkill[] = [
     description:
       'Merancang panjang teks, irama baca, dan proporsi copy per slide agar presisi di layout editorial 4:5, 1:1, dan 9:16.',
     instructions:
-      'Berpikir seperti Editorial Designer & Typographer: tulis Hook cover 4-9 kata yang langsung memukul rasa ingin tahu, Subheadline 6-14 kata yang melengkapi tanpa mengulang Hook, dan Body 20-45 kata per slide (maksimal 1 ide inti per slide, atau 3-4 poin paralel ringkas) agar ruang napas visual dan hierarki tipografi tetap bersih tanpa teks meluber.',
+      'Berpikir seperti Editorial Designer & Typographer: tulis Hook cover 4-10 kata yang langsung memukul rasa ingin tahu, Subheadline opsional sebagai penegas konteks, dan Body 45-85 kata (3-5 kalimat mengalir yang memperjelas konteks, alasan/why, dan contoh konkret pada slide pembahasan — hindari penjelasan terlalu singkat yang terasa dangkal). Variasikan ritme antar slide agar tata letak tetap berirama dan nyaman dibaca.',
     builtIn: true,
     enabled: true,
   },
@@ -457,10 +457,11 @@ export function buildCarouselAgentSystemPrompt(options: {
     `  2) Langsung ikuti dengan SATU blok kode \`\`\`csv\`\`\` memakai 6 kolom teknis berikut:`,
     `     project_title,platform,slide_number,headline,subheadline,body`,
     `     • JANGAN membuat semua slide terasa kaku seperti template dengan selalu mengisi 3 kolom sekaligus! Variasikan ritme penulisan layaknya Strategic Copywriter senior:`,
+    `       - KEDALAMAN COPY & PANJANG BODY: JANGAN menulis body terlalu singkat (1 kalimat pendek saja) pada slide inti pembahasan! Untuk slide penjelasan, studi kasus, atau insight utama, perdalam dan perpanjang \`body\` menjadi sekitar 45-85 kata (3-5 kalimat mengalir atau poin dengan penjelasan utuh) yang menjawab MENGAPA hal itu terjadi, apa dampaknya, dan sertakan contoh/skenario nyata agar konteksnya benar-benar jelas bagi pembaca.`,
     `       - Slide 1 (Hook): Cukup Hook tajam di \`headline\`, plus pemancing singkat di \`subheadline\` (atau kosongkan \`subheadline\` bila hook sudah cukup kuat berdiri sendiri), \`body\` dikosongkan "".`,
-    `       - Beberapa slide tengah boleh berupa satu kalimat punchy/pattern-interrupt saja (\`headline\` diisi, \`subheadline\` = "", \`body\` = ""), atau pertanyaan reflektif singkat.`,
-    `       - Slide insight/studi kasus bisa memakai \`headline\` sebagai klaim utama dan \`body\` sebagai narasi mengalir/poin bernomor, dengan \`subheadline\` kosong "" atau diisi kicker super singkat (2-4 kata konteks).`,
-    `       - Slide penutup (Closing & CTA): buat penutup yang organik dan memicu diskusi/aksi, tidak harus kaku.`,
+    `       - Boleh sisipkan 1-2 slide transisi/pattern-interrupt di tengah berupa satu pernyataan kuat saja (\`headline\` diisi, \`subheadline\` = "", \`body\` = ""), supaya ritme baca punya napas sebelum masuk ke slide penjelasan yang mendalam.`,
+    `       - Slide insight/studi kasus memakai \`headline\` sebagai klaim utama dan \`body\` yang mendalam (3-5 kalimat jelas & kontekstual), dengan \`subheadline\` kosong "" atau diisi kicker super singkat (2-4 kata konteks).`,
+    `       - Slide penutup (Closing & CTA): buat penutup yang organik, reflektif, dan memicu diskusi/aksi, tidak harus kaku.`,
     `     • Bungkus nilai yang mengandung koma, tanda kutip, atau baris baru dengan tanda kutip ganda ("...").`,
   ]
     .filter(Boolean)
