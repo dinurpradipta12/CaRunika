@@ -568,6 +568,41 @@ describe('AI Provider Architecture & Prompt Mode', () => {
     expect(inferModelTier('openrouter', 'meta-llama/llama-3.3-70b-instruct:free')).toBe('free');
     expect(inferModelTier('openrouter', 'openai/gpt-4.1-mini', '0.0004')).toBe('paid');
 
+    // Auto-fallback to stable free-tier Flash when Gemini 4 hits 503 high demand
+    const fallbackFetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const u = String(input);
+      if (u.endsWith('/v1beta/interactions')) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                'gemini-4-hydrogen is currently experiencing high demand, spikes in demand are usually temporary. Please try again later.',
+            },
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Fallback Flash berhasil!' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const recoveredFromSpike = await callDirectBrowserAI({
+      provider: 'gemini',
+      apiKey: 'test-g4-key',
+      model: 'gemini-4-hydrogen',
+      prompt: 'halo',
+    });
+    expect(recoveredFromSpike).toBe('Fallback Flash berhasil!');
+    expect(
+      fallbackFetch.mock.calls.some(([u]) =>
+        String(u).includes('models/gemini-3-flash-preview:generateContent')
+      )
+    ).toBe(true);
+
     clearAllStoredProviderKeys();
     vi.restoreAllMocks();
   });

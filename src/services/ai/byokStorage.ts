@@ -700,6 +700,11 @@ export async function verifyAndConnectProviderKey(
   }
 }
 
+function isTransientGeminiCapacityError(status: number, message: string): boolean {
+  if (status === 503 || status === 500 || status === 429) return true;
+  return /high demand|overloaded|temporarily unavailable|try again later|resource exhausted/i.test(message);
+}
+
 export async function callDirectBrowserAI(options: {
   provider: CloudProviderId;
   apiKey: string;
@@ -725,6 +730,52 @@ export async function callDirectBrowserAI(options: {
   try {
     if (provider === 'gemini') {
       const targetModel = normalizeGeminiModelId(model);
+
+      const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> =
+        turns && turns.length > 0
+          ? turns.map((t) => ({
+              role: t.role === 'assistant' ? 'model' : 'user',
+              parts: [{ text: t.content }],
+            }))
+          : [
+              {
+                role: 'user',
+                parts: [
+                  { text: prompt || '' },
+                  ...(imageDataUrl && imageDataUrl.startsWith('data:image/')
+                    ? [
+                        {
+                          inline_data: {
+                            mime_type:
+                              imageDataUrl.split(',')[0].replace(/^data:(.*);base64$/, '$1') ||
+                              'image/png',
+                            data: imageDataUrl.split(',')[1] || '',
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ];
+
+      const requestGeminiGenerateContent = async (modelId: string) => {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          modelId
+        )}:generateContent`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: JSON.stringify({
+            systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
+            contents,
+          }),
+        });
+        const body = await response.json().catch(() => ({}));
+        return { res: response, data: body };
+      };
 
       if (isGeminiInteractionsModel(targetModel)) {
         let interactionInput: unknown;
@@ -780,20 +831,32 @@ export async function callDirectBrowserAI(options: {
           ({ res, data } = await sendInteractionRequest(transcript));
         }
 
-        if (res.status === 429) {
-          throw new AIProviderError({
-            code: 'QUOTA_EXCEEDED',
-            provider,
-            message: 'Kuota Gemini habis atau rate limit tercapai.',
-            retryable: true,
-          });
-        }
         if (res.status === 401 || res.status === 403) {
           throw new AIProviderError({
             code: 'API_KEY_MISSING',
             provider,
             message: 'API key Gemini tidak valid atau akses ditolak.',
             retryable: false,
+          });
+        }
+
+        // Auto-fallback to stable free-tier Flash models when preview/high-demand spikes hit
+        if (!res.ok && isTransientGeminiCapacityError(res.status, String(data?.error?.message || ''))) {
+          for (const fbModel of ['gemini-3-flash-preview', 'gemini-2.5-flash']) {
+            const fb = await requestGeminiGenerateContent(fbModel);
+            if (fb.res.ok) {
+              updateStoredProviderQuota(provider, extractQuotaTelemetry(fb.res.headers, fb.data, prevQuota));
+              return String(fb.data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+            }
+          }
+        }
+
+        if (res.status === 429) {
+          throw new AIProviderError({
+            code: 'QUOTA_EXCEEDED',
+            provider,
+            message: 'Kuota Gemini habis atau rate limit tercapai.',
+            retryable: true,
           });
         }
         if (!res.ok) {
@@ -808,52 +871,6 @@ export async function callDirectBrowserAI(options: {
         updateStoredProviderQuota(provider, extractQuotaTelemetry(res.headers, data, prevQuota));
         return extractGeminiInteractionText(data);
       }
-
-      const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> =
-        turns && turns.length > 0
-          ? turns.map((t) => ({
-              role: t.role === 'assistant' ? 'model' : 'user',
-              parts: [{ text: t.content }],
-            }))
-          : [
-              {
-                role: 'user',
-                parts: [
-                  { text: prompt || '' },
-                  ...(imageDataUrl && imageDataUrl.startsWith('data:image/')
-                    ? [
-                        {
-                          inline_data: {
-                            mime_type:
-                              imageDataUrl.split(',')[0].replace(/^data:(.*);base64$/, '$1') ||
-                              'image/png',
-                            data: imageDataUrl.split(',')[1] || '',
-                          },
-                        },
-                      ]
-                    : []),
-                ],
-              },
-            ];
-
-      const requestGeminiGenerateContent = async (modelId: string) => {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          modelId
-        )}:generateContent`;
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': key,
-          },
-          body: JSON.stringify({
-            systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
-            contents,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        return { res, data };
-      };
 
       let { res, data } = await requestGeminiGenerateContent(targetModel);
 
@@ -870,20 +887,33 @@ export async function callDirectBrowserAI(options: {
         }
       }
 
-      if (res.status === 429) {
-        throw new AIProviderError({
-          code: 'QUOTA_EXCEEDED',
-          provider,
-          message: 'Kuota Gemini habis atau rate limit tercapai.',
-          retryable: true,
-        });
-      }
       if (res.status === 401 || res.status === 403) {
         throw new AIProviderError({
           code: 'API_KEY_MISSING',
           provider,
           message: 'API key Gemini tidak valid atau akses ditolak.',
           retryable: false,
+        });
+      }
+
+      if (
+        !res.ok &&
+        targetModel !== 'gemini-2.5-flash' &&
+        isTransientGeminiCapacityError(res.status, String(data?.error?.message || ''))
+      ) {
+        const fb = await requestGeminiGenerateContent('gemini-2.5-flash');
+        if (fb.res.ok) {
+          res = fb.res;
+          data = fb.data;
+        }
+      }
+
+      if (res.status === 429) {
+        throw new AIProviderError({
+          code: 'QUOTA_EXCEEDED',
+          provider,
+          message: 'Kuota Gemini habis atau rate limit tercapai.',
+          retryable: true,
         });
       }
 
