@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { SettingsDrawer } from '@/components/modals/SettingsDrawer';
+import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { TopBar } from '@/components/navigation/TopBar';
 
 type SettingsDrawerTab = 'profile' | 'ai-sync' | 'export' | 'admin';
@@ -40,6 +41,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           window.dispatchEvent(new CustomEvent('carousel:settings-closed'));
         }}
       />
+
+      <WhatsNewModal />
     </div>
   );
 }

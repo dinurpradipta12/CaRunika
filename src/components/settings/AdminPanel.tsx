@@ -3,13 +3,18 @@ import {
   Activity,
   Check,
   Copy,
+  Eye,
+  ImagePlus,
   Key,
   Link2,
+  Loader2,
   LogOut,
+  Megaphone,
   Plus,
   Power,
   RefreshCw,
   ShieldCheck,
+  Square,
   Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
@@ -30,6 +35,19 @@ import {
   type AdminUsageStats,
   type EarlyAccessConfig,
 } from '@/services/admin/adminService';
+import {
+  ANNOUNCEMENT_CATEGORY_META,
+  createEmptyAnnouncementItem,
+  deleteAnnouncementImage,
+  fetchAdminAnnouncementConfig,
+  loadLocalAnnouncementConfig,
+  previewAnnouncementLocally,
+  saveAndBroadcastAnnouncement,
+  uploadAnnouncementImage,
+  type AnnouncementCategory,
+  type AnnouncementItem,
+  type WhatsNewBroadcastConfig,
+} from '@/services/admin/announcementService';
 import { useToastStore } from '@/stores/useToastStore';
 import { cn } from '@/utils/cn';
 
@@ -52,6 +70,95 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
 
   const [headlineInput, setHeadlineInput] = useState(eaConfig.headline);
   const [messageInput, setMessageInput] = useState(eaConfig.message);
+
+  // What's New Broadcast state
+  const [broadcastConfig, setBroadcastConfig] = useState<WhatsNewBroadcastConfig>(() =>
+    loadLocalAnnouncementConfig()
+  );
+  const [savingBroadcast, setSavingBroadcast] = useState(false);
+  const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetchAdminAnnouncementConfig().then((remote) => {
+      setBroadcastConfig(remote);
+    });
+  }, []);
+
+  const updateBroadcastItem = (itemId: string, patch: Partial<AnnouncementItem>) => {
+    setBroadcastConfig((prev) => ({
+      ...prev,
+      items: prev.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)),
+    }));
+  };
+
+  const handleUploadItemImage = async (item: AnnouncementItem, file: File) => {
+    setUploadingItemId(item.id);
+    try {
+      const uploaded = await uploadAnnouncementImage(file, item.imageStoragePath);
+      updateBroadcastItem(item.id, {
+        imageUrl: uploaded.imageUrl,
+        imageStoragePath: uploaded.imageStoragePath,
+      });
+      pushToast({
+        title: item.imageStoragePath
+          ? 'Gambar diperbarui & gambar lama dihapus dari database'
+          : 'Gambar berhasil diunggah',
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal mengunggah gambar',
+        description: err instanceof Error ? err.message : 'Periksa koneksi atau format gambar.',
+        variant: 'error',
+      });
+    } finally {
+      setUploadingItemId(null);
+    }
+  };
+
+  const handleRemoveItemImage = async (item: AnnouncementItem) => {
+    if (item.imageStoragePath) {
+      await deleteAnnouncementImage(item.imageStoragePath);
+    }
+    updateBroadcastItem(item.id, { imageUrl: '', imageStoragePath: '' });
+    pushToast({ title: 'Gambar dihapus dari item & database', variant: 'info' });
+  };
+
+  const handleRemoveBroadcastItem = async (item: AnnouncementItem) => {
+    if (item.imageStoragePath) {
+      await deleteAnnouncementImage(item.imageStoragePath);
+    }
+    setBroadcastConfig((prev) => ({
+      ...prev,
+      items: prev.items.filter((it) => it.id !== item.id),
+    }));
+  };
+
+  const handleBroadcastAction = async (activate: boolean) => {
+    if (savingBroadcast) return;
+    setSavingBroadcast(true);
+    try {
+      const saved = await saveAndBroadcastAnnouncement(broadcastConfig, {
+        isActive: activate,
+        newBroadcastSession: activate,
+      });
+      setBroadcastConfig(saved);
+      pushToast({
+        title: activate
+          ? 'Broadcast What\'s New aktif di semua user!'
+          : 'Broadcast dihentikan untuk semua user',
+        variant: activate ? 'success' : 'info',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal menyimpan broadcast',
+        description: err instanceof Error ? err.message : 'Pastikan migrasi SQL 008 sudah dijalankan.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingBroadcast(false);
+    }
+  };
 
   const loadStats = async () => {
     setLoadingStats(true);
@@ -378,6 +485,262 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
             </Button>
           </div>
         </details>
+      </section>
+
+      {/* What's New in Cozel Broadcast Manager */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <Megaphone className="h-4 w-4 text-[var(--editorial-highlight)]" />
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                Broadcast: What&apos;s New in Cozel
+              </h3>
+              <Badge tone={broadcastConfig.isActive ? 'success' : 'neutral'}>
+                {broadcastConfig.isActive ? 'Broadcast Aktif (Tayang di User)' : 'Tidak Aktif'}
+              </Badge>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              Siarkan popup pengumuman fitur baru, update sistem, atau event lengkap dengan gambar per item. Gambar lama otomatis terhapus dari database saat diganti.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => previewAnnouncementLocally(broadcastConfig)}
+              disabled={broadcastConfig.items.length === 0}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>Preview Lokal</span>
+            </Button>
+            {broadcastConfig.isActive ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={savingBroadcast}
+                onClick={() => void handleBroadcastAction(false)}
+              >
+                <Square className="h-3 w-3 text-[var(--danger-color)]" />
+                <span>Hentikan Broadcast</span>
+              </Button>
+            ) : null}
+            <Button
+              size="xs"
+              variant="primary"
+              disabled={savingBroadcast || broadcastConfig.items.length === 0}
+              onClick={() => void handleBroadcastAction(true)}
+            >
+              {savingBroadcast ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Megaphone className="h-3.5 w-3.5" />
+              )}
+              <span>{broadcastConfig.isActive ? 'Update Broadcast' : 'Broadcast Sekarang'}</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Header Config */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <input
+            type="text"
+            value={broadcastConfig.title}
+            onChange={(e) =>
+              setBroadcastConfig((prev) => ({ ...prev, title: e.target.value }))
+            }
+            placeholder="Judul Modal (default: What's New in Cozel)"
+            className="rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-medium"
+          />
+          <input
+            type="text"
+            value={broadcastConfig.versionTag}
+            onChange={(e) =>
+              setBroadcastConfig((prev) => ({ ...prev, versionTag: e.target.value }))
+            }
+            placeholder="Label Versi (mis. v2.5 • Content System)"
+            className="rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
+          />
+          <select
+            aria-label="Aturan tampil modal"
+            value={broadcastConfig.displayMode}
+            onChange={(e) =>
+              setBroadcastConfig((prev) => ({
+                ...prev,
+                displayMode:
+                  e.target.value === 'once_per_broadcast'
+                    ? 'once_per_broadcast'
+                    : 'always_while_active',
+              }))
+            }
+            className="rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
+          >
+            <option value="always_while_active">
+              Selalu muncul selama Broadcast aktif
+            </option>
+            <option value="once_per_broadcast">
+              Muncul 1x per versi Broadcast baru
+            </option>
+          </select>
+        </div>
+
+        <input
+          type="text"
+          value={broadcastConfig.subtitle}
+          onChange={(e) =>
+            setBroadcastConfig((prev) => ({ ...prev, subtitle: e.target.value }))
+          }
+          placeholder="Subjudul singkat pengumuman..."
+          className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
+        />
+
+        {/* Dynamic Multi-Item List (Per Feature/Announcement + Individual Image) */}
+        <div className="space-y-2.5">
+          {broadcastConfig.items.map((item, idx) => (
+            <div
+              key={item.id}
+              className="space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                  Item #{idx + 1}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label={`Kategori Item ${idx + 1}`}
+                    value={item.category}
+                    onChange={(e) =>
+                      updateBroadcastItem(item.id, {
+                        category: e.target.value as AnnouncementCategory,
+                      })
+                    }
+                    className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-1 text-[11px] font-medium"
+                  >
+                    {(Object.keys(ANNOUNCEMENT_CATEGORY_META) as AnnouncementCategory[]).map(
+                      (catKey) => (
+                        <option key={catKey} value={catKey}>
+                          {ANNOUNCEMENT_CATEGORY_META[catKey].label}
+                        </option>
+                      )
+                    )}
+                  </select>
+                  <button
+                    type="button"
+                    aria-label={`Hapus item ${idx + 1}`}
+                    onClick={() => void handleRemoveBroadcastItem(item)}
+                    className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--danger-color)] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <input
+                type="text"
+                value={item.title}
+                onChange={(e) => updateBroadcastItem(item.id, { title: e.target.value })}
+                placeholder="Judul fitur / pengumuman (mis. Content Ideation Tree 100+ Ide)"
+                className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1.5 text-xs font-semibold"
+              />
+
+              <textarea
+                rows={2}
+                value={item.description}
+                onChange={(e) =>
+                  updateBroadcastItem(item.id, { description: e.target.value })
+                }
+                placeholder="Detail update atau penjelasan singkat untuk user..."
+                className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1.5 text-xs"
+              />
+
+              {/* Per-Item Image Upload & Preview (auto-replaces & deletes previous storage image) */}
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-2">
+                {item.imageUrl ? (
+                  <img
+                    src={item.imageUrl}
+                    alt={item.title || `Gambar ${idx + 1}`}
+                    className="h-14 w-24 shrink-0 rounded-lg border border-[var(--border-color)] object-cover"
+                  />
+                ) : null}
+
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--surface-secondary)]">
+                    {uploadingItemId === item.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                    )}
+                    <span>{item.imageUrl ? 'Ganti Gambar' : 'Upload Gambar'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={uploadingItemId === item.id}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void handleUploadItemImage(item, file);
+                      }}
+                    />
+                  </label>
+
+                  {item.imageUrl ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => void handleRemoveItemImage(item)}
+                    >
+                      <Trash2 className="h-3 w-3 text-[var(--danger-color)]" />
+                      <span>Hapus Gambar</span>
+                    </Button>
+                  ) : null}
+
+                  <input
+                    type="text"
+                    value={item.imageUrl || ''}
+                    onChange={(e) =>
+                      updateBroadcastItem(item.id, { imageUrl: e.target.value })
+                    }
+                    placeholder="Atau tempel URL gambar eksternal (opsional)"
+                    className="min-w-[170px] flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={item.ctaLabel || ''}
+                  onChange={(e) => updateBroadcastItem(item.id, { ctaLabel: e.target.value })}
+                  placeholder="Label tombol aksi opsional (mis. Coba Fitur Ini)"
+                  className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1.5 text-[11px]"
+                />
+                <input
+                  type="text"
+                  value={item.ctaUrl || ''}
+                  onChange={(e) => updateBroadcastItem(item.id, { ctaUrl: e.target.value })}
+                  placeholder="Link tujuan (mis. /?mode=ideation atau https://...)"
+                  className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1.5 text-[11px]"
+                />
+              </div>
+            </div>
+          ))}
+
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              setBroadcastConfig((prev) => ({
+                ...prev,
+                items: [...prev.items, createEmptyAnnouncementItem()],
+              }))
+            }
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Tambah Item Pengumuman / Fitur</span>
+          </Button>
+        </div>
       </section>
     </div>
   );
