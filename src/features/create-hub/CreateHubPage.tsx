@@ -161,6 +161,7 @@ import { createId } from '@/utils/id';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
 import { getTimeGreeting } from '@/utils/time';
 import {
+  applyCanonicalPayloadToProject,
   buildRepurposePromptForPlatform,
   detectPreviewModeFromPlatform,
   formatAllThreadsForCopy,
@@ -421,6 +422,7 @@ export default function CreateHubPage() {
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const createFromCanonical = useProjectsStore((s) => s.createFromCanonical);
   const createBlankProject = useProjectsStore((s) => s.createBlankProject);
+  const getProjectById = useProjectsStore((s) => s.getProjectById);
   const saveProject = useProjectsStore((s) => s.saveProject);
   const pushToast = useToastStore((s) => s.pushToast);
 
@@ -529,6 +531,8 @@ export default function CreateHubPage() {
   const [preparingCanvaPpt, setPreparingCanvaPpt] = useState(false);
   const [canvaPptReady, setCanvaPptReady] = useState(false);
   const [exportingPptx, setExportingPptx] = useState(false);
+  const [savingTextDeck, setSavingTextDeck] = useState(false);
+  const [savedTextDeckIds, setSavedTextDeckIds] = useState<Partial<Record<'threads' | 'linkedin', string>>>({});
   const preparedPptProjectRef = useRef<Project | null>(null);
 
   // Batch mode state
@@ -1300,6 +1304,52 @@ export default function CreateHubPage() {
     return created;
   };
 
+  const handleSaveSocialTextToDecks = async (
+    payloadToSave: CanonicalCarouselPayload,
+    targetMode: 'threads' | 'linkedin',
+    options?: { silent?: boolean; forceNew?: boolean }
+  ) => {
+    const platformName = targetMode === 'threads' ? 'Threads' : 'LinkedIn';
+    const normalizedPayload: CanonicalCarouselPayload = {
+      ...payloadToSave,
+      project: {
+        ...payloadToSave.project,
+        platform: platformName,
+        aspectRatio,
+      },
+    };
+    setSavingTextDeck(true);
+    try {
+      const existingId = options?.forceNew ? undefined : savedTextDeckIds[targetMode];
+      const existingProject = existingId ? await getProjectById(existingId) : undefined;
+      let savedProject: Project;
+
+      if (existingProject) {
+        savedProject = await saveProject(
+          applyCanonicalPayloadToProject(existingProject, normalizedPayload)
+        );
+      } else {
+        savedProject = await createFromCanonical(normalizedPayload, {
+          template: selectedTemplate,
+          fonts: resolvedFonts,
+          applyThemePalette,
+        });
+      }
+
+      setSavedTextDeckIds((prev) => ({ ...prev, [targetMode]: savedProject.id }));
+      if (!options?.silent) {
+        pushToast({
+          title: `Konten ${platformName} disimpan ke Decks`,
+          description: 'Anda dapat mengeditnya kapan saja di menu Decks → Edit Teks.',
+          variant: 'success',
+        });
+      }
+      return savedProject;
+    } finally {
+      setSavingTextDeck(false);
+    }
+  };
+
   const handleGenerateFromPaste = async () => {
     if (!previewData) return;
     setGenerating(true);
@@ -2058,10 +2108,19 @@ export default function CreateHubPage() {
         preparedPptProjectRef.current = null;
         setEmbeddedEditorProjectId(null);
         setActivePreviewIndex(0);
-        setLivePreviewMode(detectPreviewModeFromPlatform(finalPayload.project.platform));
+        const detectedMode = detectPreviewModeFromPlatform(finalPayload.project.platform);
+        setLivePreviewMode(detectedMode);
         setRightView('carousel');
         payload = finalPayload;
         clarifyQuestions = undefined;
+        if (detectedMode === 'threads' || detectedMode === 'linkedin') {
+          void handleSaveSocialTextToDecks(finalPayload, detectedMode, {
+            silent: true,
+            forceNew: true,
+          });
+        } else {
+          setSavedTextDeckIds({});
+        }
         if (activeIdeationIdeaIdRef.current) {
           markIdeaScripted(activeIdeationIdeaIdRef.current);
           activeIdeationIdeaIdRef.current = null;
@@ -4257,6 +4316,14 @@ export default function CreateHubPage() {
                     defaultDisplayName={displayName || 'Creator'}
                     defaultTopicLabel={ideationTree?.mainNiche || 'Content Strategist'}
                     onChangePayload={(next) => setPreviewData(next)}
+                    savingToDecks={savingTextDeck}
+                    savedDeckId={savedTextDeckIds[livePreviewMode] || null}
+                    onSaveToDecks={
+                      previewData
+                        ? () => void handleSaveSocialTextToDecks(previewData, livePreviewMode)
+                        : undefined
+                    }
+                    onOpenTextEditor={(deckId) => navigate(`/text-editor/${deckId}`)}
                   />
                 )}
               </>

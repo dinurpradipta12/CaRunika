@@ -1,4 +1,5 @@
 import type { CanonicalCarouselPayload, CanonicalSlideInput } from '@/types/ai';
+import type { Project, Slide } from '@/types/project';
 
 export type LivePreviewMode = 'carousel' | 'threads' | 'linkedin';
 
@@ -346,4 +347,103 @@ export function buildRepurposePromptForPlatform(
     `- Slide isi = 1 ide inti per slide dengan headline kuat + body 45–85 kata yang kontekstual.`,
     `- Keluarkan di blok \`\`\`csv\`\`\` dengan kolom platform="Instagram".`,
   ].join('\n');
+}
+
+/**
+ * Classify a stored Deck/Project into one of the 3 Decks columns.
+ */
+export function classifyDeckChannel(platform?: string | null): LivePreviewMode {
+  return detectPreviewModeFromPlatform(platform);
+}
+
+/**
+ * Reorder a thread branch up or down.
+ */
+export function reorderThreadPost(
+  payload: CanonicalCarouselPayload,
+  fromIndex: number,
+  toIndex: number
+): CanonicalCarouselPayload {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= payload.slides.length ||
+    toIndex >= payload.slides.length
+  ) {
+    return payload;
+  }
+  const next = [...payload.slides];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return {
+    ...payload,
+    slides: next,
+  };
+}
+
+/**
+ * Convert a stored Project into CanonicalCarouselPayload for text/social preview and editing.
+ */
+export function projectToCanonicalPayload(project: Project): CanonicalCarouselPayload {
+  return {
+    project: {
+      title: project.title,
+      platform: project.platform,
+      aspectRatio: project.aspectRatio,
+      brandId: project.brandId,
+      totalSlides: project.slides.length,
+    },
+    slides: project.slides.map((s) => ({
+      id: s.id,
+      type: s.type,
+      headline: s.headline,
+      body: s.body,
+      supportingText: s.supportingText,
+      visualDirection: s.visualDirection,
+      imagePrompt: s.imagePrompt,
+      layout: s.layout,
+      background: s.background,
+      backgroundGradientTo: s.backgroundGradientTo,
+      backgroundGradientStops: s.backgroundGradientStops,
+    })),
+  };
+}
+
+/**
+ * Apply edited text payload back onto an existing Project for persistence.
+ */
+export function applyCanonicalPayloadToProject(
+  project: Project,
+  nextPayload: CanonicalCarouselPayload
+): Project {
+  const existingMap = new Map(project.slides.map((s) => [s.id, s]));
+  const nextSlides: Slide[] = nextPayload.slides.map((s, idx) => {
+    const prev = existingMap.get(s.id) || project.slides[idx];
+    return {
+      ...(prev || {
+        elements: [],
+        backgroundAngle: 135,
+      }),
+      id: s.id,
+      type: s.type,
+      headline: s.headline,
+      body: s.body,
+      supportingText: s.supportingText,
+      visualDirection: s.visualDirection,
+      imagePrompt: s.imagePrompt,
+      layout: s.layout,
+      background: s.background,
+      backgroundGradientTo: s.backgroundGradientTo,
+      backgroundGradientStops: s.backgroundGradientStops,
+    };
+  });
+
+  return {
+    ...project,
+    title: nextPayload.project.title.trim() || project.title,
+    platform: nextPayload.project.platform || project.platform,
+    slides: nextSlides,
+    updatedAt: new Date().toISOString(),
+  };
 }

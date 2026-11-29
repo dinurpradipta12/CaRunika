@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookmarkCheck,
+  BookmarkPlus,
   Check,
   Copy,
   Edit3,
+  ExternalLink,
   Globe,
   Heart,
   Layers,
+  Loader2,
   MessageCircle,
   Moon,
   Plus,
@@ -136,6 +140,10 @@ export interface SocialTextPreviewProps {
   defaultDisplayName: string;
   defaultTopicLabel?: string;
   onChangePayload: (next: CanonicalCarouselPayload) => void;
+  onSaveToDecks?: () => void;
+  savingToDecks?: boolean;
+  savedDeckId?: string | null;
+  onOpenTextEditor?: (id: string) => void;
 }
 
 export const SocialTextPreview: React.FC<SocialTextPreviewProps> = ({
@@ -144,6 +152,10 @@ export const SocialTextPreview: React.FC<SocialTextPreviewProps> = ({
   defaultDisplayName,
   defaultTopicLabel = 'Content Strategist',
   onChangePayload,
+  onSaveToDecks,
+  savingToDecks = false,
+  savedDeckId = null,
+  onOpenTextEditor,
 }) => {
   const [profile, setProfile] = useState<SavedSocialProfile>(() =>
     loadSavedProfile(defaultDisplayName, defaultTopicLabel)
@@ -340,6 +352,42 @@ export const SocialTextPreview: React.FC<SocialTextPreviewProps> = ({
               </button>
             </>
           )}
+
+          {onSaveToDecks ? (
+            <button
+              type="button"
+              disabled={savingToDecks}
+              onClick={onSaveToDecks}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cs-focus cursor-pointer disabled:opacity-60',
+                savedDeckId
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/15'
+                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
+              )}
+              title="Simpan atau perbarui konten ini di menu Decks"
+            >
+              {savingToDecks ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : savedDeckId ? (
+                <BookmarkCheck className="h-3 w-3" />
+              ) : (
+                <BookmarkPlus className="h-3 w-3" />
+              )}
+              <span>{savedDeckId ? 'Di Decks' : 'Simpan ke Decks'}</span>
+            </button>
+          ) : null}
+
+          {savedDeckId && onOpenTextEditor ? (
+            <button
+              type="button"
+              onClick={() => onOpenTextEditor(savedDeckId)}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
+              title="Buka Editor Teks penuh"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span className="hidden sm:inline">Editor Teks</span>
+            </button>
+          ) : null}
         </div>
       </div>
 

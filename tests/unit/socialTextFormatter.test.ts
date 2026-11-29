@@ -7,16 +7,21 @@ import {
 import { buildLineagePromptForScript } from '@/services/ai/ideationEngine';
 import {
   appendEmptyThreadPost,
+  applyCanonicalPayloadToProject,
   buildRepurposePromptForPlatform,
+  classifyDeckChannel,
   detectPreviewModeFromPlatform,
   formatAllThreadsForCopy,
   payloadToLinkedInText,
   payloadToThreadsPosts,
+  projectToCanonicalPayload,
   removeThreadPost,
+  reorderThreadPost,
   slideToNaturalText,
   updateLinkedInTextInPayload,
   updateSlideTextInPayload,
 } from '@/utils/socialTextFormatter';
+import type { Project } from '@/types/project';
 
 function makeSamplePayload(platform = 'Threads'): CanonicalCarouselPayload {
   return {
@@ -151,6 +156,69 @@ describe('socialTextFormatter', () => {
 
     const igPrompt = buildRepurposePromptForPlatform(payload, 'Instagram');
     expect(igPrompt).toContain('platform="Instagram"');
+  });
+
+  it('classifies deck channels and round-trips Project <-> CanonicalCarouselPayload cleanly', () => {
+    expect(classifyDeckChannel('Instagram')).toBe('carousel');
+    expect(classifyDeckChannel('Threads')).toBe('threads');
+    expect(classifyDeckChannel('LinkedIn')).toBe('linkedin');
+
+    const mockProject: Project = {
+      id: 'proj-1',
+      title: 'Thread Strategi',
+      platform: 'Threads',
+      aspectRatio: '4:5',
+      width: 1080,
+      height: 1350,
+      brandId: null,
+      status: 'ready',
+      slides: [
+        {
+          id: 's1',
+          type: 'cover',
+          headline: 'Post 1 awal',
+          supportingText: '',
+          body: 'Penjelasan awal',
+          visualDirection: 'Minimal',
+          imagePrompt: '',
+          layout: 'editorial-cover',
+          background: '#FFFFFF',
+          elements: [],
+        },
+        {
+          id: 's2',
+          type: 'content',
+          headline: 'Post 2 lanjutan',
+          supportingText: '',
+          body: '',
+          visualDirection: 'Minimal',
+          imagePrompt: '',
+          layout: 'editorial-content',
+          background: '#FFFFFF',
+          elements: [],
+        },
+      ],
+      exportPreferences: {
+        format: 'zip',
+        jpgQuality: 0.92,
+        includeProjectJsonInZip: true,
+        filenamePrefix: 'thread',
+      },
+      createdAt: '2026-11-29T00:00:00Z',
+      updatedAt: '2026-11-29T00:00:00Z',
+      syncStatus: 'local-only',
+    };
+
+    const canonical = projectToCanonicalPayload(mockProject);
+    const reordered = reorderThreadPost(canonical, 0, 1);
+    expect(reordered.slides[0].id).toBe('s2');
+
+    const updatedProject = applyCanonicalPayloadToProject(mockProject, {
+      ...reordered,
+      project: { ...reordered.project, title: 'Thread Diedit' },
+    });
+    expect(updatedProject.title).toBe('Thread Diedit');
+    expect(updatedProject.slides[0].headline).toBe('Post 2 lanjutan');
   });
 });
 

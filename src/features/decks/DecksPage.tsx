@@ -2,8 +2,12 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Archive,
+  Briefcase,
+  Check,
   Copy,
   Download,
+  FileEdit,
+  GitBranch,
   Layers,
   Paintbrush,
   Plus,
@@ -13,11 +17,18 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
-import { EmptyState } from '@/components/common/EmptyState';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { executeExport } from '@/services/export/exportEngine';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
+import type { Project } from '@/types/project';
+import {
+  classifyDeckChannel,
+  formatAllThreadsForCopy,
+  payloadToLinkedInText,
+  payloadToThreadsPosts,
+  projectToCanonicalPayload,
+} from '@/utils/socialTextFormatter';
 import { generateProjectThumbnail } from '@/utils/thumbnail';
 import { formatRelativeDate } from '@/utils/time';
 
@@ -33,212 +44,476 @@ export default function DecksPage() {
   const [tab, setTab] = useState<'active' | 'archived'>('active');
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [copiedDeckId, setCopiedDeckId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return projects
       .filter((p) => (tab === 'archived' ? p.status === 'archived' : p.status !== 'archived'))
-      .filter((p) => (search.trim() ? p.title.toLowerCase().includes(search.toLowerCase()) : true));
+      .filter((p) => (q ? p.title.toLowerCase().includes(q) : true));
   }, [projects, tab, search]);
 
+  const { carouselDecks, threadsDecks, linkedinDecks } = useMemo(() => {
+    const carousel: Project[] = [];
+    const threads: Project[] = [];
+    const linkedin: Project[] = [];
+
+    for (const item of filtered) {
+      const channel = classifyDeckChannel(item.platform);
+      if (channel === 'threads') threads.push(item);
+      else if (channel === 'linkedin') linkedin.push(item);
+      else carousel.push(item);
+    }
+
+    return {
+      carouselDecks: carousel,
+      threadsDecks: threads,
+      linkedinDecks: linkedin,
+    };
+  }, [filtered]);
+
+  const handleCopySocialDeck = async (deck: Project, channel: 'threads' | 'linkedin') => {
+    const canonical = projectToCanonicalPayload(deck);
+    const text =
+      channel === 'threads'
+        ? formatAllThreadsForCopy(payloadToThreadsPosts(canonical), true)
+        : payloadToLinkedInText(canonical).fullText;
+    if (!text.trim()) return;
+
+    try {
+      await navigator.clipboard?.writeText(text);
+    } catch {
+      // ignore clipboard errors
+    }
+    setCopiedDeckId(deck.id);
+    pushToast({
+      title: channel === 'threads' ? 'Konten Threads disalin' : 'Post LinkedIn disalin',
+      description: deck.title,
+      variant: 'success',
+    });
+    window.setTimeout(() => {
+      setCopiedDeckId((curr) => (curr === deck.id ? null : curr));
+    }, 1800);
+  };
+
+  const renderSharedIconActions = (deck: Project) => (
+    <>
+      <button
+        type="button"
+        aria-label={`Duplicate ${deck.title}`}
+        title="Duplikasi"
+        onClick={() =>
+          void duplicateProject(deck.id).then(() =>
+            pushToast({ title: 'Konten diduplikasi', variant: 'success' })
+          )
+        }
+        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+      >
+        <Copy className="h-3.5 w-3.5" />
+      </button>
+      {deck.status === 'archived' ? (
+        <button
+          type="button"
+          aria-label={`Restore ${deck.title}`}
+          title="Pulihkan dari arsip"
+          onClick={() =>
+            void restoreProject(deck.id).then(() =>
+              pushToast({ title: 'Konten dipulihkan', variant: 'info' })
+            )
+          }
+          className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          aria-label={`Archive ${deck.title}`}
+          title="Arsipkan"
+          onClick={() =>
+            void archiveProject(deck.id).then(() =>
+              pushToast({ title: 'Konten diarsipkan', variant: 'info' })
+            )
+          }
+          className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <Archive className="h-3.5 w-3.5" />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={`Delete ${deck.title}`}
+        title="Hapus permanen"
+        onClick={() => setDeleteId(deck.id)}
+        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--danger-color)] cursor-pointer"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </>
+  );
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto w-full max-w-[1680px] space-y-4 px-3 py-4 sm:px-4">
+      {/* Compact Header & Filter Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--editorial-highlight)]">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[var(--editorial-highlight)]">
             Workspace Library
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">Your Decks</h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Buka deck untuk review &amp; 1-klik export, atau masuk ke canvas editor jika butuh penyesuaian detail.
+          <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+            Your Decks
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Kelola hasil Carousel visual (Canvas Editor) serta konten Threads &amp; LinkedIn (Text Editor) dalam satu tempat.
           </p>
         </div>
 
-        <Button onClick={() => navigate('/')}>
-          <Plus className="h-4 w-4" />
-          New Carousel
-        </Button>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-xs">
-          {(['active', 'archived'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`rounded-full px-3.5 py-1 font-medium capitalize cursor-pointer ${
-                tab === t
-                  ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--text-muted)]" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari judul deck..."
-            className="w-full rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] py-2 pl-9 pr-3 text-xs text-[var(--text-primary)]"
-          />
-        </div>
-      </div>
-
-      {filtered.length === 0 ? (
-        <EmptyState
-          icon={<Layers className="h-6 w-6" />}
-          title={tab === 'archived' ? 'Belum ada deck di arsip' : 'Belum ada deck tersimpan'}
-          description="Tempel script CSV dari AI atau buat carousel dari ide di halaman Create."
-          action={<Button onClick={() => navigate('/')}>Buat Carousel Pertama</Button>}
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((deck) => {
-            const thumb = deck.thumbnailDataUrl || generateProjectThumbnail(deck);
-            return (
-              <article
-                key={deck.id}
-                className="group flex flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] transition-shadow hover:shadow-md"
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-xs">
+            {(['active', 'archived'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`rounded-full px-3 py-1 font-medium capitalize cursor-pointer ${
+                  tab === t
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => navigate(`/deck/${deck.id}`)}
-                  className="aspect-[4/3] w-full overflow-hidden bg-[var(--surface-secondary)] p-4 flex items-center justify-center cursor-pointer"
-                >
-                  {thumb ? (
-                    <img
-                      src={thumb}
-                      alt={deck.title}
-                      className="max-h-full rounded-xl border border-[var(--border-color)] shadow-xs transition-transform group-hover:scale-[1.02]"
-                    />
-                  ) : null}
-                </button>
+                {t}
+              </button>
+            ))}
+          </div>
 
-                <div className="flex flex-1 flex-col justify-between space-y-3 border-t border-[var(--border-color)] p-4">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                        {deck.title}
-                      </h2>
-                      <Badge tone="neutral">{deck.aspectRatio}</Badge>
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      {deck.slides.length} slides • {deck.platform} • {formatRelativeDate(deck.updatedAt)}
-                    </p>
-                  </div>
+          <div className="relative w-52 sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari judul konten..."
+              className="w-full rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)]"
+            />
+          </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <Button size="xs" onClick={() => navigate(`/deck/${deck.id}`)}>
-                        Open Deck
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => navigate(`/editor/${deck.id}`)}
-                      >
-                        <Paintbrush className="h-3 w-3" />
-                        Edit Canvas
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        aria-label={`Export ZIP ${deck.title}`}
-                        title="Download ZIP"
-                        onClick={() =>
-                          void executeExport({
-                            project: deck,
-                            slideIndices: deck.slides.map((_, i) => i),
-                            format: 'zip',
-                            targetWidth: deck.width,
-                            targetHeight: deck.height,
-                            jpgQuality: 0.92,
-                            zipImageFormat: 'png',
-                            includeProjectJsonInZip: true,
-                            filenamePrefix: deck.title,
-                          }).then(() =>
-                            pushToast({ title: `Exported ${deck.title}.zip`, variant: 'success' })
-                          )
-                        }
-                        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Duplicate ${deck.title}`}
-                        onClick={() =>
-                          void duplicateProject(deck.id).then(() =>
-                            pushToast({ title: 'Deck diduplikasi', variant: 'success' })
-                          )
-                        }
-                        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-                      {deck.status === 'archived' ? (
-                        <button
-                          type="button"
-                          aria-label={`Restore ${deck.title}`}
-                          onClick={() =>
-                            void restoreProject(deck.id).then(() =>
-                              pushToast({ title: 'Deck dipulihkan', variant: 'info' })
-                            )
-                          }
-                          className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label={`Archive ${deck.title}`}
-                          onClick={() =>
-                            void archiveProject(deck.id).then(() =>
-                              pushToast({ title: 'Deck diarsipkan', variant: 'info' })
-                            )
-                          }
-                          className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-                        >
-                          <Archive className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        aria-label={`Delete ${deck.title}`}
-                        onClick={() => setDeleteId(deck.id)}
-                        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--danger-color)] cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+          <Button size="sm" onClick={() => navigate('/')}>
+            <Plus className="h-3.5 w-3.5" />
+            New Content
+          </Button>
         </div>
-      )}
+      </div>
+
+      {/* Wide 3-Column Content Grid: Carousel | Threads | LinkedIn */}
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
+        {/* KOLOM 1: CAROUSEL */}
+        <section
+          aria-label="Kolom Carousel"
+          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--editorial-highlight)]">
+                <Layers className="h-3.5 w-3.5" />
+              </div>
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Carousel
+                </h2>
+                <p className="text-[10.5px] text-[var(--text-muted)]">
+                  Visual slides • Canvas Editor
+                </p>
+              </div>
+            </div>
+            <Badge tone="neutral">{carouselDecks.length}</Badge>
+          </div>
+
+          {carouselDecks.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-6 text-center text-xs text-[var(--text-muted)]">
+              <p className="font-medium text-[var(--text-primary)]">
+                {tab === 'archived' ? 'Tidak ada arsip Carousel' : 'Belum ada deck Carousel'}
+              </p>
+              <p className="mt-1 text-[11px]">
+                Buat slide visual dari chat AI atau tempel CSV di halaman Create.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {carouselDecks.map((deck) => {
+                const thumb = deck.thumbnailDataUrl || generateProjectThumbnail(deck);
+                return (
+                  <article
+                    key={deck.id}
+                    className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] transition-shadow hover:shadow-md"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/deck/${deck.id}`)}
+                      className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden bg-[var(--surface-secondary)] p-2.5 cursor-pointer"
+                    >
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={deck.title}
+                          className="max-h-full rounded-xl border border-[var(--border-color)] shadow-xs transition-transform group-hover:scale-[1.02]"
+                        />
+                      ) : null}
+                    </button>
+
+                    <div className="space-y-2.5 border-t border-[var(--border-color)] p-3">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                            {deck.title}
+                          </h3>
+                          <Badge tone="neutral">{deck.aspectRatio}</Badge>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          {deck.slides.length} slides • {deck.platform} • {formatRelativeDate(deck.updatedAt)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <div className="flex items-center gap-1.5">
+                          <Button size="xs" onClick={() => navigate(`/deck/${deck.id}`)}>
+                            Open Deck
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => navigate(`/editor/${deck.id}`)}
+                          >
+                            <Paintbrush className="h-3 w-3" />
+                            Edit Canvas
+                          </Button>
+                        </div>
+
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            aria-label={`Export ZIP ${deck.title}`}
+                            title="Download ZIP"
+                            onClick={() =>
+                              void executeExport({
+                                project: deck,
+                                slideIndices: deck.slides.map((_, i) => i),
+                                format: 'zip',
+                                targetWidth: deck.width,
+                                targetHeight: deck.height,
+                                jpgQuality: 0.92,
+                                zipImageFormat: 'png',
+                                includeProjectJsonInZip: true,
+                                filenamePrefix: deck.title,
+                              }).then(() =>
+                                pushToast({ title: `Exported ${deck.title}.zip`, variant: 'success' })
+                              )
+                            }
+                            className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                          {renderSharedIconActions(deck)}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* KOLOM 2: THREADS */}
+        <section
+          aria-label="Kolom Threads"
+          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#ECEAF8] text-[#504E76]">
+                <GitBranch className="h-3.5 w-3.5" />
+              </div>
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Threads
+                </h2>
+                <p className="text-[10.5px] text-[var(--text-muted)]">
+                  Teks bercabang • Text Editor
+                </p>
+              </div>
+            </div>
+            <Badge tone="neutral">{threadsDecks.length}</Badge>
+          </div>
+
+          {threadsDecks.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-6 text-center text-xs text-[var(--text-muted)]">
+              <p className="font-medium text-[var(--text-primary)]">
+                {tab === 'archived' ? 'Tidak ada arsip Threads' : 'Belum ada konten Threads'}
+              </p>
+              <p className="mt-1 text-[11px]">
+                Klik &ldquo;Generate ke Threads&rdquo; di Create Hub atau pilih platform Threads — hasilnya otomatis masuk ke sini.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {threadsDecks.map((deck) => {
+                const posts = payloadToThreadsPosts(projectToCanonicalPayload(deck));
+                const firstSnippet = posts[0]?.text || '';
+                const isCopied = copiedDeckId === deck.id;
+                return (
+                  <article
+                    key={deck.id}
+                    className="flex flex-col justify-between space-y-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 transition-shadow hover:shadow-md"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                          {deck.title}
+                        </h3>
+                        <Badge tone="accent">{posts.length} cabang</Badge>
+                      </div>
+
+                      <div className="rounded-xl border border-[var(--border-color)]/70 bg-[var(--app-background)] p-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        <p className="line-clamp-4 whitespace-pre-wrap">{firstSnippet}</p>
+                      </div>
+
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Threads • {formatRelativeDate(deck.updatedAt)}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[var(--border-color)]/60 pt-2">
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="primary"
+                          onClick={() => navigate(`/text-editor/${deck.id}`)}
+                        >
+                          <FileEdit className="h-3 w-3" />
+                          Edit Teks
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant={isCopied ? 'secondary' : 'outline'}
+                          onClick={() => void handleCopySocialDeck(deck, 'threads')}
+                        >
+                          {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {isCopied ? 'Tersalin' : 'Salin'}
+                        </Button>
+                      </div>
+
+                      <div className="flex items-center gap-0.5">
+                        {renderSharedIconActions(deck)}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* KOLOM 3: LINKEDIN */}
+        <section
+          aria-label="Kolom LinkedIn"
+          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#E5F2FC] text-[#0A66C2]">
+                <Briefcase className="h-3.5 w-3.5" />
+              </div>
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  LinkedIn
+                </h2>
+                <p className="text-[10.5px] text-[var(--text-muted)]">
+                  Post perspektif • Text Editor
+                </p>
+              </div>
+            </div>
+            <Badge tone="neutral">{linkedinDecks.length}</Badge>
+          </div>
+
+          {linkedinDecks.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-6 text-center text-xs text-[var(--text-muted)]">
+              <p className="font-medium text-[var(--text-primary)]">
+                {tab === 'archived' ? 'Tidak ada arsip LinkedIn' : 'Belum ada konten LinkedIn'}
+              </p>
+              <p className="mt-1 text-[11px]">
+                Klik &ldquo;Generate ke LinkedIn&rdquo; di Create Hub atau pilih platform LinkedIn — hasilnya otomatis masuk ke sini.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {linkedinDecks.map((deck) => {
+                const summary = payloadToLinkedInText(projectToCanonicalPayload(deck));
+                const isCopied = copiedDeckId === deck.id;
+                return (
+                  <article
+                    key={deck.id}
+                    className="flex flex-col justify-between space-y-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 transition-shadow hover:shadow-md"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                          {deck.title}
+                        </h3>
+                        <Badge tone="neutral">{summary.wordCount} kata</Badge>
+                      </div>
+
+                      <div className="rounded-xl border border-[var(--border-color)]/70 bg-[var(--app-background)] p-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        <p className="line-clamp-4 whitespace-pre-wrap">{summary.fullText}</p>
+                      </div>
+
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        LinkedIn • {summary.charCount}/3.000 kar • {formatRelativeDate(deck.updatedAt)}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[var(--border-color)]/60 pt-2">
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="primary"
+                          onClick={() => navigate(`/text-editor/${deck.id}`)}
+                        >
+                          <FileEdit className="h-3 w-3" />
+                          Edit Teks
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant={isCopied ? 'secondary' : 'outline'}
+                          onClick={() => void handleCopySocialDeck(deck, 'linkedin')}
+                        >
+                          {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {isCopied ? 'Tersalin' : 'Salin'}
+                        </Button>
+                      </div>
+
+                      <div className="flex items-center gap-0.5">
+                        {renderSharedIconActions(deck)}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
 
       <ConfirmDialog
         open={Boolean(deleteId)}
-        title="Hapus deck permanen?"
-        description="Deck beserta riwayat versinya akan dihapus dari penyimpanan lokal."
-        confirmLabel="Hapus Deck"
+        title="Hapus konten permanen?"
+        description="Konten beserta riwayat versinya akan dihapus dari penyimpanan lokal."
+        confirmLabel="Hapus Permanen"
         destructive
         onCancel={() => setDeleteId(null)}
         onConfirm={async () => {
           if (deleteId) {
             await deleteProject(deleteId);
-            pushToast({ title: 'Deck dihapus', variant: 'info' });
+            pushToast({ title: 'Konten dihapus', variant: 'info' });
           }
           setDeleteId(null);
         }}
