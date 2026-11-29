@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   attachSubIdeasToTree,
   buildLineagePromptForScript,
+  completeMissingIdeationBranches,
   computeIdeationAudit,
   exportIdeationTreeToCsv,
   extractIdeationTreeFromReply,
@@ -218,5 +219,77 @@ describe('ideationEngine', () => {
 
     const csvWithSubs = exportIdeationTreeToCsv(withSubs);
     expect(csvWithSubs).toContain('IDE-0001-1');
+  });
+
+  it('recovers truncated unclosed <ideation_json>, strips raw JSON from chat, and completes to 100+ ideas', () => {
+    const truncatedReply = `Strategi ini difokuskan pada konversi UMKM menjadi klien loyal.
+
+Catatan Audit Jumlah Ide:
+* Total: 108 Ide Unik
+<ideation_json>
+{
+  "schemaVersion": "1.0",
+  "planId": "PLAN-2026-COZEL-01",
+  "mainNiche": "Digital Marketing & Agency untuk UMKM",
+  "products": [
+    {"id": "P-01", "name": "Paket Audit Akun", "confirmed": true},
+    {"id": "P-02", "name": "Jasa Kelola Konten Bulanan", "confirmed": true},
+    {"id": "P-03", "name": "Workshop Tim In-House", "confirmed": true}
+  ],
+  "specificNiche": "Pemilik UMKM yang ingin meningkatkan penjualan online namun bingung dengan algoritma",
+  "audience": "Pemilik UMKM (F&B, Fashion, Jasa)",
+  "brandObjective": "Trust & Inbound Leads (DM / Konsultasi)",
+  "targetCounts": {"pillarsPerValue": 3, "genericsPerPillar": 3, "specificsPerGeneric": 4},
+  "values": [
+    {
+      "id": "V-01",
+      "name": "Edukasi",
+      "percentage": 45,
+      "funnelSplit": {"TOFU": 20, "MOFU": 20, "BOFU": 5},
+      "pillars": [
+        {
+          "id": "PIL-001",
+          "name": "Strategi Konten & Algoritma",
+          "generics": [
+            {
+              "id": "G1-001",
+              "name": "Membaca Sinyal Algoritma",
+              "specificIdeas": [
+                {"id": "IDE-0001", "title": "3 Indikator Awal yang Menentukan Reach", "primaryFunnel": "TOFU", "productIds": ["P-01"]},
+                {"id": "IDE-0002", "title": "Kenapa Reels Kamu Dikubur?", "primaryFunnel": "TOFU", "productIds": ["P-01"]},
+                {"id": "IDE-0003", "title": "Cara Menghitung Kualitas Audiensmu", "primaryFunnel": "MOFU", "productIds": ["P-01"]},
+                {"id": "IDE-0004", "title": "Reset Akun yang Stagnan", "primaryFunnel": "MOFU", "productIds": ["P-01"]}
+              ]
+            },
+            {
+              "id": "G1-002",
+              "name": "Penyusunan Kalender Konten",
+              "specificIdeas": [
+                {"id": "IDE-0005", "title": "Rumus 3-2-1 untuk Konten Harian", "primaryFunnel": "TOFU", "productIds": ["P-02"]},
+                {"id": "IDE-0006", "title": "Menemukan 10 Ide Konten dari 1 Produk", "primaryFunnel": "MOFU", "productIds": ["P-02"]},
+                {"id": "IDE-0007", "title": "Kesalahan Fatal dalam Batch Content", "angle": "Ketiadaan human touch saat produksi massal`;
+
+    const extracted = extractIdeationTreeFromReply(truncatedReply);
+    expect(extracted.wasTruncated).toBe(true);
+    expect(extracted.ideationTree).not.toBeNull();
+    expect(extracted.cleanReplyText).not.toContain('<ideation_json>');
+    expect(extracted.cleanReplyText).not.toContain('"mainNiche"');
+    expect(extracted.cleanReplyText).toContain('Strategi ini difokuskan pada konversi UMKM');
+
+    const recovered = extracted.ideationTree!;
+    expect(recovered.mainNiche).toBe('Digital Marketing & Agency untuk UMKM');
+    expect(recovered.products).toHaveLength(3);
+
+    const completed = completeMissingIdeationBranches(recovered, { fillFallbackSpecifics: true });
+    const audit = computeIdeationAudit(completed);
+    expect(audit.valuesCount).toBe(3);
+    expect(audit.pillarsCount).toBe(9);
+    expect(audit.genericsCount).toBe(27);
+    expect(audit.specificsCount).toBe(108);
+
+    const firstIdea = resolveLineageForIdea(completed, 'IDE-0001');
+    expect(firstIdea?.idea.title).toBe('3 Indikator Awal yang Menentukan Reach');
+    const sixthIdea = resolveLineageForIdea(completed, 'IDE-0006');
+    expect(sixthIdea?.idea.title).toBe('Menemukan 10 Ide Konten dari 1 Produk');
   });
 });

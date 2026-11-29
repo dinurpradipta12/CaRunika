@@ -85,6 +85,7 @@ import {
   buildLineagePromptForScript,
   buildLocalAnglesForTopic,
   buildSpecificExpansionPrompt,
+  completeMissingIdeationBranches,
   computeIdeationAudit,
   extractIdeationTreeFromReply,
   generateLocalDrillDownSubIdeas,
@@ -1958,6 +1959,11 @@ export default function CreateHubPage() {
 
               if (extracted.ideationTree) {
                 let nextTree = extracted.ideationTree;
+                if (extracted.wasTruncated) {
+                  nextTree = completeMissingIdeationBranches(nextTree, {
+                    fillFallbackSpecifics: false,
+                  });
+                }
                 setIdeationTree(nextTree);
                 setRightView('ideation');
 
@@ -1979,6 +1985,16 @@ export default function CreateHubPage() {
 
                 if (underFilledPillars.length > 0 && computeIdeationAudit(nextTree).specificsCount < 100) {
                   setExpandingIdeation(true);
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === thinkId && m.role === 'assistant' && m.kind === 'thinking'
+                        ? {
+                            ...m,
+                            label: 'Melengkapi 100+ ide spesifik ke papan Content Ideation...',
+                          }
+                        : m
+                    )
+                  );
                   try {
                     for (const item of underFilledPillars) {
                       if (activeTurnTokenRef.current !== turnToken) return;
@@ -2006,8 +2022,18 @@ export default function CreateHubPage() {
                   }
                 }
 
+                if (computeIdeationAudit(nextTree).specificsCount < 100) {
+                  nextTree = completeMissingIdeationBranches(nextTree, {
+                    fillFallbackSpecifics: true,
+                  });
+                  setIdeationTree(nextTree);
+                }
+
                 const audit = computeIdeationAudit(nextTree);
-                replyText = `${replyText}\n\n**Audit Bagan Ideation (${nextTree.planId}):** ${audit.valuesCount} Content Value • ${audit.pillarsCount} Pillar • ${audit.genericsCount} Generic • **${audit.specificsCount} Specific Content** unik siap diklik di tab **Content Ideation** sebelah kanan.`;
+                const truncatedNote = extracted.wasTruncated
+                  ? '\n\n_Catatan: Respons model AI terpotong batas panjang output, lalu otomatis dipulihkan dan dilengkapi agar peta 100+ ide tampil utuh di panel kanan._'
+                  : '';
+                replyText = `${replyText}${truncatedNote}\n\n**Audit Bagan Ideation (${nextTree.planId}):** ${audit.valuesCount} Content Value • ${audit.pillarsCount} Pillar • ${audit.genericsCount} Generic • **${audit.specificsCount} Specific Content** unik siap diklik di tab **Content Ideation** sebelah kanan.`;
                 setIdeationMode(false);
                 clarifyQuestions = undefined;
               }

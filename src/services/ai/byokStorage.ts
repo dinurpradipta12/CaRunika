@@ -946,7 +946,7 @@ export async function callDirectBrowserAI(options: {
         },
         body: JSON.stringify({
           model: model || 'claude-sonnet-4-20250514',
-          max_tokens: 4096,
+          max_tokens: 8192,
           system: systemPrompt || undefined,
           messages: anthropicMessages,
         }),

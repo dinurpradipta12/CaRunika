@@ -73,7 +73,7 @@ export function buildIdeationSystemPrompt(options: {
     styleBlock,
     ``,
     `FORMAT OUTPUT BAGAN IDEATION (<ideation_json>):`,
-    `- Ketika brief sudah lengkap, tulis ringkasan strategis singkat (2-3 kalimat + catatan audit jumlah ide), lalu WAJIB keluarkan SATU blok:`,
+    `- Ketika brief sudah lengkap, tulis ringkasan strategis singkat (2-3 kalimat + catatan audit jumlah ide), lalu WAJIB keluarkan SATU blok JSON KOMPAK (tanpa baris kosong berlebihan agar tidak terpotong batas token output):`,
     `<ideation_json>{`,
     `  "schemaVersion": "1.0",`,
     `  "planId": "PLAN-2026-COZEL-01",`,
@@ -106,6 +106,7 @@ export function buildIdeationSystemPrompt(options: {
     `    }`,
     `  ]`,
     `}</ideation_json>`,
+    `- WAJIB sertakan SELURUH Content Value (3), SELURUH Pillar per Value (3-5), dan SELURUH Generic per Pillar (3-5) di dalam blok <ideation_json>...</ideation_json>, lalu isi minimal 1-2 seed specificIdeas per generic (atau penuh jika singkat) dan WAJIB tutup tag </ideation_json> dengan sempurna — Cozel otomatis melakukan ekspansi lanjutan per pillar jika total ide masih di bawah 100+.`,
     `- Pastikan seluruh ide unik, ID berurutan stabil (P-01.., V-01.., PIL-001.., G1-001.., IDE-0001..), dan jumlah setiap cabang sesuai pilihan user (rentang 3-5).`,
   ]
     .filter(Boolean)
@@ -267,38 +268,124 @@ function normalizeIdeationTree(raw: unknown): ContentIdeationTree | null {
   };
 }
 
+/**
+ * Attempts direct JSON.parse and, if the string was cut off mid-generation,
+ * walks backwards across closed `}`/`]` boundaries to close remaining delimiters.
+ */
+function repairTruncatedJson(raw: string): unknown | null {
+  const candidate = raw.trim();
+  if (!candidate) return null;
+
+  try {
+    return JSON.parse(candidate) as unknown;
+  } catch {
+    // Fall back to prefix-recovery below
+  }
+
+  const firstBrace = candidate.indexOf('{');
+  if (firstBrace < 0) return null;
+  const src = candidate.slice(firstBrace);
+
+  const stack: Array<'{' | '['> = [];
+  const cutPoints: Array<{ pos: number; closers: string }> = [];
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{' || ch === '[') {
+      stack.push(ch);
+    } else if (ch === '}' || ch === ']') {
+      const expected = ch === '}' ? '{' : '[';
+      if (stack[stack.length - 1] === expected) {
+        stack.pop();
+        let closers = '';
+        for (let s = stack.length - 1; s >= 0; s--) {
+          closers += stack[s] === '{' ? '}' : ']';
+        }
+        cutPoints.push({ pos: i + 1, closers });
+      }
+    }
+  }
+
+  for (let idx = cutPoints.length - 1; idx >= Math.max(0, cutPoints.length - 40); idx--) {
+    const point = cutPoints[idx];
+    try {
+      const parsed = JSON.parse(src.slice(0, point.pos) + point.closers) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    } catch {
+      // Continue trying earlier valid boundary
+    }
+  }
+
+  return null;
+}
+
 export function extractIdeationTreeFromReply(rawReply: string): {
   cleanReplyText: string;
   ideationTree: ContentIdeationTree | null;
   clarifyQuestions: ClarifyQuestionItem[];
+  wasTruncated?: boolean;
 } {
   let working = rawReply;
   let parsedTree: ContentIdeationTree | null = null;
+  let wasTruncated = false;
 
-  const tagMatch = working.match(/<ideation_json>\s*([\s\S]*?)\s*<\/ideation_json>/i);
-  if (tagMatch) {
-    try {
-      const jsonObj = JSON.parse(tagMatch[1].trim()) as unknown;
-      parsedTree = normalizeIdeationTree(jsonObj);
-    } catch {
-      parsedTree = null;
-    }
+  const closedTagMatch = working.match(/<ideation_json>\s*([\s\S]*?)\s*<\/ideation_json>/i);
+  const unclosedTagMatch = !closedTagMatch ? working.match(/<ideation_json>([\s\S]*)$/i) : null;
+
+  if (closedTagMatch) {
+    const jsonObj = repairTruncatedJson(closedTagMatch[1]);
+    parsedTree = normalizeIdeationTree(jsonObj);
     working = working.replace(/<ideation_json>[\s\S]*?<\/ideation_json>/gi, '').trim();
+  } else if (unclosedTagMatch) {
+    wasTruncated = true;
+    const jsonObj = repairTruncatedJson(unclosedTagMatch[1]);
+    parsedTree = normalizeIdeationTree(jsonObj);
+    working = working.replace(/<ideation_json>[\s\S]*$/gi, '').trim();
   }
 
   if (!parsedTree) {
-    const fencedJson = working.match(/```json\s*([\s\S]*?)```/i);
-    if (fencedJson?.[1] && /"mainNiche"/.test(fencedJson[1]) && /"values"/.test(fencedJson[1])) {
-      try {
-        const jsonObj = JSON.parse(fencedJson[1].trim()) as unknown;
-        parsedTree = normalizeIdeationTree(jsonObj);
-        if (parsedTree) {
-          working = working.replace(fencedJson[0], '').trim();
-        }
-      } catch {
-        parsedTree = null;
+    const closedFencedJson = working.match(/```json\s*([\s\S]*?)```/i);
+    const unclosedFencedJson = !closedFencedJson
+      ? working.match(/```json\s*([\s\S]*)$/i)
+      : null;
+    const candidateBlock = closedFencedJson?.[1] || unclosedFencedJson?.[1];
+
+    if (candidateBlock && /"mainNiche"/.test(candidateBlock) && /"values"/.test(candidateBlock)) {
+      const jsonObj = repairTruncatedJson(candidateBlock);
+      parsedTree = normalizeIdeationTree(jsonObj);
+      if (unclosedFencedJson) {
+        wasTruncated = true;
+      }
+      if (closedFencedJson) {
+        working = working.replace(closedFencedJson[0], '').trim();
+      } else if (unclosedFencedJson) {
+        working = working.replace(/```json[\s\S]*$/i, '').trim();
       }
     }
+  }
+
+  if (parsedTree && !working.trim()) {
+    working =
+      'Peta Content Ideation berhasil disusun dan langsung ditampilkan di panel Content Ideation sebelah kanan.';
   }
 
   const baseExtracted = extractAgentReplyAndCarousel(working);
@@ -306,6 +393,7 @@ export function extractIdeationTreeFromReply(rawReply: string): {
     cleanReplyText: baseExtracted.cleanReplyText,
     ideationTree: parsedTree,
     clarifyQuestions: parsedTree ? [] : baseExtracted.clarifyQuestions,
+    wasTruncated,
   };
 }
 
@@ -358,13 +446,10 @@ export function mergeExpandedSpecifics(
   let parsed: ExpandedGenericsPayload | null = null;
 
   const fenced = rawReply.match(/```json\s*([\s\S]*?)```/i)?.[1] || rawReply;
-  try {
-    const firstBrace = fenced.indexOf('{');
-    const lastBrace = fenced.lastIndexOf('}');
-    if (firstBrace >= 0 && lastBrace > firstBrace) {
-      parsed = JSON.parse(fenced.slice(firstBrace, lastBrace + 1)) as ExpandedGenericsPayload;
-    }
-  } catch {
+  const repaired = repairTruncatedJson(fenced);
+  if (repaired && typeof repaired === 'object') {
+    parsed = repaired as ExpandedGenericsPayload;
+  } else {
     return tree;
   }
 
@@ -992,6 +1077,272 @@ export function generateLocalIdeationTree(brief: LocalIdeationBrief): ContentIde
       specificsPerGeneric,
     },
     values,
+  };
+}
+
+/**
+ * Completes missing Content Values, Pillars, Generics (and optionally fallback Specific Ideas)
+ * on top of a recovered or partially generated AI ContentIdeationTree so the board always
+ * stays intact with 100+ unique ideas while preserving every AI-written branch.
+ */
+export function completeMissingIdeationBranches(
+  tree: ContentIdeationTree,
+  options?: { fillFallbackSpecifics?: boolean }
+): ContentIdeationTree {
+  const fillSpecifics = options?.fillFallbackSpecifics ?? false;
+  const pillarsPerValue = Math.max(3, Math.min(5, tree.targetCounts?.pillarsPerValue || 3));
+  const genericsPerPillar = Math.max(3, Math.min(5, tree.targetCounts?.genericsPerPillar || 3));
+  const specificsPerGeneric = Math.max(3, Math.min(5, tree.targetCounts?.specificsPerGeneric || 4));
+
+  const baseline = generateLocalIdeationTree({
+    mainNiche: tree.mainNiche,
+    products: tree.products.map((p) => p.name),
+    audience: tree.audience,
+    specificNiche: tree.specificNiche,
+    brandObjective: tree.brandObjective,
+    pillarsPerValue,
+    genericsPerPillar,
+    specificsPerGeneric,
+  });
+
+  const usedTitles = new Set<string>();
+  let maxPilSeq = 0;
+  let maxGenSeq = 0;
+  let maxIdeaSeq = 0;
+
+  const parseTrailingNum = (id: string) => {
+    const m = id.match(/(\d+)$/);
+    return m ? Number(m[1]) : 0;
+  };
+
+  for (const val of tree.values) {
+    for (const pil of val.pillars) {
+      maxPilSeq = Math.max(maxPilSeq, parseTrailingNum(pil.id));
+      for (const gen of pil.generics) {
+        maxGenSeq = Math.max(maxGenSeq, parseTrailingNum(gen.id));
+        for (const sp of gen.specificIdeas) {
+          maxIdeaSeq = Math.max(maxIdeaSeq, parseTrailingNum(sp.id));
+          usedTitles.add(sp.title.trim().toLowerCase());
+        }
+      }
+    }
+  }
+
+  let nextPil = maxPilSeq + 1;
+  let nextGen = maxGenSeq + 1;
+  let nextIdea = maxIdeaSeq + 1;
+
+  // Flat pool of baseline specifics so even extra custom AI pillars can top up cleanly
+  const baselinePool: IdeationSpecificIdea[] = baseline.values.flatMap((v) =>
+    v.pillars.flatMap((p) => p.generics.flatMap((g) => g.specificIdeas))
+  );
+
+  const pickNextFallbackSpecific = (
+    preferredSource: IdeationSpecificIdea[],
+    valueId: string,
+    pillarId: string,
+    genericId: string
+  ): IdeationSpecificIdea | null => {
+    const candidates = [...preferredSource, ...baselinePool];
+    for (const item of candidates) {
+      const norm = item.title.trim().toLowerCase();
+      if (!usedTitles.has(norm)) {
+        usedTitles.add(norm);
+        return {
+          ...item,
+          id: `IDE-${String(nextIdea++).padStart(4, '0')}`,
+          valueId,
+          pillarId,
+          genericId,
+          productIds:
+            item.productIds.length > 0
+              ? item.productIds
+              : tree.products[0]
+                ? [tree.products[0].id]
+                : [],
+          status: 'ready',
+        };
+      }
+    }
+    return null;
+  };
+
+  const completedValues: IdeationContentValue[] = [];
+  const usedValueNames = new Set<string>();
+
+  for (let vIdx = 0; vIdx < tree.values.length; vIdx++) {
+    const existingVal = tree.values[vIdx];
+    usedValueNames.add(existingVal.name.trim().toLowerCase());
+    const baseVal =
+      baseline.values.find(
+        (bv) => bv.name.trim().toLowerCase() === existingVal.name.trim().toLowerCase()
+      ) || baseline.values[vIdx % baseline.values.length];
+
+    const usedPillarNames = new Set(
+      existingVal.pillars.map((p) => p.name.trim().toLowerCase())
+    );
+
+    const completedPillars: IdeationPillar[] = existingVal.pillars.map((pil, pIdx) => {
+      const basePil =
+        baseVal.pillars.find(
+          (bp) => bp.name.trim().toLowerCase() === pil.name.trim().toLowerCase()
+        ) || baseVal.pillars[pIdx % baseVal.pillars.length];
+
+      const usedGenericNames = new Set(pil.generics.map((g) => g.name.trim().toLowerCase()));
+      const completedGenerics: IdeationGeneric[] = pil.generics.map((gen, gIdx) => {
+        const baseGen =
+          basePil.generics.find(
+            (bg) => bg.name.trim().toLowerCase() === gen.name.trim().toLowerCase()
+          ) || basePil.generics[gIdx % basePil.generics.length];
+
+        if (!fillSpecifics || gen.specificIdeas.length >= specificsPerGeneric) {
+          return gen;
+        }
+
+        const toppedUp = [...gen.specificIdeas];
+        while (toppedUp.length < specificsPerGeneric) {
+          const picked = pickNextFallbackSpecific(
+            baseGen.specificIdeas,
+            existingVal.id,
+            pil.id,
+            gen.id
+          );
+          if (!picked) break;
+          toppedUp.push(picked);
+        }
+        return { ...gen, specificIdeas: toppedUp };
+      });
+
+      for (const baseGen of basePil.generics) {
+        if (completedGenerics.length >= genericsPerPillar) break;
+        if (usedGenericNames.has(baseGen.name.trim().toLowerCase())) continue;
+        usedGenericNames.add(baseGen.name.trim().toLowerCase());
+        const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
+        const specs: IdeationSpecificIdea[] = [];
+        if (fillSpecifics) {
+          while (specs.length < specificsPerGeneric) {
+            const picked = pickNextFallbackSpecific(
+              baseGen.specificIdeas,
+              existingVal.id,
+              pil.id,
+              newGenId
+            );
+            if (!picked) break;
+            specs.push(picked);
+          }
+        }
+        completedGenerics.push({
+          id: newGenId,
+          pillarId: pil.id,
+          valueId: existingVal.id,
+          name: baseGen.name,
+          specificIdeas: specs,
+        });
+      }
+
+      return { ...pil, generics: completedGenerics };
+    });
+
+    for (const basePil of baseVal.pillars) {
+      if (completedPillars.length >= pillarsPerValue) break;
+      if (usedPillarNames.has(basePil.name.trim().toLowerCase())) continue;
+      usedPillarNames.add(basePil.name.trim().toLowerCase());
+      const newPilId = `PIL-${String(nextPil++).padStart(3, '0')}`;
+      const generics: IdeationGeneric[] = [];
+      for (const baseGen of basePil.generics) {
+        if (generics.length >= genericsPerPillar) break;
+        const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
+        const specs: IdeationSpecificIdea[] = [];
+        if (fillSpecifics) {
+          while (specs.length < specificsPerGeneric) {
+            const picked = pickNextFallbackSpecific(
+              baseGen.specificIdeas,
+              existingVal.id,
+              newPilId,
+              newGenId
+            );
+            if (!picked) break;
+            specs.push(picked);
+          }
+        }
+        generics.push({
+          id: newGenId,
+          pillarId: newPilId,
+          valueId: existingVal.id,
+          name: baseGen.name,
+          specificIdeas: specs,
+        });
+      }
+      completedPillars.push({
+        id: newPilId,
+        valueId: existingVal.id,
+        name: basePil.name,
+        problemDomain: basePil.problemDomain,
+        generics,
+      });
+    }
+
+    completedValues.push({ ...existingVal, pillars: completedPillars });
+  }
+
+  let nextValNum = tree.values.length + 1;
+  for (const baseVal of baseline.values) {
+    if (completedValues.length >= 3) break;
+    if (usedValueNames.has(baseVal.name.trim().toLowerCase())) continue;
+    usedValueNames.add(baseVal.name.trim().toLowerCase());
+    const newValId = `V-${String(nextValNum++).padStart(2, '0')}`;
+    const pillars: IdeationPillar[] = [];
+    for (const basePil of baseVal.pillars) {
+      if (pillars.length >= pillarsPerValue) break;
+      const newPilId = `PIL-${String(nextPil++).padStart(3, '0')}`;
+      const generics: IdeationGeneric[] = [];
+      for (const baseGen of basePil.generics) {
+        if (generics.length >= genericsPerPillar) break;
+        const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
+        const specs: IdeationSpecificIdea[] = [];
+        if (fillSpecifics) {
+          while (specs.length < specificsPerGeneric) {
+            const picked = pickNextFallbackSpecific(
+              baseGen.specificIdeas,
+              newValId,
+              newPilId,
+              newGenId
+            );
+            if (!picked) break;
+            specs.push(picked);
+          }
+        }
+        generics.push({
+          id: newGenId,
+          pillarId: newPilId,
+          valueId: newValId,
+          name: baseGen.name,
+          specificIdeas: specs,
+        });
+      }
+      pillars.push({
+        id: newPilId,
+        valueId: newValId,
+        name: basePil.name,
+        problemDomain: basePil.problemDomain,
+        generics,
+      });
+    }
+    completedValues.push({
+      ...baseVal,
+      id: newValId,
+      pillars,
+    });
+  }
+
+  return {
+    ...tree,
+    targetCounts: {
+      pillarsPerValue,
+      genericsPerPillar,
+      specificsPerGeneric,
+    },
+    values: completedValues,
   };
 }
 
