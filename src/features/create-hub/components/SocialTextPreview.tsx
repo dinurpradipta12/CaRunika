@@ -386,12 +386,13 @@ export const SocialTextPreview: React.FC<SocialTextPreviewProps> = ({
         </div>
       ) : null}
 
-      {/* Scrollable Preview Canvas */}
+      {/* Scrollable Preview Canvas (FigJam / Canva Whiteboard style) */}
       <div
-        className={cn(
-          'cs-scroller flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 transition-colors',
-          isDark ? 'bg-[#0f0f10]' : 'bg-[#f4f2ee]'
-        )}
+        className="cs-scroller flex-1 min-h-0 overflow-y-auto bg-[#f8f9fa] p-3 sm:p-4"
+        style={{
+          backgroundImage: 'radial-gradient(#d1d5db 1px, transparent 1px)',
+          backgroundSize: '18px 18px',
+        }}
       >
         {mode === 'threads' ? (
           <div
