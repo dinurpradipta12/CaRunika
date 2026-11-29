@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
-  ArrowRight,
   BellOff,
   ChevronLeft,
   ChevronRight,
@@ -29,7 +27,6 @@ import { cn } from '@/utils/cn';
 const POP_OUT_MS = 180;
 
 export function WhatsNewModal() {
-  const navigate = useNavigate();
   const onboardingCompleted = useSettingsStore((s) => s.settings.onboardingCompleted);
 
   const [config, setConfig] = useState<WhatsNewBroadcastConfig | null>(null);
@@ -52,7 +49,6 @@ export function WhatsNewModal() {
     if (!onboardingCompleted) return;
     const active = await fetchPublicActiveAnnouncement();
     if (!active) {
-      // Stop broadcast immediately closes modal unless currently previewing locally
       setOpen((prevOpen) => (isPreview ? prevOpen : false));
       return;
     }
@@ -126,7 +122,7 @@ export function WhatsNewModal() {
   const currentItem = config.items[safeIdx];
   const catStyle = ANNOUNCEMENT_CATEGORY_META[currentItem.category] || ANNOUNCEMENT_CATEGORY_META.feature;
 
-  const triggerClose = (options?: { muteForever?: boolean; afterClose?: () => void }) => {
+  const triggerClose = (options?: { muteForever?: boolean }) => {
     if (closing) return;
     if (!isPreview && config.broadcastId) {
       markBroadcastDismissedForSession(config.broadcastId);
@@ -143,22 +139,7 @@ export function WhatsNewModal() {
       setOpen(false);
       setClosing(false);
       setIsPreview(false);
-      options?.afterClose?.();
     }, POP_OUT_MS);
-  };
-
-  const handleCta = () => {
-    const url = currentItem.ctaUrl?.trim();
-    triggerClose({
-      afterClose: () => {
-        if (!url) return;
-        if (url.startsWith('/')) {
-          navigate(url);
-        } else {
-          window.open(url, '_blank', 'noopener,noreferrer');
-        }
-      },
-    });
   };
 
   return (
@@ -170,102 +151,132 @@ export function WhatsNewModal() {
         if (e.target === e.currentTarget) triggerClose();
       }}
       className={cn(
-        'fixed inset-0 z-[95] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs',
+        'fixed inset-0 z-[95] flex items-center justify-center bg-black/55 p-3 sm:p-5 backdrop-blur-xs',
         closing ? 'cs-backdrop-out' : 'cs-backdrop-in'
       )}
     >
+      {/* 2 Separated Cards Container: Card 1 (Sidebar List) + Card 2 (Feature Details) */}
       <div
         className={cn(
-          'relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xl',
+          'flex max-h-[88vh] w-full max-w-4xl flex-col gap-3 md:flex-row md:items-stretch',
           closing ? 'cs-modal-pop-out' : 'cs-modal-pop-in'
         )}
       >
-        {/* Top Game-Notice Header */}
-        <div
-          style={{
-            background:
-              'linear-gradient(125deg, color-mix(in srgb, var(--accent-soft) 90%, #FFFFFF) 0%, var(--surface-primary) 75%)',
-          }}
-          className="flex items-start justify-between gap-3 border-b border-[var(--border-color)] px-5 py-4"
-        >
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xs">
-              <BrandLogo className="h-6 w-6" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--editorial-highlight)]">
-                  <Megaphone className="h-3 w-3" />
-                  Official Notice
-                </span>
-                {config.versionTag ? (
-                  <span className="rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
-                    {config.versionTag}
+        {/* Card 1: Separated Sidebar Card containing Broadcast Header & List of Updates */}
+        <aside className="flex w-full shrink-0 flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xl md:w-64 lg:w-72">
+          <div
+            style={{
+              background:
+                'linear-gradient(145deg, color-mix(in srgb, var(--accent-soft) 92%, #FFFFFF) 0%, var(--surface-primary) 85%)',
+            }}
+            className="border-b border-[var(--border-color)] p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xs">
+                  <BrandLogo className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-[0.15em] text-[var(--editorial-highlight)]">
+                    <Megaphone className="h-2.5 w-2.5" />
+                    Official Notice
                   </span>
-                ) : null}
-                {isPreview ? (
-                  <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                    Mode Preview Lokal
-                  </span>
-                ) : null}
+                  <h2 className="truncate text-sm font-bold leading-tight text-[var(--text-primary)]">
+                    {config.title || "What's New in Cozel"}
+                  </h2>
+                </div>
               </div>
-              <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[var(--text-primary)]">
-                {config.title || "What's New in Cozel"}
-              </h2>
-              {config.subtitle ? (
-                <p className="text-xs text-[var(--text-secondary)]">{config.subtitle}</p>
+
+              <button
+                type="button"
+                aria-label="Tutup pengumuman"
+                onClick={() => triggerClose()}
+                className="rounded-lg p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] md:hidden cs-focus cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              {config.versionTag ? (
+                <span className="rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
+                  {config.versionTag}
+                </span>
+              ) : null}
+              {isPreview ? (
+                <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                  Preview Lokal
+                </span>
               ) : null}
             </div>
+
+            {config.subtitle ? (
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                {config.subtitle}
+              </p>
+            ) : null}
           </div>
 
-          <button
-            type="button"
-            aria-label="Tutup pengumuman"
-            onClick={() => triggerClose()}
-            className="rounded-xl p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Feature Tabs if > 1 item */}
-        {config.items.length > 1 ? (
-          <div className="cs-scroller flex items-center gap-1.5 overflow-x-auto border-b border-[var(--border-color)] bg-[var(--surface-secondary)]/60 px-5 py-2.5">
+          {/* Clickable Sidebar Item List */}
+          <div className="cs-scroller flex-1 space-y-1.5 overflow-y-auto p-2.5 max-h-40 md:max-h-none">
+            <p className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Daftar Update ({config.items.length})
+            </p>
             {config.items.map((item, idx) => {
               const active = idx === safeIdx;
+              const itemCat =
+                ANNOUNCEMENT_CATEGORY_META[item.category] || ANNOUNCEMENT_CATEGORY_META.feature;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActiveIdx(idx)}
                   className={cn(
-                    'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors cs-focus cursor-pointer',
+                    'group flex w-full items-start gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all cs-focus cursor-pointer',
                     active
-                      ? 'border-[var(--accent-color)] bg-[var(--accent-color)] font-semibold text-[var(--accent-foreground)]'
-                      : 'border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'border-[var(--accent-color)]/50 bg-[var(--accent-soft)] shadow-2xs'
+                      : 'border-transparent bg-transparent hover:border-[var(--border-color)] hover:bg-[var(--surface-secondary)]/70'
                   )}
                 >
-                  <span>{idx + 1}.</span>
-                  <span className="max-w-[160px] truncate">{item.title || `Item ${idx + 1}`}</span>
+                  <span
+                    style={{
+                      backgroundColor: active ? undefined : itemCat.bg,
+                      color: active ? undefined : itemCat.color,
+                    }}
+                    className={cn(
+                      'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+                      active
+                        ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                        : 'border border-black/10'
+                    )}
+                  >
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <span
+                      className={cn(
+                        'block line-clamp-2 text-xs leading-snug',
+                        active
+                          ? 'font-semibold text-[var(--text-primary)]'
+                          : 'font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      {item.title || `Update #${idx + 1}`}
+                    </span>
+                    <span className="mt-0.5 block text-[10px] text-[var(--text-muted)]">
+                      {itemCat.label}
+                    </span>
+                  </div>
                 </button>
               );
             })}
           </div>
-        ) : null}
+        </aside>
 
-        {/* Active Announcement Body + Per-Item Image Showcase */}
-        <div className="cs-scroller flex-1 space-y-4 overflow-y-auto p-5">
-          {currentItem.imageUrl ? (
-            <div className="overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]">
-              <img
-                src={currentItem.imageUrl}
-                alt={currentItem.title || "What's New preview"}
-                className="max-h-72 w-full object-contain bg-black/5"
-              />
-            </div>
-          ) : null}
-
-          <div className="space-y-2">
+        {/* Card 2: Separated Feature Detail Card + Clean 1-Row Footer */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xl">
+          {/* Card 2 Header */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-color)] px-5 py-3.5">
             <span
               style={{
                 backgroundColor: catStyle.bg,
@@ -278,72 +289,95 @@ export function WhatsNewModal() {
               {catStyle.label}
             </span>
 
-            <h3 className="text-base font-bold leading-snug text-[var(--text-primary)]">
-              {currentItem.title}
-            </h3>
+            <button
+              type="button"
+              aria-label="Tutup pengumuman"
+              onClick={() => triggerClose()}
+              className="hidden rounded-xl p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] md:inline-flex cs-focus cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-            {currentItem.description ? (
-              <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3.5 text-xs leading-relaxed text-[var(--text-primary)]">
-                <FormattedChatText text={currentItem.description} />
+          {/* Card 2 Body: Image + Feature Details */}
+          <div className="cs-scroller flex-1 space-y-4 overflow-y-auto p-5">
+            {currentItem.imageUrl ? (
+              <div className="overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]">
+                <img
+                  src={currentItem.imageUrl}
+                  alt={currentItem.title || "What's New preview"}
+                  className="max-h-72 w-full object-contain bg-black/5"
+                />
               </div>
             ) : null}
-          </div>
-        </div>
 
-        {/* Footer Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--surface-secondary)]/50 px-5 py-3">
-          {config.items.length > 1 ? (
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={safeIdx === 0 || closing}
-                onClick={() => setActiveIdx((i) => Math.max(0, i - 1))}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                <span>Sebelumnya</span>
-              </Button>
-              <span className="px-1.5 font-mono text-[11px] font-semibold text-[var(--text-muted)]">
-                {safeIdx + 1} / {config.items.length}
+            <div className="space-y-2.5">
+              <h3 className="text-base sm:text-lg font-bold leading-snug text-[var(--text-primary)]">
+                {currentItem.title}
+              </h3>
+
+              {currentItem.description ? (
+                <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-4 text-xs sm:text-[13px] leading-relaxed text-[var(--text-primary)]">
+                  <FormattedChatText text={currentItem.description} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Card 2 Footer: Neat Single-Row Layout (No CTA Button) */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--surface-secondary)]/50 px-4 py-3">
+            {config.items.length > 1 ? (
+              <div className="flex items-center gap-1">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  aria-label="Item sebelumnya"
+                  disabled={safeIdx === 0 || closing}
+                  onClick={() => setActiveIdx((i) => Math.max(0, i - 1))}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+                <span className="px-1.5 font-mono text-[11px] font-semibold text-[var(--text-muted)] whitespace-nowrap">
+                  {safeIdx + 1} / {config.items.length}
+                </span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  aria-label="Item berikutnya"
+                  disabled={safeIdx >= config.items.length - 1 || closing}
+                  onClick={() => setActiveIdx((i) => Math.min(config.items.length - 1, i + 1))}
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <span className="truncate text-[11px] text-[var(--text-muted)]">
+                Cozel Update
               </span>
+            )}
+
+            <div className="flex shrink-0 items-center gap-1.5">
               <Button
                 size="xs"
-                variant="outline"
-                disabled={safeIdx >= config.items.length - 1 || closing}
-                onClick={() => setActiveIdx((i) => Math.min(config.items.length - 1, i + 1))}
+                variant="ghost"
+                disabled={closing}
+                onClick={() => triggerClose({ muteForever: true })}
+                className="whitespace-nowrap text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
-                <span>Berikutnya</span>
-                <ChevronRight className="h-3.5 w-3.5" />
+                <BellOff className="h-3.5 w-3.5" />
+                <span>Jangan munculkan lagi</span>
+              </Button>
+
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={closing}
+                onClick={() => triggerClose()}
+                className="whitespace-nowrap"
+              >
+                <span>Mengerti</span>
               </Button>
             </div>
-          ) : (
-            <span className="text-[11px] text-[var(--text-muted)]">
-              Cozel - Content System Management
-            </span>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={closing}
-              onClick={() => triggerClose({ muteForever: true })}
-              className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            >
-              <BellOff className="h-3.5 w-3.5" />
-              <span>Jangan munculkan lagi</span>
-            </Button>
-
-            {currentItem.ctaLabel && currentItem.ctaUrl ? (
-              <Button size="sm" variant="secondary" disabled={closing} onClick={handleCta}>
-                <span>{currentItem.ctaLabel}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
-            ) : null}
-
-            <Button size="sm" variant="primary" disabled={closing} onClick={() => triggerClose()}>
-              <span>Mengerti</span>
-            </Button>
           </div>
         </div>
       </div>
