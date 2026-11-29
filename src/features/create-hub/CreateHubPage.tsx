@@ -175,7 +175,13 @@ import {
   LinkedInIcon,
   ThreadsIcon,
 } from '@/components/common/PlatformIcons';
-import { AssistantIntroExperience } from '@/components/modals/AssistantIntroExperience';
+import { getLatestCozelFeatureHighlights } from '@/services/admin/announcementService';
+import {
+  AssistantIntroApiSetupCard,
+  AssistantIntroExperience,
+  AssistantIntroProfileCard,
+  type IntroUserProfileDraft,
+} from '@/components/modals/AssistantIntroExperience';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
 
 const EmbeddedCarouselEditor = lazy(
@@ -204,6 +210,8 @@ type AssistantMessage =
       payload?: CanonicalCarouselPayload | null;
       clarifyQuestions?: ClarifyQuestionItem[];
       clarifySubmitted?: boolean;
+      introCard?: 'profile' | 'api-setup';
+      introCardSubmitted?: boolean;
       isError?: boolean;
     }
   | {
@@ -532,6 +540,7 @@ export default function CreateHubPage() {
   const [totalCsvProjects, setTotalCsvProjects] = useState<number>(0);
   const [isDragging, setIsDragging] = useState(false);
   const [assistantIntroOpen, setAssistantIntroOpen] = useState(false);
+  const [introProfileDraft, setIntroProfileDraft] = useState<IntroUserProfileDraft | null>(null);
   const [generating, setGenerating] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [modelTierFilter, setModelTierFilter] = useState<'free' | 'all'>('free');
@@ -2213,6 +2222,124 @@ export default function CreateHubPage() {
     });
   };
 
+  // Conversational onboarding inside Cozel Assistant chat stream (steps 1 -> 3 before ignition splash)
+  const startAssistantIntroInChat = () => {
+    if (generating) return;
+    const thinkId = createMessageId('a-intro-think');
+    const highlights = getLatestCozelFeatureHighlights();
+    const featureBullets = highlights
+      .map((item, idx) => `${idx + 1}. **${item.title}** — ${item.description}`)
+      .join('\n');
+
+    setGenerating(true);
+    setMessages((prev) => [
+      ...prev,
+      { id: createMessageId('u'), role: 'user', text: 'Mulai Assistant' },
+      {
+        id: thinkId,
+        role: 'assistant',
+        kind: 'thinking',
+        label: 'Cozel Assistant sedang menyapa...',
+      },
+    ]);
+
+    registerTimer(() => {
+      const greetingIntro = [
+        `Halo ${displayName || 'Creator'}! Kenalin, aku **Cozel Assistant** — **aku adalah sahabat anak socmed yang dibuat oleh Kak Dinur**.`,
+        ``,
+        `Aku bakal nemenin kamu mulai dari riset ide, nulis script Carousel, Threads, hingga LinkedIn yang siap pakai.`,
+        ``,
+        `**Fitur terbaru yang sudah aktif & bisa langsung kamu pakai:**`,
+        featureBullets,
+        ``,
+        `Sebelum kita mulai berkarya bareng, kenalan dulu sebentar yuk supaya aku bisa memanggil namamu dengan akrab dan menyesuaikan saranku!`,
+      ].join('\n');
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === thinkId
+            ? {
+                id: thinkId,
+                role: 'assistant',
+                kind: 'chat',
+                text: greetingIntro,
+                introCard: 'profile',
+                introCardSubmitted: false,
+              }
+            : m
+        )
+      );
+      setGenerating(false);
+    }, 650);
+  };
+
+  const handleIntroProfileSubmitted = (msgId: string, profile: IntroUserProfileDraft) => {
+    setIntroProfileDraft(profile);
+    void updateSettings({
+      displayName: profile.nickname,
+      userProfile: {
+        nickname: profile.nickname,
+        jobRole: profile.jobRole,
+        goals: profile.goals,
+      },
+    });
+
+    const thinkId = createMessageId('a-api-think');
+    const userSummary = `Namaku ${profile.nickname}. Sekarang pekerjaanku sebagai ${profile.jobRole}, dan tujuanku memakai Cozel untuk: ${profile.goals.join(', ')}.`;
+
+    setGenerating(true);
+    setMessages((prev) => [
+      ...prev.map((item) =>
+        item.id === msgId && item.role === 'assistant' && item.kind === 'chat'
+          ? { ...item, introCardSubmitted: true }
+          : item
+      ),
+      { id: createMessageId('u'), role: 'user', text: userSummary },
+      {
+        id: thinkId,
+        role: 'assistant',
+        kind: 'thinking',
+        label: `Mengingat profil ${profile.nickname}...`,
+      },
+    ]);
+
+    registerTimer(() => {
+      const apiGuideText = [
+        `Senang kenal sama kamu, **${profile.nickname}**! Mulai sekarang aku bakal panggil kamu **${profile.nickname}** dan sesuaikan semua ide & script untuk peran **${profile.jobRole}**.`,
+        ``,
+        `Satu langkah terakhir sebelum kita nyalakan penuh Cozel Assistant: kamu bisa menghubungkan **API Token AI** pilihanmu (Gemini, Groq, OpenRouter, OpenAI, DeepSeek, dll.) supaya respons lebih kencang.`,
+        `Kalau bingung dapat token gratis di mana, cek **https://tokengratis.id/** lewat kartu di bawah — atau kalau mau langsung mulai sekarang, tinggal klik **Lewati dulu** ya!`,
+      ].join('\n');
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === thinkId
+            ? {
+                id: thinkId,
+                role: 'assistant',
+                kind: 'chat',
+                text: apiGuideText,
+                introCard: 'api-setup',
+                introCardSubmitted: false,
+              }
+            : m
+        )
+      );
+      setGenerating(false);
+    }, 600);
+  };
+
+  const handleIntroApiSetupDone = (msgId: string) => {
+    setMessages((prev) =>
+      prev.map((item) =>
+        item.id === msgId && item.role === 'assistant' && item.kind === 'chat'
+          ? { ...item, introCardSubmitted: true }
+          : item
+      )
+    );
+    setAssistantIntroOpen(true);
+  };
+
   const handleDrillDownIdea = async (lineage: IdeationLineage) => {
     if (generating || expandingIdeation) return;
     const turnToken = ++activeTurnTokenRef.current;
@@ -3006,7 +3133,7 @@ export default function CreateHubPage() {
                     <Button
                       size="md"
                       variant="primary"
-                      onClick={() => setAssistantIntroOpen(true)}
+                      onClick={startAssistantIntroInChat}
                       className="shadow-sm"
                     >
                       <Sparkles className="h-4 w-4" />
@@ -3014,7 +3141,7 @@ export default function CreateHubPage() {
                       <ArrowRight className="h-4 w-4" />
                     </Button>
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      Perkenalan singkat dengan sahabat anak socmed + setup API token gratis (1x)
+                      Kenalan langsung di chat dengan sahabat anak socmed + panduan API token gratis (1x)
                     </span>
                   </div>
                 ) : null}
@@ -3183,6 +3310,23 @@ export default function CreateHubPage() {
                         >
                           <FormattedChatText text={msg.text} />
                         </div>
+
+                        {!msg.isError && msg.introCard === 'profile' ? (
+                          <AssistantIntroProfileCard
+                            defaultName={displayName}
+                            submitted={msg.introCardSubmitted}
+                            disabled={generating}
+                            onSubmit={(prof) => handleIntroProfileSubmitted(msg.id, prof)}
+                          />
+                        ) : null}
+
+                        {!msg.isError && msg.introCard === 'api-setup' ? (
+                          <AssistantIntroApiSetupCard
+                            submitted={msg.introCardSubmitted}
+                            disabled={generating}
+                            onComplete={() => handleIntroApiSetupDone(msg.id)}
+                          />
+                        ) : null}
 
                         {!msg.isError &&
                         !msg.payload &&
@@ -4815,8 +4959,21 @@ export default function CreateHubPage() {
 
       <AssistantIntroExperience
         open={assistantIntroOpen}
-        onClose={() => setAssistantIntroOpen(false)}
-        onCompleted={() => setAssistantIntroOpen(false)}
+        profile={introProfileDraft}
+        onCompleted={() => {
+          setAssistantIntroOpen(false);
+          const finalName =
+            introProfileDraft?.nickname || settings.userProfile?.nickname || displayName || 'Creator';
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: createMessageId('a-ready'),
+              role: 'assistant',
+              kind: 'chat',
+              text: `Mesin Cozel sudah menyala penuh, **${finalName}**! 🎉 Sekarang kamu sudah siap bikin **Carousel**, **Threads**, **LinkedIn**, atau **Content Ideation 100+ Ide**. Mau kita garap konten apa hari ini?`,
+            },
+          ]);
+        }}
       />
     </div>
   );
