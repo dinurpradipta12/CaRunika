@@ -7,6 +7,7 @@ import { localPrefs } from '@/services/storage/localPrefs';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { Brand, CarouselTemplate } from '@/types/domain';
+import type { PipelineStage } from '@/types/pipeline';
 import type {
   AspectRatioKey,
   CarouselThemeStyle,
@@ -54,6 +55,15 @@ interface ProjectsState {
   saveProject: (project: Project, options?: { silent?: boolean }) => Promise<Project>;
   renameProject: (id: string, title: string) => Promise<void>;
   updateProjectStatus: (id: string, status: ProjectStatus) => Promise<void>;
+  updateProjectPipeline: (
+    id: string,
+    patch: {
+      pipelineStage?: PipelineStage;
+      scheduledDate?: string;
+      clientName?: string;
+      reviewShareToken?: string;
+    }
+  ) => Promise<Project | null>;
   duplicateProject: (id: string) => Promise<Project | null>;
   archiveProject: (id: string) => Promise<void>;
   restoreProject: (id: string) => Promise<void>;
@@ -407,6 +417,27 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
     const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
     if (!existing) return;
     await get().saveProject({ ...existing, status });
+  },
+
+  updateProjectPipeline: async (id, patch) => {
+    const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+    if (!existing) return null;
+    const nextStatus: ProjectStatus =
+      patch.pipelineStage === 'approved' ||
+      patch.pipelineStage === 'scheduled' ||
+      patch.pipelineStage === 'published'
+        ? 'ready'
+        : existing.status === 'archived'
+          ? 'archived'
+          : 'in-progress';
+    return await get().saveProject(
+      {
+        ...existing,
+        ...patch,
+        status: nextStatus,
+      },
+      { silent: true }
+    );
   },
 
   duplicateProject: async (id) => {

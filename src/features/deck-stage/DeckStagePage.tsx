@@ -13,6 +13,7 @@ import {
   FileDown,
   Grid2x2,
   ImagePlus,
+  Link2,
   Loader2,
   Paintbrush,
   Pencil,
@@ -32,6 +33,7 @@ import { ModalDialog } from '@/components/modals/ModalDialog';
 import { FONT_PAIRING_PRESETS } from '@/constants/fonts';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { ExportModal } from '@/features/export/ExportModal';
+import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
 import { QualityCheckerDrawer } from '@/features/quality-checker/QualityCheckerDrawer';
 import { runQualityCheck } from '@/features/quality-checker/qualityEngine';
 import { LAYOUT_DEFINITIONS } from '@/features/templates/layoutEngine';
@@ -170,6 +172,7 @@ export default function DeckStagePage() {
   const [draftTitle, setDraftTitle] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
+  const [reviewShareOpen, setReviewShareOpen] = useState(false);
   const [editingSlideIdx, setEditingSlideIdx] = useState<number | null>(null);
   const [quickExporting, setQuickExporting] = useState<'zip' | 'pdf' | null>(null);
   const [uploadedFonts, setUploadedFonts] = useState<FontRecord[]>([]);
@@ -697,6 +700,11 @@ export default function DeckStagePage() {
             <span>Fine-Tune di Editor</span>
           </Button>
 
+          <Button size="sm" variant="outline" onClick={() => setReviewShareOpen(true)}>
+            <Link2 className="h-3.5 w-3.5" />
+            <span>Review Klien</span>
+          </Button>
+
           <Button size="sm" onClick={() => setExportOpen(true)}>
             <Download className="h-3.5 w-3.5" />
             <span>Export</span>
@@ -1055,6 +1063,12 @@ export default function DeckStagePage() {
         open={qualityOpen}
         onClose={() => setQualityOpen(false)}
         onOpenExport={() => setExportOpen(true)}
+      />
+
+      <ClientReviewShareModal
+        project={project}
+        open={reviewShareOpen}
+        onClose={() => setReviewShareOpen(false)}
       />
     </div>
   );

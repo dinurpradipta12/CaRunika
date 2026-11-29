@@ -129,10 +129,10 @@ export function TopBar({
           </span>
         </div>
 
-        {/* Center: Primary 3-Tab Pill Navigation */}
+        {/* Center: Primary Pill Navigation */}
         <nav
           aria-label="Primary"
-          className="order-3 flex w-full items-center justify-center sm:order-none sm:w-auto"
+          className="order-3 flex w-full max-w-full items-center justify-center overflow-x-auto sm:order-none sm:w-auto"
         >
           <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1">
             <NavLink to="/" end className={navLinkClass}>
@@ -140,6 +140,12 @@ export function TopBar({
             </NavLink>
             <NavLink to="/decks" className={navLinkClass}>
               Decks
+            </NavLink>
+            <NavLink to="/pipeline" className={navLinkClass}>
+              Pipeline
+            </NavLink>
+            <NavLink to="/reels" className={navLinkClass}>
+              Reels
             </NavLink>
             <NavLink to="/ideation" className={navLinkClass}>
               Ideation

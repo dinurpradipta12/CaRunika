@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileEdit,
+  Link2,
   Paintbrush,
   Plus,
   RotateCcw,
@@ -20,6 +21,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
+import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
 import { executeExport } from '@/services/export/exportEngine';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -51,6 +53,7 @@ export default function DecksPage() {
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [copiedDeckId, setCopiedDeckId] = useState<string | null>(null);
+  const [reviewProject, setReviewProject] = useState<Project | null>(null);
 
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
 
@@ -107,6 +110,15 @@ export default function DecksPage() {
 
   const renderSharedIconActions = (deck: Project) => (
     <>
+      <button
+        type="button"
+        aria-label={`Bagikan link review ${deck.title}`}
+        title="Bagikan Link Review Klien"
+        onClick={() => setReviewProject(deck)}
+        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--editorial-highlight)] cursor-pointer"
+      >
+        <Link2 className="h-3.5 w-3.5" />
+      </button>
       <button
         type="button"
         aria-label={`Duplicate ${deck.title}`}
@@ -550,6 +562,12 @@ export default function DecksPage() {
           }
           setDeleteId(null);
         }}
+      />
+
+      <ClientReviewShareModal
+        project={reviewProject}
+        open={Boolean(reviewProject)}
+        onClose={() => setReviewProject(null)}
       />
     </div>
   );

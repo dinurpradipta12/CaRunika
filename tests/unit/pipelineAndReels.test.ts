@@ -1,0 +1,164 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  createOrRefreshReviewLink,
+  fetchPublicReviewByToken,
+  listOwnerReviewLinks,
+  resolveProjectPipelineStage,
+  resolveReviewComment,
+  submitPublicReviewFeedback,
+} from '@/services/pipeline/clientReviewService';
+import { clearAllLocalData } from '@/services/storage/db';
+import {
+  convertProjectToVideoScript,
+  estimateSpeechMetrics,
+  formatVideoScriptCsv,
+  generateVideoScript,
+} from '@/services/video/videoScriptEngine';
+import {
+  deleteVideoScript,
+  listVideoScripts,
+  saveVideoScript,
+} from '@/services/video/videoScriptStorage';
+import { useProjectsStore } from '@/stores/useProjectsStore';
+import type { BrandSnapshot } from '@/types/project';
+
+describe('Client Review Link, Content Pipeline & Mode Script Reels/TikTok', () => {
+  beforeEach(async () => {
+    await clearAllLocalData();
+  });
+
+  it('creates a Client Review Link, captures per-slide comments, transitions status on revision/approval, and resolves comments', async () => {
+    const project = await useProjectsStore.getState().createBlankProject({
+      title: 'Audit Konten UMKM 2026',
+      platform: 'Instagram',
+      slideCount: 4,
+    });
+
+    expect(resolveProjectPipelineStage(project)).toBe('drafting');
+
+    const updatedProj = await useProjectsStore.getState().updateProjectPipeline(project.id, {
+      pipelineStage: 'client_review',
+      scheduledDate: '2026-12-05',
+    });
+    expect(updatedProj?.pipelineStage).toBe('client_review');
+    expect(updatedProj?.scheduledDate).toBe('2026-12-05');
+
+    const link = await createOrRefreshReviewLink(updatedProj || project);
+    expect(link.shareToken.startsWith('rev_')).toBe(true);
+    expect(link.slidesSnapshot).toHaveLength(4);
+    expect(link.reviewStatus).toBe('pending');
+
+    const publicView = await fetchPublicReviewByToken(link.shareToken);
+    expect(publicView?.link.projectTitle).toBe('Audit Konten UMKM 2026');
+    expect(publicView?.comments).toHaveLength(0);
+
+    // Client requests revision on Slide 2
+    const revFeedback = await submitPublicReviewFeedback({
+      token: link.shareToken,
+      reviewerName: 'Bu Sari',
+      decision: 'changes_requested',
+      slideIndex: 1,
+      comment: 'Slide 2 mohon dipersingkat bagian contoh angkanya.',
+    });
+    expect(revFeedback.reviewStatus).toBe('changes_requested');
+    expect(revFeedback.comment.slideIndex).toBe(1);
+
+    // Local project pipeline stage automatically updates to revision
+    const afterRev = await useProjectsStore.getState().getProjectById(project.id);
+    expect(afterRev?.pipelineStage).toBe('revision');
+
+    // Creator resolves the comment & client approves
+    await resolveReviewComment(revFeedback.comment.id, true);
+    const approveFeedback = await submitPublicReviewFeedback({
+      token: link.shareToken,
+      reviewerName: 'Bu Sari',
+      decision: 'approved',
+      slideIndex: null,
+      comment: '',
+    });
+    expect(approveFeedback.reviewStatus).toBe('approved');
+
+    const ownerBundles = await listOwnerReviewLinks();
+    expect(ownerBundles).toHaveLength(1);
+    expect(ownerBundles[0].comments).toHaveLength(2);
+    expect(ownerBundles[0].comments[0].isResolved).toBe(true);
+
+    const afterApprove = await useProjectsStore.getState().getProjectById(project.id);
+    expect(afterApprove?.pipelineStage).toBe('approved');
+  });
+
+  it('generates structured Reels/TikTok scripts respecting brand forbidden words, converts Carousel decks to Reels, and persists in Dexie', async () => {
+    const brand: BrandSnapshot = {
+      id: 'brand-cozel-test',
+      name: 'Kedai Arsitek',
+      handle: '@kedaiarsitek',
+      niche: 'Desain Hunian Minimalis',
+      primaryColor: '#111111',
+      secondaryColor: '#FFFFFF',
+      accentColor: '#5B3FD3',
+      headingFont: 'Plus Jakarta Sans',
+      bodyFont: 'Plus Jakarta Sans',
+      toneOfVoice: 'Praktis, jelas, ramah',
+      targetAudience: 'Pasangan muda renovasi rumah',
+      products: ['Konsultasi Denah 1 Jam'],
+      forbiddenWords: ['murah meriah', 'klik link di bio'],
+      description: 'Studio desain hunian tropis efisien.',
+      visualGuidelines: 'Clean editorial',
+    };
+
+    const { draft, usedAI } = await generateVideoScript(
+      {
+        topic: '3 kesalahan tata cahaya ruang tamu sempit',
+        platform: 'reels',
+        durationTarget: '30s',
+        style: 'talking-head',
+        objective: 'Save & DM Konsultasi',
+        ctaGoal: 'Komen DENAH buat cek jadwal konsultasi.',
+      },
+      brand
+    );
+
+    expect(usedAI).toBe(false);
+    expect(draft.hookVariations).toHaveLength(3);
+    expect(draft.scenes.length).toBeGreaterThanOrEqual(4);
+    expect(draft.scenes[0].timeRange.startsWith('00:00 - ')).toBe(true);
+    expect(draft.estimatedDurationSec).toBeGreaterThan(10);
+    expect(draft.caption.toLowerCase()).not.toContain('klik link di bio');
+
+    // Recalculate metrics when editing durations
+    const recalculated = estimateSpeechMetrics(
+      draft.scenes.map((s, idx) => (idx === 0 ? { ...s, durationSec: 4 } : s))
+    );
+    expect(recalculated.scenes[0].timeRange).toBe('00:00 - 00:04');
+    expect(recalculated.scenes[1].timeRange.startsWith('00:04 - ')).toBe(true);
+
+    const saved = await saveVideoScript(draft);
+    const list = await listVideoScripts();
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe(saved.id);
+
+    const csv = formatVideoScriptCsv(saved);
+    expect(csv).toContain('Scene,Timecode,Phase,DurationSec,VisualShot,SpokenAudio,OnScreenText,SFX');
+
+    // 1-click convert existing Carousel project to TikTok script
+    const carousel = await useProjectsStore.getState().createBlankProject({
+      title: 'Checklist Sebelum Bangun Rumah',
+      platform: 'Instagram',
+      slideCount: 5,
+      brand: {
+        ...brand,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    const converted = convertProjectToVideoScript(carousel, { platform: 'tiktok' });
+    expect(converted.platform).toBe('tiktok');
+    expect(converted.sourceProjectId).toBe(carousel.id);
+    expect(converted.scenes).toHaveLength(5);
+    expect(converted.scenes[0].phase).toBe('hook');
+    expect(converted.scenes[4].phase).toBe('cta');
+
+    await deleteVideoScript(saved.id);
+    expect(await listVideoScripts()).toHaveLength(0);
+  });
+});

@@ -1,3 +1,5 @@
+import type { PipelineStage } from './pipeline';
+
 export type AspectRatioKey = '4:5' | '1:1' | '9:16' | 'custom';
 
 export type CarouselThemeStyle =
@@ -206,6 +208,10 @@ export interface Project {
   themeStyle?: CarouselThemeStyle;
   deckBranding?: DeckBrandingConfig;
   status: ProjectStatus;
+  pipelineStage?: PipelineStage;
+  scheduledDate?: string;
+  clientName?: string;
+  reviewShareToken?: string;
   thumbnailDataUrl?: string;
   slides: Slide[];
   caption?: string;

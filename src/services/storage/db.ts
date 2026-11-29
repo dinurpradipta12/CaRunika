@@ -29,6 +29,8 @@ import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { SavedAnalyticsAuditRecord } from '@/types/analytics';
 import type { ContentIdeationTree } from '@/types/ideation';
 import type { ContentPhasingTimelinePlan } from '@/types/phasing';
+import type { ClientReviewCommentRecord, ClientReviewLinkRecord } from '@/types/pipeline';
+import type { VideoScriptRecord } from '@/types/videoScript';
 import type { LocalDraftState } from '@/services/ai/agentSkills';
 
 export interface StoredChatMessage {
@@ -103,6 +105,9 @@ export class CarouselStudioDB extends Dexie {
   chatSessions!: Table<ChatSessionRecord, string>;
   ideationBoards!: Table<SavedIdeationRecord, string>;
   analyticsAudits!: Table<SavedAnalyticsAuditRecord, string>;
+  clientReviewLinks!: Table<ClientReviewLinkRecord, string>;
+  clientReviewComments!: Table<ClientReviewCommentRecord, string>;
+  videoScripts!: Table<VideoScriptRecord, string>;
 
   constructor() {
     super('carousel_studio_v2');
@@ -183,6 +188,26 @@ export class CarouselStudioDB extends Dexie {
       ideationBoards: 'id, ownerId, title, status, updatedAt, createdAt, syncStatus',
       analyticsAudits: 'id, ownerId, kind, platform, updatedAt, createdAt, syncStatus',
     });
+    this.version(6).stores({
+      projects: 'id, ownerId, title, brandId, status, pipelineStage, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+      chatSessions: 'id, ownerId, updatedAt, expiresAt, syncStatus',
+      ideationBoards: 'id, ownerId, title, status, updatedAt, createdAt, syncStatus',
+      analyticsAudits: 'id, ownerId, kind, platform, updatedAt, createdAt, syncStatus',
+      clientReviewLinks: 'id, ownerId, projectId, shareToken, reviewStatus, updatedAt',
+      clientReviewComments: 'id, reviewLinkId, slideIndex, isResolved, createdAt',
+      videoScripts: 'id, ownerId, brandId, platform, pipelineStage, updatedAt, createdAt, syncStatus',
+    });
   }
 }
 
@@ -206,6 +231,9 @@ export async function clearAllLocalData(): Promise<void> {
       db.chatSessions,
       db.ideationBoards,
       db.analyticsAudits,
+      db.clientReviewLinks,
+      db.clientReviewComments,
+      db.videoScripts,
     ],
     async () => {
       await Promise.all([
@@ -223,6 +251,9 @@ export async function clearAllLocalData(): Promise<void> {
         db.chatSessions.clear(),
         db.ideationBoards.clear(),
         db.analyticsAudits.clear(),
+        db.clientReviewLinks.clear(),
+        db.clientReviewComments.clear(),
+        db.videoScripts.clear(),
       ]);
     }
   );

@@ -9,6 +9,9 @@ const DecksPage = lazy(() => import('@/features/decks/DecksPage'));
 const IdeationLibraryPage = lazy(() => import('@/features/ideation/IdeationLibraryPage'));
 const ContentAnalyticsPage = lazy(() => import('@/features/analytics/ContentAnalyticsPage'));
 const BrandWorkspacePage = lazy(() => import('@/features/brands/BrandWorkspacePage'));
+const ContentPipelinePage = lazy(() => import('@/features/pipeline/ContentPipelinePage'));
+const ClientReviewPage = lazy(() => import('@/features/pipeline/ClientReviewPage'));
+const ReelsScriptStudioPage = lazy(() => import('@/features/reels/ReelsScriptStudioPage'));
 const StyleStudioPage = lazy(() => import('@/features/style-studio/StyleStudioPage'));
 const CarouselEditorPage = lazy(() => import('@/features/carousel-editor/CarouselEditorPage'));
 const TextContentEditorPage = lazy(() => import('@/features/text-editor/TextContentEditorPage'));
@@ -71,6 +74,30 @@ export function AppRouter() {
           <WithShell>
             <BrandWorkspacePage />
           </WithShell>
+        }
+      />
+      <Route
+        path="/pipeline"
+        element={
+          <WithShell>
+            <ContentPipelinePage />
+          </WithShell>
+        }
+      />
+      <Route
+        path="/reels"
+        element={
+          <WithShell>
+            <ReelsScriptStudioPage />
+          </WithShell>
+        }
+      />
+      <Route
+        path="/review/:token"
+        element={
+          <Suspense fallback={<PageSkeleton />}>
+            <ClientReviewPage />
+          </Suspense>
         }
       />
       <Route
