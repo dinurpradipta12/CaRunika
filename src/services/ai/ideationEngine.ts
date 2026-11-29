@@ -599,6 +599,8 @@ export function buildLineagePromptForScript(
 ): string {
   const { tree, value, pillar, generic, idea, linkedProducts } = lineage;
   const productNames = linkedProducts.map((p) => `${p.name} (${p.id})`).join(', ') || '-';
+  const isThreads = /threads/i.test(options.platform);
+  const isLinkedIn = /linkedin/i.test(options.platform);
 
   const contextBlock = [
     `KONTEKS LENGKAP DARI BAGAN CONTENT IDEATION (${idea.id}):`,
@@ -619,18 +621,24 @@ export function buildLineagePromptForScript(
     .filter(Boolean)
     .join('\n');
 
+  const formatLabel = isThreads
+    ? 'thread / post Threads (gaya conversational aku/kamu, maks 450 karakter/post, 3-5 cabang atau single post)'
+    : isLinkedIn
+      ? 'post LinkedIn Perspective (180-300 kata, opening tajam, argumen praktisi + 1 langkah nyata besok)'
+      : `script carousel ${options.platform}`;
+
   if (options.mode === 'angles') {
     return [
-      `Tolong jadikan ide "${idea.title}" (${idea.id}) sebagai topik script carousel ${options.platform}.`,
+      `Tolong jadikan ide "${idea.title}" (${idea.id}) sebagai ${formatLabel}.`,
       ``,
       contextBlock,
       ``,
-      `Sebelum men-generate script final, buatkan dulu 3–4 pilihan ANGLE strategis yang cocok dengan alur di atas dan karakter platform ${options.platform} (tampilkan pakai form pilihan interaktif <clarify_form> dengan key angle agar aku tinggal pilih 1 klik sebelum script lengkap dibuat).`,
+      `Sebelum men-generate script final, buatkan dulu 3–4 pilihan ANGLE strategis yang berbeda secara substansi untuk platform ${options.platform} (tampilkan pakai form pilihan interaktif <clarify_form> dengan key angle agar aku tinggal pilih 1 klik sebelum draft lengkap dibuat).`,
     ].join('\n');
   }
 
   return [
-    `Langsung buatkan script carousel ${options.platform} yang lengkap, mendalam, dan siap pakai untuk ide "${idea.title}" (${idea.id}) memakai alur strategi berikut:`,
+    `Langsung buatkan ${formatLabel} yang lengkap, jujur (tanpa klaim/data rekaan), dan siap pakai untuk ide "${idea.title}" (${idea.id}) memakai alur strategi berikut:`,
     ``,
     contextBlock,
   ].join('\n');

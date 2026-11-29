@@ -160,6 +160,12 @@ import { cn } from '@/utils/cn';
 import { createId } from '@/utils/id';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
 import { getTimeGreeting } from '@/utils/time';
+import {
+  detectPreviewModeFromPlatform,
+  payloadToLinkedInText,
+  type LivePreviewMode,
+} from '@/utils/socialTextFormatter';
+import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
 
 const EmbeddedCarouselEditor = lazy(
   () => import('@/features/carousel-editor/CarouselEditorPage')
@@ -469,6 +475,7 @@ export default function CreateHubPage() {
 
   // Right Live Preview state
   const [rightView, setRightView] = useState<RightStageView>('carousel');
+  const [livePreviewMode, setLivePreviewMode] = useState<LivePreviewMode>('carousel');
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
   const [settledAnnouncement, setSettledAnnouncement] = useState('');
 
@@ -1143,7 +1150,11 @@ export default function CreateHubPage() {
       setErrors(res.errors);
       setPreviewData(res.data || null);
       setTotalCsvProjects(res.data ? 1 : 0);
-      if (res.data) setRightView('carousel');
+      if (res.data) {
+        const mode = detectPreviewModeFromPlatform(res.data.project.platform);
+        if (mode !== 'carousel') setLivePreviewMode(mode);
+        setRightView('carousel');
+      }
       return;
     }
 
@@ -1165,7 +1176,11 @@ export default function CreateHubPage() {
       setErrors([...rawCsv.errors, ...built.errors]);
       setPreviewData(built.projects[0] || null);
       setTotalCsvProjects(built.projects.length);
-      if (built.projects[0]) setRightView('carousel');
+      if (built.projects[0]) {
+        const mode = detectPreviewModeFromPlatform(built.projects[0].project.platform);
+        if (mode !== 'carousel') setLivePreviewMode(mode);
+        setRightView('carousel');
+      }
       return;
     }
 
@@ -1174,7 +1189,11 @@ export default function CreateHubPage() {
     setErrors(txtRes.errors);
     setPreviewData(txtRes.data || null);
     setTotalCsvProjects(txtRes.data ? 1 : 0);
-    if (txtRes.data) setRightView('carousel');
+    if (txtRes.data) {
+      const mode = detectPreviewModeFromPlatform(txtRes.data.project.platform);
+      if (mode !== 'carousel') setLivePreviewMode(mode);
+      setRightView('carousel');
+    }
   };
 
   const filteredSlashCommands = useMemo(() => {
@@ -1950,6 +1969,9 @@ export default function CreateHubPage() {
               customWritingStyle: skillsState.customWritingStyle,
               creatorName: displayName,
               roleId: activeRoleId,
+              targetPreviewMode: opts?.localAnglePlatform
+                ? detectPreviewModeFromPlatform(opts.localAnglePlatform)
+                : livePreviewMode,
             });
             const rawReply = await provider.chat(fullTurns, systemPrompt, activeModelOption.model);
             if (activeTurnTokenRef.current !== turnToken) return;
@@ -2022,6 +2044,10 @@ export default function CreateHubPage() {
         preparedPptProjectRef.current = null;
         setEmbeddedEditorProjectId(null);
         setActivePreviewIndex(0);
+        const detectedMode = detectPreviewModeFromPlatform(finalPayload.project.platform);
+        if (detectedMode !== 'carousel') {
+          setLivePreviewMode(detectedMode);
+        }
         setRightView('carousel');
         payload = finalPayload;
         clarifyQuestions = undefined;
@@ -2056,6 +2082,7 @@ export default function CreateHubPage() {
   const handleSelectIdeaForAngles = (lineage: IdeationLineage, platform: string) => {
     activeIdeationIdeaIdRef.current = lineage.idea.id;
     setIdeationMode(false);
+    setLivePreviewMode(detectPreviewModeFromPlatform(platform));
     const prompt = buildLineagePromptForScript(lineage, { platform, mode: 'angles' });
     void handleConversationalChatTurn(prompt, {
       forceScriptMode: true,
@@ -2068,6 +2095,7 @@ export default function CreateHubPage() {
     activeIdeationIdeaIdRef.current = lineage.idea.id;
     setIdeationMode(false);
     activeLocalAngleCtxRef.current = null;
+    setLivePreviewMode(detectPreviewModeFromPlatform(platform));
     const prompt = buildLineagePromptForScript(lineage, { platform, mode: 'direct-script' });
     void handleConversationalChatTurn(prompt, {
       forceScriptMode: true,
@@ -3842,7 +3870,12 @@ export default function CreateHubPage() {
                   ) : null}
                   {previewData ? (
                     <Badge tone="success">
-                      {previewData.slides.length} slides • {previewData.project.title}
+                      {livePreviewMode === 'threads'
+                        ? `${previewData.slides.length} cabang Threads`
+                        : livePreviewMode === 'linkedin'
+                          ? `${payloadToLinkedInText(previewData).wordCount} kata LinkedIn`
+                          : `${previewData.slides.length} slides`}{' '}
+                      • {previewData.project.title}
                     </Badge>
                   ) : (
                     <Badge tone="neutral">Menunggu Script</Badge>
@@ -3903,134 +3936,187 @@ export default function CreateHubPage() {
           {/* Enlarged Live Preview Stage (fills vertical height cleanly without cropping) */}
           <div className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
             {rightView === 'carousel' ? (
-              <section
-                aria-roledescription="carousel"
-                aria-label="Live carousel preview"
-                className="relative flex flex-1 min-h-0 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/70 p-2.5"
-              >
-                {/* Controls precede track in DOM order (modern-web-guidance: carousel) */}
-                <div className="flex shrink-0 items-center justify-between gap-2 pb-1">
-                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                    {renderedPreviewSlides.length > 0 ? (
-                      <>
-                        Slide {activePreviewIndex + 1} / {renderedPreviewSlides.length} •{' '}
-                        <span className="text-[var(--text-muted)]">
-                          {renderedPreviewSlides[activePreviewIndex]?.slide.layout}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-[var(--text-muted)]">
-                        Menunggu script siap • {selectedTemplate.name} ({aspectRatio})
-                      </span>
-                    )}
-                  </span>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      ref={prevButtonRef}
-                      type="button"
-                      aria-label="Previous preview slide"
-                      disabled={
-                        renderedPreviewSlides.length <= 1 ||
-                        (renderedPreviewSlides.length < 3 && activePreviewIndex === 0)
-                      }
-                      onClick={() => handleStepPreview(-1)}
-                      className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-40 cs-focus cursor-pointer"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      ref={nextButtonRef}
-                      type="button"
-                      aria-label="Next preview slide"
-                      disabled={
-                        renderedPreviewSlides.length <= 1 ||
-                        (renderedPreviewSlides.length < 3 &&
-                          activePreviewIndex === renderedPreviewSlides.length - 1)
-                      }
-                      onClick={() => handleStepPreview(1)}
-                      className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-40 cs-focus cursor-pointer"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
+              <>
+                {/* 3-Mode Live Preview Switcher: Carousel Gambar | Threads Teks | LinkedIn Teks */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-0.5">
+                  <div
+                    role="tablist"
+                    aria-label="Mode Live Preview"
+                    className="inline-flex items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[11px]"
+                  >
+                    {(
+                      [
+                        ['carousel', 'Carousel Visual'],
+                        ['threads', 'Threads'],
+                        ['linkedin', 'LinkedIn'],
+                      ] as const
+                    ).map(([modeKey, modeLabel]) => (
+                      <button
+                        key={modeKey}
+                        type="button"
+                        role="tab"
+                        aria-selected={livePreviewMode === modeKey}
+                        onClick={() => setLivePreviewMode(modeKey)}
+                        className={cn(
+                          'rounded-lg px-2.5 py-1 font-medium transition-colors cs-focus cursor-pointer',
+                          livePreviewMode === modeKey
+                            ? 'bg-[var(--surface-primary)] font-semibold text-[var(--text-primary)] shadow-2xs'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        )}
+                      >
+                        {modeLabel}
+                      </button>
+                    ))}
                   </div>
+
+                  <span className="text-[10.5px] text-[var(--text-muted)]">
+                    {livePreviewMode === 'threads'
+                      ? 'Edit & salin per kartu (tanpa gambar)'
+                      : livePreviewMode === 'linkedin'
+                        ? 'Preview teks & simulasi "...selengkapnya"'
+                        : 'Preview visual slide'}
+                  </span>
                 </div>
 
-                {renderedPreviewSlides.length > 0 ? (
-                  <>
-                    <div
-                      ref={previewTrackRef}
-                      tabIndex={0}
-                      role="group"
-                      aria-label="Preview slides"
-                      className="cs-preview-track cs-scroller flex-1 min-h-0 items-stretch"
-                    >
-                      {renderedPreviewSlides.map(({ slide, svgUrl, index }) => (
-                        <div
-                          key={slide.id}
-                          role="group"
-                          aria-roledescription="slide"
-                          aria-label={`${index + 1} of ${renderedPreviewSlides.length}`}
-                          className="flex h-full w-full min-h-0 items-center justify-center overflow-hidden p-1.5"
+                {livePreviewMode === 'carousel' ? (
+                  <section
+                    aria-roledescription="carousel"
+                    aria-label="Live carousel preview"
+                    className="relative flex flex-1 min-h-0 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/70 p-2.5"
+                  >
+                    {/* Controls precede track in DOM order (modern-web-guidance: carousel) */}
+                    <div className="flex shrink-0 items-center justify-between gap-2 pb-1">
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        {renderedPreviewSlides.length > 0 ? (
+                          <>
+                            Slide {activePreviewIndex + 1} / {renderedPreviewSlides.length} •{' '}
+                            <span className="text-[var(--text-muted)]">
+                              {renderedPreviewSlides[activePreviewIndex]?.slide.layout}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">
+                            Menunggu script siap • {selectedTemplate.name} ({aspectRatio})
+                          </span>
+                        )}
+                      </span>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          ref={prevButtonRef}
+                          type="button"
+                          aria-label="Previous preview slide"
+                          disabled={
+                            renderedPreviewSlides.length <= 1 ||
+                            (renderedPreviewSlides.length < 3 && activePreviewIndex === 0)
+                          }
+                          onClick={() => handleStepPreview(-1)}
+                          className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-40 cs-focus cursor-pointer"
                         >
-                          <img
-                            src={svgUrl}
-                            alt={`Preview slide ${index + 1}: ${slide.headline}`}
-                            className="max-h-full max-w-full h-auto w-auto rounded-xl border border-black/15 shadow-sm object-contain"
-                          />
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          ref={nextButtonRef}
+                          type="button"
+                          aria-label="Next preview slide"
+                          disabled={
+                            renderedPreviewSlides.length <= 1 ||
+                            (renderedPreviewSlides.length < 3 &&
+                              activePreviewIndex === renderedPreviewSlides.length - 1)
+                          }
+                          onClick={() => handleStepPreview(1)}
+                          className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-40 cs-focus cursor-pointer"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {renderedPreviewSlides.length > 0 ? (
+                      <>
+                        <div
+                          ref={previewTrackRef}
+                          tabIndex={0}
+                          role="group"
+                          aria-label="Preview slides"
+                          className="cs-preview-track cs-scroller flex-1 min-h-0 items-stretch"
+                        >
+                          {renderedPreviewSlides.map(({ slide, svgUrl, index }) => (
+                            <div
+                              key={slide.id}
+                              role="group"
+                              aria-roledescription="slide"
+                              aria-label={`${index + 1} of ${renderedPreviewSlides.length}`}
+                              className="flex h-full w-full min-h-0 items-center justify-center overflow-hidden p-1.5"
+                            >
+                              <img
+                                src={svgUrl}
+                                alt={`Preview slide ${index + 1}: ${slide.headline}`}
+                                className="max-h-full max-w-full h-auto w-auto rounded-xl border border-black/15 shadow-sm object-contain"
+                              />
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
 
-                    <p className="sr-only" role="status" aria-live="polite">
-                      {settledAnnouncement}
-                    </p>
+                        <p className="sr-only" role="status" aria-live="polite">
+                          {settledAnnouncement}
+                        </p>
 
-                    <nav aria-label="Choose a preview slide" className="shrink-0 pt-1 flex items-center justify-center gap-1">
-                      {renderedPreviewSlides.map(({ slide, index }) => {
-                        const active = index === activePreviewIndex;
-                        return (
-                          <button
-                            key={slide.id}
-                            type="button"
-                            aria-label={`Preview slide ${index + 1}`}
-                            aria-current={active ? 'true' : undefined}
-                            onClick={() => scrollPreviewToSlide(index)}
-                            className="flex h-6 min-w-6 items-center justify-center rounded-full px-1 cs-focus cursor-pointer"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                'block h-2 rounded-full transition-all',
-                                active
-                                  ? 'w-5 border border-[var(--text-primary)] bg-[var(--accent-color)]'
-                                  : 'w-2 bg-[var(--border-color)]'
-                              )}
-                            />
-                          </button>
-                        );
-                      })}
-                    </nav>
-                  </>
+                        <nav aria-label="Choose a preview slide" className="shrink-0 pt-1 flex items-center justify-center gap-1">
+                          {renderedPreviewSlides.map(({ slide, index }) => {
+                            const active = index === activePreviewIndex;
+                            return (
+                              <button
+                                key={slide.id}
+                                type="button"
+                                aria-label={`Preview slide ${index + 1}`}
+                                aria-current={active ? 'true' : undefined}
+                                onClick={() => scrollPreviewToSlide(index)}
+                                className="flex h-6 min-w-6 items-center justify-center rounded-full px-1 cs-focus cursor-pointer"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={cn(
+                                    'block h-2 rounded-full transition-all',
+                                    active
+                                      ? 'w-5 border border-[var(--text-primary)] bg-[var(--accent-color)]'
+                                      : 'w-2 bg-[var(--border-color)]'
+                                  )}
+                                />
+                              </button>
+                            );
+                          })}
+                        </nav>
+                      </>
+                    ) : (
+                      <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/50 p-5 text-center">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-muted)]">
+                          <Layers className="h-4 w-4" />
+                        </div>
+                        <div className="max-w-xs space-y-1">
+                          <p className="text-xs font-semibold text-[var(--text-primary)]">
+                            Live Preview Belum Aktif
+                          </p>
+                          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                            Live Preview akan tampil otomatis setelah script siap dari chat AI Agent atau setelah Anda menempel/upload CSV/TXT.
+                          </p>
+                        </div>
+                        <Badge tone="neutral">
+                          Tema aktif: {selectedTemplate.name} • {aspectRatio}
+                        </Badge>
+                      </div>
+                    )}
+                  </section>
                 ) : (
-                  <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/50 p-5 text-center">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-muted)]">
-                      <Layers className="h-4 w-4" />
-                    </div>
-                    <div className="max-w-xs space-y-1">
-                      <p className="text-xs font-semibold text-[var(--text-primary)]">
-                        Live Preview Belum Aktif
-                      </p>
-                      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                        Live Preview akan tampil otomatis setelah script siap dari chat AI Agent atau setelah Anda menempel/upload CSV/TXT.
-                      </p>
-                    </div>
-                    <Badge tone="neutral">
-                      Tema aktif: {selectedTemplate.name} • {aspectRatio}
-                    </Badge>
-                  </div>
+                  <SocialTextPreview
+                    mode={livePreviewMode}
+                    payload={previewData}
+                    defaultDisplayName={displayName || 'Creator'}
+                    defaultTopicLabel={ideationTree?.mainNiche || 'Content Strategist'}
+                    onChangePayload={(next) => setPreviewData(next)}
+                  />
                 )}
-              </section>
+              </>
             ) : rightView === 'ideation' ? (
               <ContentIdeationBoard
                 tree={ideationTree}
@@ -4061,8 +4147,8 @@ export default function CreateHubPage() {
               />
             )}
 
-            {/* Collapsible Slide Layout & CSV Column Editor when previewData exists on Carousel tab */}
-            {previewData && rightView === 'carousel' ? (
+            {/* Collapsible Slide Layout & CSV Column Editor when previewData exists on Carousel visual mode */}
+            {previewData && rightView === 'carousel' && livePreviewMode === 'carousel' ? (
               <details className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2">
                 <summary className="cursor-pointer text-[11px] font-semibold text-[var(--text-primary)]">
                   Preview &amp; Edit Judul / Layout / Column Mapping (Opsional)
@@ -4150,8 +4236,8 @@ export default function CreateHubPage() {
             ) : null}
           </div>
 
-          {/* Horizontal Theme Gallery + Bottom Fonts/Ratio + Generate CTA (hidden on Content Ideation tab) */}
-          {rightView === 'carousel' ? (
+          {/* Horizontal Theme Gallery + Bottom Fonts/Ratio + Generate CTA (shown only on Carousel Visual mode) */}
+          {rightView === 'carousel' && livePreviewMode === 'carousel' ? (
             <div className="space-y-2 border-t border-[var(--border-color)] pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
