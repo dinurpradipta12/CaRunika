@@ -1861,6 +1861,7 @@ export default function CreateHubPage() {
       localDirectScriptLineage?: IdeationLineage;
       localAnglePlatform?: string;
       localRepurposeSource?: CanonicalCarouselPayload;
+      displayUserText?: string;
     }
   ) => {
     const cleanText = userMessage.trim();
@@ -1900,7 +1901,11 @@ export default function CreateHubPage() {
     setGenerating(true);
     setMessages((prev) => [
       ...prev,
-      { id: createMessageId('u'), role: 'user', text: cleanText },
+      {
+        id: createMessageId('u'),
+        role: 'user',
+        text: opts?.displayUserText?.trim() || cleanText,
+      },
       {
         id: thinkId,
         role: 'assistant',
@@ -2163,6 +2168,7 @@ export default function CreateHubPage() {
       forceScriptMode: true,
       localAngleLineage: lineage,
       localAnglePlatform: platform,
+      displayUserText: `Pilih angle ${platform} untuk ide "${lineage.idea.title}" (${lineage.idea.id}).`,
     });
   };
 
@@ -2176,6 +2182,7 @@ export default function CreateHubPage() {
       forceScriptMode: true,
       localDirectScriptLineage: lineage,
       localAnglePlatform: platform,
+      displayUserText: `Buatkan konten ${platform} untuk ide "${lineage.idea.title}" (${lineage.idea.id}).`,
     });
   };
 
@@ -2188,10 +2195,17 @@ export default function CreateHubPage() {
     activeLocalAngleCtxRef.current = null;
     setLivePreviewMode(detectPreviewModeFromPlatform(targetPlatform));
     const prompt = buildRepurposePromptForPlatform(sourcePayload, targetPlatform);
+    const shortTarget =
+      targetPlatform === 'Threads'
+        ? 'konten Threads'
+        : targetPlatform === 'LinkedIn'
+          ? 'konten LinkedIn'
+          : 'konten Carousel';
     void handleConversationalChatTurn(prompt, {
       forceScriptMode: true,
       localAnglePlatform: targetPlatform,
       localRepurposeSource: sourcePayload,
+      displayUserText: `Ubah materi "${sourcePayload.project.title}" menjadi ${shortTarget}.`,
     });
   };
 
