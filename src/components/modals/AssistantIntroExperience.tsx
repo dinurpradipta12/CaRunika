@@ -56,7 +56,7 @@ export function AssistantIntroProfileCard({
   disabled?: boolean;
   onSubmit: (profile: IntroUserProfileDraft) => void;
 }) {
-  const [nickname, setNickname] = useState(defaultName || '');
+  const [nickname, setNickname] = useState('');
   const [jobRole, setJobRole] = useState('');
   const [selectedGoals, setSelectedGoals] = useState<string[]>([]);
   const [customGoal, setCustomGoal] = useState('');
@@ -105,7 +105,7 @@ export function AssistantIntroProfileCard({
           disabled={disabled}
           value={nickname}
           onChange={(e) => setNickname(e.target.value)}
-          placeholder="Mis. Dinur, Raka, Nadia..."
+          placeholder="Tulis nama panggilanmu..."
           className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
         />
       </label>

@@ -2225,52 +2225,67 @@ export default function CreateHubPage() {
   // Conversational onboarding inside Cozel Assistant chat stream (steps 1 -> 3 before ignition splash)
   const startAssistantIntroInChat = () => {
     if (generating) return;
-    const thinkId = createMessageId('a-intro-think');
-    const highlights = getLatestCozelFeatureHighlights();
-    const featureBullets = highlights
-      .map((item, idx) => `${idx + 1}. **${item.title}** — ${item.description}`)
-      .join('\n');
+    const thinkIntroId = createMessageId('a-intro-think');
 
     setGenerating(true);
     setMessages((prev) => [
       ...prev,
       { id: createMessageId('u'), role: 'user', text: 'Mulai Assistant' },
       {
-        id: thinkId,
+        id: thinkIntroId,
         role: 'assistant',
         kind: 'thinking',
-        label: 'Cozel Assistant sedang menyapa...',
+        label: 'Cozel Assistant sedang menyiapkan perkenalan...',
       },
     ]);
 
     registerTimer(() => {
-      const greetingIntro = [
-        `Halo ${displayName || 'Creator'}! Kenalin, aku **Cozel Assistant** — **aku adalah sahabat anak socmed yang dibuat oleh Kak Dinur**.`,
+      const thinkCardId = createMessageId('a-profile-card-think');
+      const introText = [
+        `Halo! Kenalin, aku **Cozel Assistant** — **aku adalah sahabat anak socmed yang dibuat oleh Kak Dinur**.`,
         ``,
         `Aku bakal nemenin kamu mulai dari riset ide, nulis script Carousel, Threads, hingga LinkedIn yang siap pakai.`,
         ``,
-        `**Fitur terbaru yang sudah aktif & bisa langsung kamu pakai:**`,
-        featureBullets,
-        ``,
-        `Sebelum kita mulai berkarya bareng, kenalan dulu sebentar yuk supaya aku bisa memanggil namamu dengan akrab dan menyesuaikan saranku!`,
+        `Sebelum aku mulai memanggil namamu dan menjelaskan fitur-fitur terbaruku, kita kenalan dulu sebentar yuk!`,
       ].join('\n');
 
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === thinkId
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.id === thinkIntroId
             ? {
-                id: thinkId,
-                role: 'assistant',
-                kind: 'chat',
-                text: greetingIntro,
-                introCard: 'profile',
-                introCardSubmitted: false,
+                id: thinkIntroId,
+                role: 'assistant' as const,
+                kind: 'chat' as const,
+                text: introText,
               }
             : m
-        )
-      );
-      setGenerating(false);
-    }, 650);
+        ),
+        {
+          id: thinkCardId,
+          role: 'assistant' as const,
+          kind: 'thinking' as const,
+          label: 'Menyiapkan kartu perkenalan...',
+        },
+      ]);
+
+      registerTimer(() => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === thinkCardId
+              ? {
+                  id: thinkCardId,
+                  role: 'assistant' as const,
+                  kind: 'chat' as const,
+                  text: '',
+                  introCard: 'profile' as const,
+                  introCardSubmitted: false,
+                }
+              : m
+          )
+        );
+        setGenerating(false);
+      }, 900);
+    }, 1100);
   };
 
   const handleIntroProfileSubmitted = (msgId: string, profile: IntroUserProfileDraft) => {
@@ -2284,7 +2299,11 @@ export default function CreateHubPage() {
       },
     });
 
-    const thinkId = createMessageId('a-api-think');
+    const thinkGreetId = createMessageId('a-greet-think');
+    const highlights = getLatestCozelFeatureHighlights();
+    const featureBullets = highlights
+      .map((item, idx) => `${idx + 1}. **${item.title}** — ${item.description}`)
+      .join('\n');
     const userSummary = `Namaku ${profile.nickname}. Sekarang pekerjaanku sebagai ${profile.jobRole}, dan tujuanku memakai Cozel untuk: ${profile.goals.join(', ')}.`;
 
     setGenerating(true);
@@ -2296,7 +2315,7 @@ export default function CreateHubPage() {
       ),
       { id: createMessageId('u'), role: 'user', text: userSummary },
       {
-        id: thinkId,
+        id: thinkGreetId,
         role: 'assistant',
         kind: 'thinking',
         label: `Mengingat profil ${profile.nickname}...`,
@@ -2304,29 +2323,57 @@ export default function CreateHubPage() {
     ]);
 
     registerTimer(() => {
-      const apiGuideText = [
-        `Senang kenal sama kamu, **${profile.nickname}**! Mulai sekarang aku bakal panggil kamu **${profile.nickname}** dan sesuaikan semua ide & script untuk peran **${profile.jobRole}**.`,
+      const thinkApiId = createMessageId('a-api-think');
+      const greetAndFeaturesText = [
+        `Halo **${profile.nickname}**! Senang banget akhirnya kenalan sama kamu.`,
+        `Mulai sekarang aku bakal panggil kamu **${profile.nickname}** dan sesuaikan semua ide & script untuk peran **${profile.jobRole}**.`,
         ``,
-        `Satu langkah terakhir sebelum kita nyalakan penuh Cozel Assistant: kamu bisa menghubungkan **API Token AI** pilihanmu (Gemini, Groq, OpenRouter, OpenAI, DeepSeek, dll.) supaya respons lebih kencang.`,
-        `Kalau bingung dapat token gratis di mana, cek **https://tokengratis.id/** lewat kartu di bawah — atau kalau mau langsung mulai sekarang, tinggal klik **Lewati dulu** ya!`,
+        `**Ini dia fitur terbaru yang sudah aktif & bisa langsung kamu pakai:**`,
+        featureBullets,
       ].join('\n');
 
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === thinkId
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.id === thinkGreetId
             ? {
-                id: thinkId,
-                role: 'assistant',
-                kind: 'chat',
-                text: apiGuideText,
-                introCard: 'api-setup',
-                introCardSubmitted: false,
+                id: thinkGreetId,
+                role: 'assistant' as const,
+                kind: 'chat' as const,
+                text: greetAndFeaturesText,
               }
             : m
-        )
-      );
-      setGenerating(false);
-    }, 600);
+        ),
+        {
+          id: thinkApiId,
+          role: 'assistant' as const,
+          kind: 'thinking' as const,
+          label: 'Menyiapkan panduan API Token...',
+        },
+      ]);
+
+      registerTimer(() => {
+        const apiGuideText = [
+          `Satu langkah terakhir sebelum kita nyalakan penuh Cozel Assistant: kamu bisa menghubungkan **API Token AI** pilihanmu (Gemini, Groq, OpenRouter, OpenAI, DeepSeek, dll.) supaya respons lebih kencang.`,
+          `Kalau bingung dapat token gratis di mana, cek **https://tokengratis.id/** lewat kartu di bawah — atau kalau mau langsung mulai sekarang, tinggal klik **Lewati dulu** ya!`,
+        ].join('\n');
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === thinkApiId
+              ? {
+                  id: thinkApiId,
+                  role: 'assistant' as const,
+                  kind: 'chat' as const,
+                  text: apiGuideText,
+                  introCard: 'api-setup' as const,
+                  introCardSubmitted: false,
+                }
+              : m
+          )
+        );
+        setGenerating(false);
+      }, 1100);
+    }, 1200);
   };
 
   const handleIntroApiSetupDone = (msgId: string) => {
@@ -3300,16 +3347,18 @@ export default function CreateHubPage() {
                         )}
                       </span>
                       <div className="min-w-0 max-w-[90%] flex-1 space-y-2">
-                        <div
-                          className={cn(
-                            'rounded-2xl rounded-tl-sm border px-3.5 py-2.5 text-xs leading-relaxed shadow-xs',
-                            msg.isError
-                              ? 'border-[var(--danger-color)]/45 bg-[var(--danger-soft)] text-[var(--danger-color)]'
-                              : 'border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]'
-                          )}
-                        >
-                          <FormattedChatText text={msg.text} />
-                        </div>
+                        {msg.text.trim() ? (
+                          <div
+                            className={cn(
+                              'rounded-2xl rounded-tl-sm border px-3.5 py-2.5 text-xs leading-relaxed shadow-xs',
+                              msg.isError
+                                ? 'border-[var(--danger-color)]/45 bg-[var(--danger-soft)] text-[var(--danger-color)]'
+                                : 'border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]'
+                            )}
+                          >
+                            <FormattedChatText text={msg.text} />
+                          </div>
+                        ) : null}
 
                         {!msg.isError && msg.introCard === 'profile' ? (
                           <AssistantIntroProfileCard
