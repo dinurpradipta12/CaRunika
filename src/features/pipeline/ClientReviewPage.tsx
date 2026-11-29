@@ -12,7 +12,7 @@ import { Badge } from '@/components/common/Badge';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { Button } from '@/components/common/Button';
 import {
-  fetchPublicReviewByToken,
+  fetchPublicReviewByTokenDetailed,
   submitPublicReviewFeedback,
 } from '@/services/pipeline/clientReviewService';
 import type {
@@ -20,6 +20,7 @@ import type {
   ClientReviewDecision,
   ClientReviewLinkRecord,
 } from '@/types/pipeline';
+import { classifyDeckChannel } from '@/utils/socialTextFormatter';
 import { formatRelativeDate } from '@/utils/time';
 
 const REVIEWER_NAME_KEY = 'cozel_client_reviewer_name_v1';
@@ -29,6 +30,7 @@ export default function ClientReviewPage() {
 
   const [loading, setLoading] = useState(true);
   const [link, setLink] = useState<ClientReviewLinkRecord | null>(null);
+  const [loadErrorReason, setLoadErrorReason] = useState<string | null>(null);
   const [comments, setComments] = useState<ClientReviewCommentRecord[]>([]);
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [reviewerName, setReviewerName] = useState(() => {
@@ -49,13 +51,15 @@ export default function ClientReviewPage() {
     const load = async () => {
       setLoading(true);
       try {
-        const res = await fetchPublicReviewByToken(token || '');
+        const { result, errorReason } = await fetchPublicReviewByTokenDetailed(token || '');
         if (!active) return;
-        if (res) {
-          setLink(res.link);
-          setComments(res.comments);
+        if (result) {
+          setLink(result.link);
+          setComments(result.comments);
+          setLoadErrorReason(null);
         } else {
           setLink(null);
+          setLoadErrorReason(errorReason || null);
         }
       } finally {
         if (active) setLoading(false);
@@ -126,7 +130,8 @@ export default function ClientReviewPage() {
             Link Review Tidak Tersedia
           </h1>
           <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
-            Tautan review ini mungkin sudah dinonaktifkan, kedaluwarsa, atau belum disinkronkan ke cloud.
+            {loadErrorReason ||
+              'Tautan review ini mungkin sudah dinonaktifkan, kedaluwarsa, atau belum disinkronkan ke cloud.'}
           </p>
         </div>
       </div>
@@ -208,20 +213,62 @@ export default function ClientReviewPage() {
             {currentSlide ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
                 <div className="md:col-span-7">
-                  {currentSlide.svgMarkup ? (
-                    <div
-                      className="mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] shadow-xs"
-                      dangerouslySetInnerHTML={{ __html: currentSlide.svgMarkup }}
-                    />
-                  ) : (
-                    <div
-                      className="flex aspect-[4/5] w-full flex-col justify-center rounded-xl border border-[var(--border-color)] p-6"
-                      style={{ backgroundColor: currentSlide.background || '#FFFFFF' }}
-                    >
-                      <h2 className="text-lg font-bold">{currentSlide.headline}</h2>
-                      <p className="mt-2 whitespace-pre-wrap text-sm">{currentSlide.body}</p>
-                    </div>
-                  )}
+                  {(() => {
+                    const markup = (currentSlide.svgMarkup || '').trim();
+                    const channel = classifyDeckChannel(link.platform);
+
+                    if (markup.startsWith('data:') || markup.startsWith('http') || markup.startsWith('blob:')) {
+                      return (
+                        <div className="mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] shadow-xs">
+                          <img
+                            src={markup}
+                            alt={`Preview Slide ${activeSlideIdx + 1}: ${currentSlide.headline}`}
+                            className="block h-auto w-full object-contain"
+                          />
+                        </div>
+                      );
+                    }
+
+                    if (markup.startsWith('<svg')) {
+                      return (
+                        <div
+                          className="mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] shadow-xs"
+                          dangerouslySetInnerHTML={{ __html: markup }}
+                        />
+                      );
+                    }
+
+                    if (channel === 'threads' || channel === 'linkedin') {
+                      return (
+                        <div className="mx-auto flex w-full max-w-[420px] flex-col gap-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-5 shadow-xs">
+                          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {link.brandName || link.projectTitle}
+                            </span>
+                            <span>
+                              {channel === 'threads' ? `Post ${activeSlideIdx + 1}/${slides.length}` : 'LinkedIn'}
+                            </span>
+                          </div>
+                          <h2 className="text-base font-bold leading-snug text-[var(--text-primary)]">
+                            {currentSlide.headline}
+                          </h2>
+                          <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">
+                            {currentSlide.body}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        className="flex aspect-[4/5] w-full flex-col justify-center rounded-xl border border-[var(--border-color)] p-6"
+                        style={{ backgroundColor: currentSlide.background || '#FFFFFF' }}
+                      >
+                        <h2 className="text-lg font-bold">{currentSlide.headline}</h2>
+                        <p className="mt-2 whitespace-pre-wrap text-sm">{currentSlide.body}</p>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/60 p-3.5 md:col-span-5">

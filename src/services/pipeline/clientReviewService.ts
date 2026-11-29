@@ -54,14 +54,31 @@ export function buildSlideSnapshotsFromProject(project: Project): ClientReviewSl
   }));
 }
 
-async function pushReviewLinkToCloud(record: ClientReviewLinkRecord): Promise<void> {
-  if (!isSupabaseConfigured()) return;
+async function pushReviewLinkToCloud(
+  record: ClientReviewLinkRecord
+): Promise<{ synced: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) {
+    return {
+      synced: false,
+      error: 'Supabase belum dikonfigurasi (cek VITE_SUPABASE_URL / Settings -> AI & Sync).',
+    };
+  }
   try {
     const client = getSupabaseClient();
-    const { user } = await ensureAnonymousSession();
-    if (!client || !user) return;
+    const { user, error: authErr } = await ensureAnonymousSession();
+    if (!client) {
+      return { synced: false, error: 'Client Supabase tidak tersedia.' };
+    }
+    if (!user) {
+      return {
+        synced: false,
+        error: authErr
+          ? `Auth Supabase gagal (${authErr}). Pastikan Anonymous Sign-Ins aktif di Supabase.`
+          : 'Sesi anonim Supabase tidak aktif.',
+      };
+    }
 
-    await client.from('client_review_links').upsert(
+    const { error } = await client.from('client_review_links').upsert(
       {
         id: record.id,
         owner_id: user.id,
@@ -84,15 +101,36 @@ async function pushReviewLinkToCloud(record: ClientReviewLinkRecord): Promise<vo
       },
       { onConflict: 'id' }
     );
-  } catch {
-    // Cloud sync optional until migration 012 is applied
+
+    if (error) {
+      const missingSchema = /relation .*client_review_links.* does not exist|could not find the table/i.test(
+        error.message
+      );
+      return {
+        synced: false,
+        error: missingSchema
+          ? 'Tabel client_review_links belum ada di Supabase. Jalankan SQL Migration 012 & 013 terlebih dahulu.'
+          : `Gagal sync ke Supabase: ${error.message}`,
+      };
+    }
+
+    return { synced: true };
+  } catch (err) {
+    return {
+      synced: false,
+      error: err instanceof Error ? err.message : 'Gagal terhubung ke cloud Supabase.',
+    };
   }
+}
+
+export interface CreateReviewLinkResult extends ClientReviewLinkRecord {
+  cloudSyncError?: string;
 }
 
 export async function createOrRefreshReviewLink(
   project: Project,
   options?: { allowComments?: boolean; expiresInDays?: number }
-): Promise<ClientReviewLinkRecord> {
+): Promise<CreateReviewLinkResult> {
   const activeOwnerId = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
   const now = new Date().toISOString();
 
@@ -105,7 +143,7 @@ export async function createOrRefreshReviewLink(
       ? new Date(Date.now() + options.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
       : existingByProject?.expiresAt;
 
-  const record: ClientReviewLinkRecord = existingByProject
+  const baseRecord: ClientReviewLinkRecord = existingByProject
     ? {
         ...existingByProject,
         projectTitle: project.title,
@@ -119,7 +157,7 @@ export async function createOrRefreshReviewLink(
         hashtags: project.hashtags,
         expiresAt,
         updatedAt: now,
-        syncStatus: isSupabaseConfigured() ? 'synced' : 'local-only',
+        syncStatus: isSupabaseConfigured() ? 'pending' : 'local-only',
       }
     : {
         id: createId('crl'),
@@ -139,12 +177,24 @@ export async function createOrRefreshReviewLink(
         expiresAt,
         createdAt: now,
         updatedAt: now,
-        syncStatus: isSupabaseConfigured() ? 'synced' : 'local-only',
+        syncStatus: isSupabaseConfigured() ? 'pending' : 'local-only',
       };
 
-  await db.clientReviewLinks.put(record);
-  await pushReviewLinkToCloud(record);
-  return record;
+  const cloudResult = await pushReviewLinkToCloud(baseRecord);
+  const finalRecord: ClientReviewLinkRecord = {
+    ...baseRecord,
+    syncStatus: cloudResult.synced
+      ? 'synced'
+      : isSupabaseConfigured()
+        ? 'failed'
+        : 'local-only',
+  };
+
+  await db.clientReviewLinks.put(finalRecord);
+  return {
+    ...finalRecord,
+    cloudSyncError: cloudResult.error,
+  };
 }
 
 export async function listOwnerReviewLinks(): Promise<
@@ -258,12 +308,25 @@ export async function listOwnerReviewLinks(): Promise<
     }));
 }
 
-export async function fetchPublicReviewByToken(token: string): Promise<{
+export interface PublicReviewLookupResult {
   link: ClientReviewLinkRecord;
   comments: ClientReviewCommentRecord[];
-} | null> {
+}
+
+export interface PublicReviewLookupDetailed {
+  result: PublicReviewLookupResult | null;
+  errorReason?: string;
+}
+
+export async function fetchPublicReviewByTokenDetailed(
+  token: string
+): Promise<PublicReviewLookupDetailed> {
   const cleanToken = token.trim();
-  if (!cleanToken) return null;
+  if (!cleanToken) {
+    return { result: null, errorReason: 'Token review kosong atau tidak valid.' };
+  }
+
+  let cloudErrorReason: string | undefined;
 
   if (isSupabaseConfigured()) {
     try {
@@ -272,7 +335,11 @@ export async function fetchPublicReviewByToken(token: string): Promise<{
         const { data, error } = await client.rpc('get_client_review_by_token', {
           p_token: cleanToken,
         });
-        if (!error && data?.found && data.link) {
+        if (error) {
+          cloudErrorReason = /could not find the function|does not exist/i.test(error.message)
+            ? 'Fungsi SQL get_client_review_by_token belum terpasang di Supabase (jalankan Migration 012 & 013).'
+            : `Gagal membaca link dari cloud: ${error.message}`;
+        } else if (data?.found && data.link) {
           const link: ClientReviewLinkRecord = {
             id: data.link.id,
             ownerId: 'public-client-view',
@@ -297,24 +364,43 @@ export async function fetchPublicReviewByToken(token: string): Promise<{
           const comments: ClientReviewCommentRecord[] = Array.isArray(data.comments)
             ? data.comments
             : [];
-          return { link, comments };
+          return { result: { link, comments } };
+        } else {
+          cloudErrorReason =
+            'Link belum tersinkron ke cloud, sudah dinonaktifkan, atau sudah kedaluwarsa. Minta kreator klik "Sync Snapshot" di modal Link Review.';
         }
       }
-    } catch {
-      // Fallback to local Dexie lookup below
+    } catch (err) {
+      cloudErrorReason =
+        err instanceof Error ? err.message : 'Koneksi ke Supabase gagal.';
     }
+  } else {
+    cloudErrorReason =
+      'Cloud Supabase belum aktif pada browser ini sehingga link hanya bisa dibuka di browser pembuatnya.';
   }
 
   const localLink = await db.clientReviewLinks.where('shareToken').equals(cleanToken).first();
-  if (!localLink || !localLink.isActive) return null;
+  if (!localLink) {
+    return { result: null, errorReason: cloudErrorReason };
+  }
+  if (!localLink.isActive) {
+    return { result: null, errorReason: 'Link review ini sudah dinonaktifkan oleh pemiliknya.' };
+  }
   if (localLink.expiresAt && new Date(localLink.expiresAt).getTime() < Date.now()) {
-    return null;
+    return { result: null, errorReason: 'Masa berlaku link review ini sudah habis.' };
   }
   const comments = await db.clientReviewComments
     .where('reviewLinkId')
     .equals(localLink.id)
     .sortBy('createdAt');
-  return { link: localLink, comments };
+  return { result: { link: localLink, comments } };
+}
+
+export async function fetchPublicReviewByToken(
+  token: string
+): Promise<PublicReviewLookupResult | null> {
+  const { result } = await fetchPublicReviewByTokenDetailed(token);
+  return result;
 }
 
 export async function submitPublicReviewFeedback(input: {

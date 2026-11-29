@@ -38,6 +38,7 @@ export function ClientReviewShareModal({
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [linkRecord, setLinkRecord] = useState<ClientReviewLinkRecord | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [comments, setComments] = useState<ClientReviewCommentRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -47,6 +48,7 @@ export function ClientReviewShareModal({
     try {
       const created = await createOrRefreshReviewLink(targetProject);
       setLinkRecord(created);
+      setCloudError(created.cloudSyncError || null);
       await updateProjectPipeline(targetProject.id, {
         reviewShareToken: created.shareToken,
         pipelineStage:
@@ -205,6 +207,18 @@ export function ClientReviewShareModal({
             <p className="text-[11px] text-[var(--danger-color)]">
               Tautan sedang nonaktif. Aktifkan kembali agar klien dapat membuka halaman review.
             </p>
+          ) : null}
+
+          {linkRecord ? (
+            linkRecord.syncStatus === 'synced' ? (
+              <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-700">
+                ✓ Tersinkron ke Cloud — siap dibuka di browser lain atau HP klien.
+              </p>
+            ) : (
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800">
+                ⚠ Belum tersinkron ke Cloud ({cloudError || 'mode lokal saja'}). Link hanya bisa dibuka di browser ini sampai Supabase siap &amp; klik <strong>Sync Snapshot</strong>.
+              </p>
+            )
           ) : null}
         </div>
 

@@ -1,5 +1,10 @@
+import { createElement } from 'react';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
+import ClientReviewPage from '@/features/pipeline/ClientReviewPage';
 import {
+  buildSlideSnapshotsFromProject,
   createOrRefreshReviewLink,
   fetchPublicReviewByToken,
   listOwnerReviewLinks,
@@ -160,5 +165,39 @@ describe('Client Review Link, Content Pipeline & Mode Script Reels/TikTok', () =
 
     await deleteVideoScript(saved.id);
     expect(await listVideoScripts()).toHaveLength(0);
+  });
+
+  it('renders SVG slide data URL as an <img> in ClientReviewPage instead of raw SVG string and reports local-only syncStatus cleanly', async () => {
+    const project = await useProjectsStore.getState().createBlankProject({
+      title: 'Audit Visual Portal',
+      platform: 'Instagram',
+      slideCount: 3,
+    });
+    const snapshots = buildSlideSnapshotsFromProject(project);
+    expect(snapshots[0].svgMarkup?.startsWith('data:image/svg+xml')).toBe(true);
+
+    const link = await createOrRefreshReviewLink(project);
+    expect(link.syncStatus).toBe('local-only');
+    expect(link.cloudSyncError).toBeTruthy();
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: [`/review/${link.shareToken}`] },
+        createElement(
+          Routes,
+          null,
+          createElement(Route, {
+            path: '/review/:token',
+            element: createElement(ClientReviewPage),
+          })
+        )
+      )
+    );
+
+    const previewImg = await screen.findByAltText(/Preview Slide 1:/i);
+    expect(previewImg.tagName).toBe('IMG');
+    expect(previewImg.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
+    expect(screen.queryByText(/data:image\/svg\+xml;charset=utf-8/i)).not.toBeInTheDocument();
   });
 });
