@@ -210,8 +210,10 @@ type AssistantMessage =
       payload?: CanonicalCarouselPayload | null;
       clarifyQuestions?: ClarifyQuestionItem[];
       clarifySubmitted?: boolean;
-      introCard?: 'profile' | 'api-setup';
+      introCard?: 'profile' | 'api-setup' | 'starter-guide';
       introCardSubmitted?: boolean;
+      starterExamplePrompt?: string;
+      starterSlashShortcut?: { command: string; label: string };
       isError?: boolean;
     }
   | {
@@ -2387,6 +2389,119 @@ export default function CreateHubPage() {
     setAssistantIntroOpen(true);
   };
 
+  const handleStarterGuideChoice = (choice: 'carousel' | 'threads' | 'linkedin' | 'ideation') => {
+    if (generating) return;
+    const activeName =
+      introProfileDraft?.nickname || settings.userProfile?.nickname || displayName || 'Creator';
+
+    setBatchMode(false);
+    if (choice === 'ideation') {
+      setIdeationMode(true);
+      setRightView('ideation');
+    } else {
+      setIdeationMode(false);
+      setRightView('carousel');
+      setLivePreviewMode(choice);
+    }
+
+    const guideConfig: Record<
+      'carousel' | 'threads' | 'linkedin' | 'ideation',
+      {
+        userText: string;
+        guideText: string;
+        examplePrompt: string;
+        shortcut: { command: string; label: string };
+      }
+    > = {
+      carousel: {
+        userText: 'Aku mau bikin Carousel Instagram',
+        guideText: [
+          `Siap, **${activeName}**! Panel kanan sudah kuatur ke mode **Live Preview Carousel**. Ini langkah awalnya:`,
+          ``,
+          `1. Tulis **topik**, **target audiens**, dan **jumlah slide / tujuan konten** langsung di kotak chat bawah (atau klik **/brief** biar aku pandu tanya-jawab).`,
+          `2. Script tiap slide bakal langsung muncul di panel **Live Preview Carousel** sebelah kanan — kamu juga bisa ganti tema warna & font di atasnya.`,
+          `3. Kalau sudah pas, klik **Simpan ke Decks** atau **Edit di Canvas Editor** untuk poles visual & export PNG/PPTX.`,
+        ].join('\n'),
+        examplePrompt:
+          'Buatkan carousel Instagram 7 slide tentang kesalahan umum pemula saat mengelola konten brand di media sosial, gaya santai dan praktis',
+        shortcut: { command: '/brief', label: 'Mulai Diskusi Terpandu (/brief)' },
+      },
+      threads: {
+        userText: 'Aku mau bikin konten Threads',
+        guideText: [
+          `Mantap, **${activeName}**! Panel kanan sudah kuatur ke mode **Live Preview Threads**. Begini cara mulainya:`,
+          ``,
+          `1. Tulis **topik atau opini** yang mau dibahas beserta **gaya bahasanya** (misalnya santai aku-kamu, storytelling, atau opini tajam) di kotak chat bawah.`,
+          `2. Aku otomatis memecahnya menjadi **3–5 cabang post berantai** (maksimal 500 karakter per cabang) di panel **Live Preview Threads** sebelah kanan.`,
+          `3. Kamu bisa langsung edit per kartu cabang, klik **Salin Semua** siap tempel, atau simpan ke tab **Threads** di menu **Decks**.`,
+        ].join('\n'),
+        examplePrompt:
+          'Buatkan konten Threads 4 cabang tentang kenapa konten bagus kadang sepi views dan cara memperbaikinya, gaya obrolan santai aku-kamu',
+        shortcut: { command: '/brief', label: 'Mulai Diskusi Terpandu (/brief)' },
+      },
+      linkedin: {
+        userText: 'Aku mau bikin post LinkedIn',
+        guideText: [
+          `Oke, **${activeName}**! Panel kanan sudah kuatur ke mode **Live Preview LinkedIn**. Ini langkah awalnya:`,
+          ``,
+          `1. Tulis **topik / pengalaman kerja**, **insight utama**, dan **audiens profesional** yang ingin disasar di kotak chat bawah.`,
+          `2. Aku susun dengan **hook 2 baris pembuka** sebelum lipatan \`...selengkapnya\` + isi terstruktur & CTA diskusi di panel **Live Preview LinkedIn** sebelah kanan.`,
+          `3. Kamu bisa langsung edit teksnya, pantau jumlah kata, salin siap posting, atau simpan ke tab **LinkedIn** di menu **Decks**.`,
+        ].join('\n'),
+        examplePrompt:
+          'Buatkan post LinkedIn tentang 3 pelajaran penting membangun sistem konten yang konsisten untuk tim social media & founder',
+        shortcut: { command: '/brief', label: 'Mulai Diskusi Terpandu (/brief)' },
+      },
+      ideation: {
+        userText: 'Aku mau riset 100+ ide konten & timeline',
+        guideText: [
+          `Gas, **${activeName}**! Panel kanan sudah kubuka ke papan **Content Ideation 100+ Ide**. Begini langkah awalnya:`,
+          ``,
+          `1. Tulis **niche / bisnis**, **target audiens**, dan **value utama brand** kamu di kotak chat bawah — atau klik tombol **/ideation** di bawah untuk isi form 4 langkah cepat.`,
+          `2. Aku akan menyusun bagan pohon **Content Ideation** (Niche → Pillar → **100+ ide spesifik**) yang bisa kamu klik lagi untuk dipecah lebih dalam.`,
+          `3. Pilih ide favoritmu lalu klik **Susun Phasing & Timeline** untuk membuat jadwal mingguan Week 1–5 lengkap dengan export **PDF HD**.`,
+        ].join('\n'),
+        examplePrompt:
+          'Buatkan bagan Content Ideation untuk bisnis produk lokal target pekerja kantoran usia 22-35 tahun',
+        shortcut: { command: '/ideation', label: 'Buka Panduan /ideation' },
+      },
+    };
+
+    const chosen = guideConfig[choice];
+    const thinkId = createMessageId('a-starter-think');
+
+    setGenerating(true);
+    setMessages((prev) => [
+      ...prev,
+      { id: createMessageId('u'), role: 'user', text: chosen.userText },
+      {
+        id: thinkId,
+        role: 'assistant',
+        kind: 'thinking',
+        label: 'Menyiapkan panduan langkah awal...',
+      },
+    ]);
+
+    registerTimer(() => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === thinkId
+            ? {
+                id: thinkId,
+                role: 'assistant' as const,
+                kind: 'chat' as const,
+                text: chosen.guideText,
+                starterExamplePrompt: chosen.examplePrompt,
+                starterSlashShortcut: chosen.shortcut,
+              }
+            : m
+        )
+      );
+      setGenerating(false);
+      chatTextareaRef.current?.focus();
+    }, 650);
+  };
+
   const handleDrillDownIdea = async (lineage: IdeationLineage) => {
     if (generating || expandingIdeation) return;
     const turnToken = ++activeTurnTokenRef.current;
@@ -3375,6 +3490,154 @@ export default function CreateHubPage() {
                             disabled={generating}
                             onComplete={() => handleIntroApiSetupDone(msg.id)}
                           />
+                        ) : null}
+
+                        {!msg.isError && msg.introCard === 'starter-guide' ? (
+                          <div className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3.5 text-xs shadow-xs">
+                            <p className="font-semibold text-[var(--text-primary)]">
+                              Mau mulai dari mana dulu? Pilih salah satu untuk lihat panduannya:
+                            </p>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() => handleStarterGuideChoice('carousel')}
+                                className="flex items-start gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5 text-left transition-colors hover:border-[var(--editorial-highlight)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cs-focus cursor-pointer"
+                              >
+                                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                                  <InstagramIcon className="h-4 w-4" />
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block font-semibold text-[var(--text-primary)]">
+                                    Carousel Instagram
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
+                                    Slide visual siap edit &amp; export
+                                  </span>
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() => handleStarterGuideChoice('threads')}
+                                className="flex items-start gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5 text-left transition-colors hover:border-[var(--editorial-highlight)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cs-focus cursor-pointer"
+                              >
+                                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                                  <ThreadsIcon className="h-4 w-4" />
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block font-semibold text-[var(--text-primary)]">
+                                    Konten Threads
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
+                                    3–5 cabang santai maks 500 karakter
+                                  </span>
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() => handleStarterGuideChoice('linkedin')}
+                                className="flex items-start gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5 text-left transition-colors hover:border-[var(--editorial-highlight)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cs-focus cursor-pointer"
+                              >
+                                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                                  <LinkedInIcon className="h-4 w-4" />
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block font-semibold text-[var(--text-primary)]">
+                                    Post LinkedIn
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
+                                    Hook profesional &amp; simulasi lipatan
+                                  </span>
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() => handleStarterGuideChoice('ideation')}
+                                className="flex items-start gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5 text-left transition-colors hover:border-[var(--editorial-highlight)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cs-focus cursor-pointer"
+                              >
+                                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                                  <GitBranch className="h-4 w-4" />
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block font-semibold text-[var(--text-primary)]">
+                                    100+ Ide &amp; Timeline
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
+                                    Peta pillar ide + jadwal mingguan
+                                  </span>
+                                </span>
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-color)]/70 pt-2">
+                              <span className="text-[11px] text-[var(--text-muted)]">
+                                Atau langsung pakai pintasan:
+                              </span>
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() => executeSlashCommand('/brief')}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cursor-pointer"
+                              >
+                                <Sparkles className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                <span>/brief</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() => executeSlashCommand('/sample')}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cursor-pointer"
+                              >
+                                <FileText className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                <span>/sample</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() => showPromptAssistantReply('csv', '/prompt')}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cursor-pointer"
+                              >
+                                <Terminal className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                <span>/prompt</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {!msg.isError && (msg.starterExamplePrompt || msg.starterSlashShortcut) ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {msg.starterExamplePrompt ? (
+                              <Button
+                                size="xs"
+                                variant="primary"
+                                disabled={generating}
+                                onClick={() => {
+                                  handleRawInputChange(msg.starterExamplePrompt!);
+                                  chatTextareaRef.current?.focus();
+                                }}
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>Gunakan Contoh Prompt</span>
+                              </Button>
+                            ) : null}
+                            {msg.starterSlashShortcut ? (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                disabled={generating}
+                                onClick={() => executeSlashCommand(msg.starterSlashShortcut!.command)}
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                <span>{msg.starterSlashShortcut.label}</span>
+                              </Button>
+                            ) : null}
+                          </div>
                         ) : null}
 
                         {!msg.isError &&
@@ -5019,7 +5282,8 @@ export default function CreateHubPage() {
               id: createMessageId('a-ready'),
               role: 'assistant',
               kind: 'chat',
-              text: `Mesin Cozel sudah menyala penuh, **${finalName}**! 🎉 Sekarang kamu sudah siap bikin **Carousel**, **Threads**, **LinkedIn**, atau **Content Ideation 100+ Ide**. Mau kita garap konten apa hari ini?`,
+              text: `Cozel sudah siap sepenuhnya, **${finalName}**! 🎉 Pilih dulu mau mulai bikin konten apa di bawah ini, biar aku jelaskan langkah awalnya dan langsung kita kerjakan bareng:`,
+              introCard: 'starter-guide',
             },
           ]);
         }}
