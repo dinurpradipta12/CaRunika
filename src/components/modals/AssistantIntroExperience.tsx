@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
@@ -390,38 +390,50 @@ export function AssistantIntroExperience({
   const completeAssistantIntro = useSettingsStore((s) => s.completeAssistantIntro);
 
   const [splashStage, setSplashStage] = useState<'ignition' | 'welcome'>('ignition');
-  const [ignitionStepIdx, setIgnitionStepIdx] = useState(0);
 
   const resolvedName =
     profile?.nickname?.trim() || settings.userProfile?.nickname || settings.displayName || 'Creator';
 
+  const onCompletedRef = useRef(onCompleted);
+  onCompletedRef.current = onCompleted;
+
+  const resolvedProfileRef = useRef({
+    nickname: resolvedName,
+    jobRole: profile?.jobRole || settings.userProfile?.jobRole || '',
+    goals: profile?.goals || settings.userProfile?.goals || [],
+  });
+  resolvedProfileRef.current = {
+    nickname: resolvedName,
+    jobRole: profile?.jobRole || settings.userProfile?.jobRole || '',
+    goals: profile?.goals || settings.userProfile?.goals || [],
+  };
+
+  const hasSavedIntroRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      hasSavedIntroRef.current = false;
+      return;
+    }
     setSplashStage('ignition');
-    setIgnitionStepIdx(0);
-    const t1 = window.setTimeout(() => setIgnitionStepIdx(1), 700);
-    const t2 = window.setTimeout(() => setIgnitionStepIdx(2), 1400);
-    const t3 = window.setTimeout(() => setSplashStage('welcome'), 2200);
+    const timer = window.setTimeout(() => setSplashStage('welcome'), 1500);
     return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
+      window.clearTimeout(timer);
     };
   }, [open]);
 
   useEffect(() => {
     if (!open || splashStage !== 'welcome') return;
-    void completeAssistantIntro({
-      nickname: resolvedName,
-      jobRole: profile?.jobRole || settings.userProfile?.jobRole || '',
-      goals: profile?.goals || settings.userProfile?.goals || [],
-    });
+    if (!hasSavedIntroRef.current) {
+      hasSavedIntroRef.current = true;
+      void completeAssistantIntro(resolvedProfileRef.current);
+    }
 
     const timer = window.setTimeout(() => {
-      onCompleted();
-    }, 2600);
+      onCompletedRef.current();
+    }, 2200);
     return () => window.clearTimeout(timer);
-  }, [open, splashStage, resolvedName, profile, settings.userProfile, completeAssistantIntro, onCompleted]);
+  }, [open, splashStage, completeAssistantIntro]);
 
   if (!open) return null;
 
@@ -430,7 +442,7 @@ export function AssistantIntroExperience({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Menyalakan Cozel Assistant"
+        aria-label="Mempersiapkan Cozel"
         className="fixed inset-0 z-[110] flex items-center justify-center p-6"
       >
         <motion.div
@@ -438,67 +450,51 @@ export function AssistantIntroExperience({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.35 }}
+          transition={{ duration: 0.3 }}
           className="fixed inset-0 bg-[var(--app-background)]"
         />
 
         {splashStage === 'ignition' ? (
           <motion.div
             key="engine-ignition"
-            initial={{ opacity: 0, scale: 0.9 }}
+            initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 1.06 }}
-            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 flex flex-col items-center justify-center text-center"
+            exit={{ opacity: 0, scale: 1.04 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-10 flex flex-col items-center justify-center text-center will-change-transform"
           >
-            <div className="relative flex h-44 w-44 items-center justify-center">
-              <motion.div
-                animate={{ scale: [0.85, 1.38, 1.6], opacity: [0.55, 0.2, 0] }}
-                transition={{ duration: 1.45, repeat: Infinity, ease: 'easeOut' }}
-                className="absolute inset-0 rounded-full border-2 border-[var(--accent-color)]"
+            <div className="relative flex h-36 w-36 items-center justify-center">
+              <div
+                aria-hidden="true"
+                className="absolute inset-2 rounded-full border-2 border-[var(--border-color)]/40 border-t-[var(--editorial-highlight)] border-r-[var(--accent-color)]/70 animate-spin will-change-transform"
               />
               <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 1.2, repeat: Infinity, ease: 'linear' }}
-                className="absolute inset-2 rounded-full border-2 border-transparent border-t-[var(--editorial-highlight)] border-r-[var(--accent-color)]/60"
-              />
-              <motion.div
-                animate={{ rotate: -360 }}
-                transition={{ duration: 2.1, repeat: Infinity, ease: 'linear' }}
-                className="absolute inset-6 rounded-full border border-dashed border-[var(--border-color)]"
-              />
-              <motion.div
-                initial={{ scale: 0.65, rotate: -120 }}
-                animate={{ scale: [0.65, 1.08, 1], rotate: 0 }}
-                transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-                className="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xl"
+                initial={{ scale: 0.72, rotate: -45 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+                className="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-md will-change-transform"
               >
                 <BrandLogo className="h-12 w-12" />
               </motion.div>
             </div>
 
             <motion.p
-              key={ignitionStepIdx}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28 }}
+              transition={{ delay: 0.12, duration: 0.3 }}
               className="mt-4 text-sm font-medium tracking-tight text-[var(--text-secondary)]"
             >
-              {ignitionStepIdx === 0
-                ? 'Menyalakan Cozel Engine...'
-                : ignitionStepIdx === 1
-                  ? `Mengenali preferensi ${resolvedName}...`
-                  : 'Semua sistem siap.'}
+              Mempersiapkan Cozel...
             </motion.p>
           </motion.div>
         ) : (
           <motion.div
             key="iphone-welcome"
-            onClick={onCompleted}
+            onClick={() => onCompletedRef.current()}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.45 }}
+            transition={{ duration: 0.4 }}
             className="relative z-10 flex cursor-pointer flex-col items-center justify-center px-6 text-center"
             style={{
               background:
