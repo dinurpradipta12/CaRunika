@@ -9,9 +9,9 @@ import { useEditorStore } from '@/stores/useEditorStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 
 describe('Template Layout Engine, Quality Checker & Export Validation', () => {
-  it('supports all 10 modular layouts across all 11 theme styles with zero auto-generated images, aligned bullets, and 9:16 middle-lock expansion', () => {
+  it('supports all 10 modular layouts across all 12 theme styles with zero auto-generated images, aligned bullets, and 9:16 middle-lock expansion', () => {
     expect(LAYOUT_DEFINITIONS).toHaveLength(10);
-    expect(BUILT_IN_TEMPLATES).toHaveLength(11);
+    expect(BUILT_IN_TEMPLATES).toHaveLength(12);
     expect(BUILT_IN_TEMPLATES.map((t) => t.themeStyle)).toEqual([
       'monochrome-ink',
       'obsidian-swiss',
@@ -24,6 +24,7 @@ describe('Template Layout Engine, Quality Checker & Export Validation', () => {
       'midnight-neon',
       'crimson-press',
       'minimalis-manrope',
+      'soft-card-editorial',
     ]);
 
     for (const tpl of BUILT_IN_TEMPLATES) {
@@ -197,6 +198,43 @@ describe('Template Layout Engine, Quality Checker & Export Validation', () => {
         (e) => e.role === 'body' && 'text' in e && e.text.includes('riset audiens')
       )
     ).toBe(true);
+
+    // Verify Soft Plum Story renders 9 slides ordered Cover -> CTA with dynamic anonymized chrome & solid #5B3FD3 final step card
+    const softPlumTpl = BUILT_IN_TEMPLATES.find((t) => t.themeStyle === 'soft-card-editorial')!;
+    expect(softPlumTpl.slides).toHaveLength(9);
+    expect(softPlumTpl.slides[0].layout).toBe('editorial-cover');
+    expect(softPlumTpl.slides[8].layout).toBe('cta-closing');
+    expect(softPlumTpl.palette.background).toBe('#F5F3FA');
+
+    const softListSlide = buildLayoutElements(
+      {
+        headline: 'Tiga langkah membangun ritme tenang...',
+        body: '1. Catat satu masalah nyata\n2. Susun alur cerita\n3. Terbitkan secara berkala',
+        supportingText: 'Bukan tentang bekerja lebih keras.',
+        layout: 'numbered-list',
+        background: '#F5F3FA',
+        imagePrompt: '',
+        elements: [],
+      },
+      {
+        width: 1080,
+        height: 1350,
+        slideIndex: 6,
+        totalSlides: 9,
+        palette: softPlumTpl.palette,
+        headingFont: 'Plus Jakarta Sans',
+        bodyFont: 'Plus Jakarta Sans',
+        themeStyle: 'soft-card-editorial',
+        authorName: 'Studio Rapi',
+        projectTitle: 'Sistem Konten Tenang',
+      }
+    );
+    const stepCard1 = softListSlide.find((e) => e.name === 'List Step Card 1');
+    const stepCard3 = softListSlide.find((e) => e.name === 'List Step Card 3');
+    expect(stepCard1 && 'fill' in stepCard1 ? stepCard1.fill : '').toBe('#FFFFFF');
+    expect(stepCard3 && 'fill' in stepCard3 ? stepCard3.fill : '').toBe('#5B3FD3');
+    expect(softListSlide.some((e) => e.name === 'Top Counter' && 'text' in e && e.text === '07 / 09')).toBe(true);
+    expect(softListSlide.some((e) => e.name === 'Top Header Hashtag' && 'text' in e && e.text === '#SistemKontenTenang')).toBe(true);
 
     // Inline numbered lists ("1. ... 2. ... 3. ...") auto-classify as numbered-list and format left-aligned per line
     const inlineBody =

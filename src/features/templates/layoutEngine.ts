@@ -7480,6 +7480,1755 @@ function buildMinimalisManropeSlide(meta: ResolvedSlideMeta): SlideElement[] {
   }
 }
 
+function buildSoftCardEditorialSlide(meta: ResolvedSlideMeta): SlideElement[] {
+  const {
+    layout,
+    width,
+    height,
+    scale,
+    padX,
+    contentW,
+    headingFont,
+    bodyFont,
+    slideIndex,
+    totalSlides,
+    headline,
+    body,
+    supporting,
+    author,
+    projectTitle,
+    existingImage,
+  } = meta;
+
+  // Distinct Lavender-Plum Editorial Card Palette
+  const ink = '#181626';
+  const mute = '#524E66';
+  const accent = '#5B3FD3';
+  const cardBg = '#FFFFFF';
+  const cardBorder = '#E3DDF5';
+  const softTint = '#EAE5FA';
+  const softLightOnAccent = '#EAE5FA';
+  const sparkleCol = '#C5B8F2';
+  const ruleCol = '#D8D1EE';
+
+  const topLogo = buildSyncedTopLogoElement(meta);
+  const topY = Math.round(52 * scale);
+  const topSafeY = Math.max(Math.round(112 * scale), topLogo.reservedTopY);
+  const footerY = height - Math.round(86 * scale);
+  const bottomSafeY = footerY - Math.round(30 * scale);
+  const availH = Math.max(Math.round(420 * scale), bottomSafeY - topSafeY);
+
+  // Anonymized dynamic hashtag derived strictly from projectTitle
+  const cleanedTagWords = (projectTitle || 'Catatan Karya')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+  const rawTag = `#${cleanedTagWords.join('') || 'CatatanKarya'}`;
+  const hashtagText = rawTag.length > 22 ? rawTag.slice(0, 22) : rawTag;
+
+  const counterText = `${String(slideIndex + 1).padStart(2, '0')} / ${String(Math.max(totalSlides, 1)).padStart(2, '0')}`;
+  const handleText = `@${author.handle}`;
+
+  const footer = buildSyncedFooterBrandingElements({
+    meta,
+    defaultText: handleText,
+    footerY,
+    textColor: accent,
+    fontSize: Math.max(18, Math.round(20 * scale)),
+    fontWeight: 700,
+    lineHeight: 1.25,
+    secondaryWidth: Math.round(160 * scale),
+    maxWidthLeftRight: 0.58,
+  });
+
+  const chromeEls: SlideElement[] = [];
+  if (topLogo.element) chromeEls.push(topLogo.element);
+
+  if (!topLogo.element || topLogo.placement !== 'top-left') {
+    chromeEls.push(
+      makeText({
+        type: 'text',
+        name: 'Top Header Hashtag',
+        role: 'badge',
+        text: hashtagText,
+        x: padX,
+        y: topY,
+        width: Math.round(contentW * 0.65),
+        height: Math.round(32 * scale),
+        fontFamily: bodyFont,
+        fontSize: Math.max(18, Math.round(18 * scale)),
+        fontWeight: 600,
+        letterSpacing: 120,
+        color: accent,
+        zIndex: 25,
+      })
+    );
+  }
+
+  if (!topLogo.element || topLogo.placement !== 'top-right') {
+    chromeEls.push(
+      makeText({
+        type: 'text',
+        name: 'Top Counter',
+        role: 'badge',
+        text: counterText,
+        x: width - padX - Math.round(160 * scale),
+        y: topY,
+        width: Math.round(160 * scale),
+        height: Math.round(32 * scale),
+        fontFamily: bodyFont,
+        fontSize: Math.max(18, Math.round(18 * scale)),
+        fontWeight: 600,
+        letterSpacing: 110,
+        textAlign: 'right',
+        color: mute,
+        zIndex: 25,
+      })
+    );
+  }
+
+  chromeEls.push(...footer.elements);
+
+  if (layout !== 'cta-closing' && slideIndex < totalSlides - 1) {
+    chromeEls.push(
+      makeText({
+        type: 'text',
+        name: 'Footer Swipe Cue',
+        role: 'badge',
+        text: 'GESER →',
+        x: footer.secondaryX,
+        y: footerY,
+        width: Math.round(160 * scale),
+        height: Math.round(34 * scale),
+        fontFamily: bodyFont,
+        fontSize: Math.max(18, Math.round(18 * scale)),
+        fontWeight: 700,
+        letterSpacing: 110,
+        textAlign: footer.secondaryTextAlign,
+        color: accent,
+        zIndex: 25,
+      })
+    );
+  }
+
+  if (layout === 'image-text' && existingImage) {
+    return renderManualPhotoSplitSlide(meta, chromeEls, topSafeY, bottomSafeY);
+  }
+
+  const cardPadX = Math.round(36 * scale);
+  const cardPadY = Math.round(30 * scale);
+  const cardInnerW = contentW - cardPadX * 2;
+
+  switch (layout) {
+    case 'editorial-cover': {
+      // Slide 01 layout: centered white medallion emblem upper-middle, bold multi-line headline + calm lead lower-left
+      const leadCopy =
+        body || supporting || 'Catatan ringkas yang siap diterapkan hari ini.';
+      const headMaxH = Math.round(availH * 0.42);
+      const headFit = fitTextBlock(
+        headline,
+        contentW,
+        headMaxH,
+        Math.round(78 * scale),
+        Math.round(42 * scale),
+        1.06,
+        -25
+      );
+      const bodyFit = fitTextBlock(
+        leadCopy,
+        Math.round(contentW * 0.92),
+        Math.round(availH * 0.16),
+        Math.round(27 * scale),
+        18,
+        1.42
+      );
+
+      const discSize = Math.min(
+        Math.round(340 * scale),
+        Math.max(Math.round(210 * scale), availH - headFit.height - bodyFit.height - Math.round(92 * scale))
+      );
+      const discX = Math.round((width - discSize) / 2);
+      const gapDiscHead = Math.round(44 * scale);
+      const gapHeadBody = Math.round(20 * scale);
+      const groupH = discSize + gapDiscHead + headFit.height + gapHeadBody + bodyFit.height;
+      const startY = topSafeY + Math.max(Math.round(12 * scale), Math.round((availH - groupH) / 2));
+      const discY = startY;
+
+      // Clean geometric layered emblem inside the white circle disc (zero images)
+      const outerBadgeSize = Math.round(discSize * 0.52);
+      const outerBadgeX = Math.round((width - outerBadgeSize) / 2);
+      const outerBadgeY = discY + Math.round((discSize - outerBadgeSize) / 2);
+      const innerStemW = Math.max(8, Math.round(outerBadgeSize * 0.08));
+      const innerStemH = Math.round(outerBadgeSize * 0.44);
+      const headY = discY + discSize + gapDiscHead;
+
+      return [
+        ...chromeEls,
+        makeShape({
+          type: 'circle',
+          name: 'Cover Emblem Disc',
+          role: 'decor',
+          x: discX,
+          y: discY,
+          width: discSize,
+          height: discSize,
+          fill: cardBg,
+          stroke: cardBorder,
+          strokeWidth: 2,
+          zIndex: 6,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Cover Disc Ground Shadow',
+          role: 'decor',
+          x: Math.round((width - discSize * 0.56) / 2),
+          y: discY + Math.round(discSize * 0.82),
+          width: Math.round(discSize * 0.56),
+          height: Math.max(8, Math.round(12 * scale)),
+          fill: softTint,
+          zIndex: 7,
+        }),
+        makeShape({
+          type: 'rect',
+          name: 'Cover Geometric Shield',
+          role: 'decor',
+          x: outerBadgeX,
+          y: outerBadgeY,
+          width: outerBadgeSize,
+          height: outerBadgeSize,
+          borderRadius: Math.round(outerBadgeSize * 0.34),
+          fill: accent,
+          zIndex: 8,
+        }),
+        makeShape({
+          type: 'rect',
+          name: 'Cover Inner Accent Stem',
+          role: 'decor',
+          x: Math.round((width - innerStemW) / 2),
+          y: outerBadgeY + Math.round((outerBadgeSize - innerStemH) / 2),
+          width: innerStemW,
+          height: innerStemH,
+          borderRadius: 6,
+          fill: '#FFFFFF',
+          zIndex: 9,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Cover Inner Leaf Dot',
+          role: 'decor',
+          x: Math.round(width / 2 + innerStemW * 0.4),
+          y: outerBadgeY + Math.round(outerBadgeSize * 0.24),
+          width: Math.round(outerBadgeSize * 0.22),
+          height: Math.round(outerBadgeSize * 0.22),
+          fill: softTint,
+          zIndex: 9,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Cover Sparkle Top Right',
+          role: 'decor',
+          x: discX + discSize + Math.round(36 * scale),
+          y: discY + Math.round(discSize * 0.16),
+          width: Math.round(12 * scale),
+          height: Math.round(12 * scale),
+          fill: sparkleCol,
+          zIndex: 7,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Cover Sparkle Right Accent',
+          role: 'decor',
+          x: discX + discSize + Math.round(48 * scale),
+          y: discY + Math.round(discSize * 0.44),
+          width: Math.round(24 * scale),
+          height: Math.round(24 * scale),
+          fill: accent,
+          zIndex: 7,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Cover Sparkle Bottom Left',
+          role: 'decor',
+          x: Math.max(padX, discX - Math.round(64 * scale)),
+          y: discY + Math.round(discSize * 0.62),
+          width: Math.round(18 * scale),
+          height: Math.round(18 * scale),
+          fill: sparkleCol,
+          zIndex: 7,
+        }),
+        makeText({
+          type: 'heading',
+          name: 'Soft Story Cover Headline',
+          role: 'headline',
+          text: headline,
+          x: padX,
+          y: headY,
+          width: contentW,
+          height: headFit.height,
+          fontFamily: headingFont,
+          fontSize: headFit.fontSize,
+          fontWeight: 800,
+          letterSpacing: -25,
+          lineHeight: 1.06,
+          color: ink,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'paragraph',
+          name: 'Soft Story Cover Lead',
+          role: 'body',
+          text: leadCopy,
+          x: padX,
+          y: headY + headFit.height + gapHeadBody,
+          width: Math.round(contentW * 0.92),
+          height: bodyFit.height,
+          fontFamily: bodyFont,
+          fontSize: bodyFit.fontSize,
+          fontWeight: 400,
+          lineHeight: 1.42,
+          color: mute,
+          zIndex: 12,
+        }),
+      ];
+    }
+
+    case 'editorial-content': {
+      // Slide 02 layout: accent eyebrow kicker + bold headline + row of white tag pills + elevated white card + closing takeaway
+      const kickerText = supporting || 'Pernah gak sih...';
+      const headFit = fitTextBlock(
+        headline,
+        contentW,
+        Math.round(availH * 0.24),
+        Math.round(44 * scale),
+        Math.round(26 * scale),
+        1.14,
+        -15
+      );
+      const pillLabels = ['Fokus', 'Konsisten', 'Terarah'];
+      const sentences = (body || 'Mulai dari satu ide inti agar audiens mudah mengikuti pesanmu.')
+        .split(/(?<=[.!?])\s+/)
+        .filter((s) => s.trim().length > 0);
+      const cardTitle = sentences[0] || headline;
+      const cardBody = sentences.slice(1).join(' ') || body || 'Susun pesan langkah demi langkah agar pembaca nyaman mengikuti.';
+
+      const cardTitleFit = fitTextBlock(
+        cardTitle,
+        cardInnerW,
+        Math.round(availH * 0.14),
+        Math.round(28 * scale),
+        Math.round(20 * scale),
+        1.28
+      );
+      const cardBodyFit = fitTextBlock(
+        cardBody,
+        cardInnerW,
+        Math.round(availH * 0.22),
+        Math.round(24 * scale),
+        18,
+        1.48
+      );
+      const closingLine = 'Satu langkah terukur setiap hari.';
+      const closingFit = fitTextBlock(
+        closingLine,
+        contentW,
+        Math.round(52 * scale),
+        Math.round(30 * scale),
+        Math.round(20 * scale),
+        1.25
+      );
+
+      const kickerH = Math.round(34 * scale);
+      const pillH = Math.round(44 * scale);
+      const cardH = cardPadY + cardTitleFit.height + Math.round(12 * scale) + cardBodyFit.height + cardPadY;
+      const gaps = Math.round(14 * scale) + Math.round(20 * scale) + Math.round(22 * scale) + Math.round(24 * scale);
+      const totalH = kickerH + headFit.height + pillH + cardH + closingFit.height + gaps;
+      let cursorY = topSafeY + Math.max(Math.round(12 * scale), Math.round((availH - totalH) / 2));
+
+      const els: SlideElement[] = [
+        ...chromeEls,
+        makeText({
+          type: 'text',
+          name: 'Story Kicker Lead',
+          role: 'kicker',
+          text: kickerText,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: kickerH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(25 * scale)),
+          fontWeight: 600,
+          color: accent,
+          zIndex: 12,
+        }),
+      ];
+      cursorY += kickerH + Math.round(14 * scale);
+
+      els.push(
+        makeText({
+          type: 'heading',
+          name: 'Story Content Headline',
+          role: 'headline',
+          text: headline,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: headFit.height,
+          fontFamily: headingFont,
+          fontSize: headFit.fontSize,
+          fontWeight: 800,
+          letterSpacing: -15,
+          lineHeight: 1.14,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+      cursorY += headFit.height + Math.round(20 * scale);
+
+      const pillGap = Math.round(14 * scale);
+      const pillW = Math.round((contentW - pillGap * (pillLabels.length - 1)) / pillLabels.length);
+      pillLabels.forEach((label, idx) => {
+        const px = padX + idx * (pillW + pillGap);
+        els.push(
+          makeShape({
+            type: 'rect',
+            name: `Story Pill Chip ${idx + 1}`,
+            role: 'decor',
+            x: px,
+            y: cursorY,
+            width: pillW,
+            height: pillH,
+            borderRadius: Math.round(pillH / 2),
+            fill: cardBg,
+            stroke: cardBorder,
+            strokeWidth: 1.5,
+            zIndex: 8,
+          }),
+          makeText({
+            type: 'text',
+            name: `Story Pill Label ${idx + 1}`,
+            role: 'badge',
+            text: label,
+            x: px + Math.round(10 * scale),
+            y: cursorY + Math.round((pillH - Math.round(26 * scale)) / 2),
+            width: pillW - Math.round(20 * scale),
+            height: Math.round(26 * scale),
+            fontFamily: bodyFont,
+            fontSize: Math.max(18, Math.round(20 * scale)),
+            fontWeight: 600,
+            textAlign: 'center',
+            color: ink,
+            zIndex: 12,
+          })
+        );
+      });
+      cursorY += pillH + Math.round(22 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'Story White Insight Card',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: cardH,
+          borderRadius: Math.round(24 * scale),
+          fill: cardBg,
+          stroke: cardBorder,
+          strokeWidth: 1.5,
+          zIndex: 8,
+        }),
+        makeText({
+          type: 'text',
+          name: 'Story Card Title',
+          role: 'supporting',
+          text: cardTitle,
+          x: padX + cardPadX,
+          y: cursorY + cardPadY,
+          width: cardInnerW,
+          height: cardTitleFit.height,
+          fontFamily: headingFont,
+          fontSize: cardTitleFit.fontSize,
+          fontWeight: 700,
+          lineHeight: 1.28,
+          color: accent,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'paragraph',
+          name: 'Story Card Body',
+          role: 'body',
+          text: cardBody,
+          x: padX + cardPadX,
+          y: cursorY + cardPadY + cardTitleFit.height + Math.round(12 * scale),
+          width: cardInnerW,
+          height: cardBodyFit.height,
+          fontFamily: bodyFont,
+          fontSize: cardBodyFit.fontSize,
+          fontWeight: 400,
+          lineHeight: 1.48,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+      cursorY += cardH + Math.round(24 * scale);
+
+      els.push(
+        makeText({
+          type: 'text',
+          name: 'Story Accent Takeaway',
+          role: 'kicker',
+          text: closingLine,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: closingFit.height,
+          fontFamily: headingFont,
+          fontSize: closingFit.fontSize,
+          fontWeight: 800,
+          color: accent,
+          zIndex: 12,
+        })
+      );
+
+      return els;
+    }
+
+    case 'comparison': {
+      // Slide 03 layout: intro line -> white pill card (before) -> downward arrow -> solid accent banner card (after) -> kicker + bold punchline
+      const [beforeRaw, afterRaw] = splitComparisonParts(body);
+      const introText = supporting || 'Pelan-pelan mulai berpindah...';
+      const introFit = fitTextBlock(
+        introText,
+        contentW,
+        Math.round(availH * 0.1),
+        Math.round(26 * scale),
+        18,
+        1.35
+      );
+      const beforeFit = fitTextBlock(
+        beforeRaw,
+        cardInnerW,
+        Math.round(availH * 0.14),
+        Math.round(25 * scale),
+        18,
+        1.36
+      );
+      const afterFit = fitTextBlock(
+        afterRaw,
+        cardInnerW,
+        Math.round(availH * 0.18),
+        Math.round(25 * scale),
+        18,
+        1.38
+      );
+      const headFit = fitTextBlock(
+        headline,
+        contentW,
+        Math.round(availH * 0.22),
+        Math.round(46 * scale),
+        Math.round(26 * scale),
+        1.14,
+        -20
+      );
+
+      const beforeCardH = beforeFit.height + Math.round(36 * scale);
+      const arrowH = Math.round(42 * scale);
+      const afterCardH = afterFit.height + Math.round(44 * scale);
+      const subKickerH = Math.round(32 * scale);
+      const totalH =
+        introFit.height +
+        Math.round(20 * scale) +
+        beforeCardH +
+        Math.round(12 * scale) +
+        arrowH +
+        Math.round(12 * scale) +
+        afterCardH +
+        Math.round(32 * scale) +
+        subKickerH +
+        Math.round(12 * scale) +
+        headFit.height;
+      let cursorY = topSafeY + Math.max(Math.round(12 * scale), Math.round((availH - totalH) / 2));
+
+      const els: SlideElement[] = [
+        ...chromeEls,
+        makeText({
+          type: 'text',
+          name: 'Compare Intro Line',
+          role: 'body',
+          text: introText,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: introFit.height,
+          fontFamily: bodyFont,
+          fontSize: introFit.fontSize,
+          fontWeight: 400,
+          lineHeight: 1.35,
+          color: ink,
+          zIndex: 12,
+        }),
+      ];
+      cursorY += introFit.height + Math.round(20 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'Compare Before Pill Card',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: beforeCardH,
+          borderRadius: Math.round(20 * scale),
+          fill: cardBg,
+          stroke: cardBorder,
+          strokeWidth: 1.5,
+          zIndex: 8,
+        }),
+        makeText({
+          type: 'paragraph',
+          name: 'Compare Before Copy',
+          role: 'body',
+          text: beforeRaw,
+          x: padX + cardPadX,
+          y: cursorY + Math.round(18 * scale),
+          width: cardInnerW,
+          height: beforeFit.height,
+          fontFamily: bodyFont,
+          fontSize: beforeFit.fontSize,
+          fontWeight: 500,
+          lineHeight: 1.36,
+          color: mute,
+          zIndex: 12,
+        })
+      );
+      cursorY += beforeCardH + Math.round(12 * scale);
+
+      els.push(
+        makeText({
+          type: 'text',
+          name: 'Compare Shift Arrow',
+          role: 'badge',
+          text: '↓',
+          x: padX + Math.round(16 * scale),
+          y: cursorY,
+          width: Math.round(56 * scale),
+          height: arrowH,
+          fontFamily: headingFont,
+          fontSize: Math.max(18, Math.round(36 * scale)),
+          fontWeight: 700,
+          color: accent,
+          zIndex: 12,
+        })
+      );
+      cursorY += arrowH + Math.round(12 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'Compare After Accent Card',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: afterCardH,
+          borderRadius: Math.round(22 * scale),
+          fill: accent,
+          zIndex: 8,
+        }),
+        makeText({
+          type: 'paragraph',
+          name: 'Compare After Copy',
+          role: 'body',
+          text: afterRaw,
+          x: padX + cardPadX,
+          y: cursorY + Math.round(22 * scale),
+          width: cardInnerW,
+          height: afterFit.height,
+          fontFamily: bodyFont,
+          fontSize: afterFit.fontSize,
+          fontWeight: 700,
+          lineHeight: 1.38,
+          color: '#FFFFFF',
+          zIndex: 12,
+        })
+      );
+      cursorY += afterCardH + Math.round(32 * scale);
+
+      els.push(
+        makeText({
+          type: 'text',
+          name: 'Compare Sub Kicker',
+          role: 'kicker',
+          text: 'Poin pentingnya...',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: subKickerH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(24 * scale)),
+          fontWeight: 700,
+          color: accent,
+          zIndex: 12,
+        })
+      );
+      cursorY += subKickerH + Math.round(12 * scale);
+
+      els.push(
+        makeText({
+          type: 'heading',
+          name: 'Compare Punchline Headline',
+          role: 'headline',
+          text: headline,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: headFit.height,
+          fontFamily: headingFont,
+          fontSize: headFit.fontSize,
+          fontWeight: 800,
+          letterSpacing: -20,
+          lineHeight: 1.14,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+
+      return els;
+    }
+
+    case 'image-text':
+    case 'full-image': {
+      // Slide 04 layout: narrative intro paragraph + large elevated white story card with uppercase label + takeaway line
+      const leadHeadFit = fitTextBlock(
+        headline,
+        contentW,
+        Math.round(availH * 0.24),
+        Math.round(32 * scale),
+        Math.round(20 * scale),
+        1.32
+      );
+      const cardCopy =
+        body || 'Saat mencoba menyederhanakan proses, akar masalah justru terlihat jelas ketika kita berani menuliskannya.';
+      const cardCopyFit = fitTextBlock(
+        cardCopy,
+        cardInnerW,
+        Math.round(availH * 0.34),
+        Math.round(25 * scale),
+        18,
+        1.48
+      );
+      const labelText = (supporting || 'CATATAN PROSES').toUpperCase();
+      const labelH = Math.round(30 * scale);
+      const takeawayText = 'Langkah kecil yang konsisten selalu menang.';
+      const takeawayFit = fitTextBlock(
+        takeawayText,
+        contentW,
+        Math.round(64 * scale),
+        Math.round(30 * scale),
+        Math.round(20 * scale),
+        1.25
+      );
+
+      const cardH = cardPadY + labelH + Math.round(16 * scale) + cardCopyFit.height + cardPadY;
+      const totalH = leadHeadFit.height + Math.round(28 * scale) + cardH + Math.round(28 * scale) + takeawayFit.height;
+      let cursorY = topSafeY + Math.max(Math.round(12 * scale), Math.round((availH - totalH) / 2));
+
+      return [
+        ...chromeEls,
+        makeText({
+          type: 'heading',
+          name: 'Narrative Lead Headline',
+          role: 'headline',
+          text: headline,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: leadHeadFit.height,
+          fontFamily: headingFont,
+          fontSize: leadHeadFit.fontSize,
+          fontWeight: 700,
+          lineHeight: 1.32,
+          color: ink,
+          zIndex: 12,
+        }),
+        makeShape({
+          type: 'rect',
+          name: 'Story Feature White Card',
+          role: 'decor',
+          x: padX,
+          y: (cursorY += leadHeadFit.height + Math.round(28 * scale)),
+          width: contentW,
+          height: cardH,
+          borderRadius: Math.round(24 * scale),
+          fill: cardBg,
+          stroke: cardBorder,
+          strokeWidth: 1.5,
+          zIndex: 8,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Story Card Accent Marker',
+          role: 'decor',
+          x: padX + cardPadX,
+          y: cursorY + cardPadY + Math.round(6 * scale),
+          width: Math.round(16 * scale),
+          height: Math.round(16 * scale),
+          fill: accent,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'text',
+          name: 'Story Card Uppercase Label',
+          role: 'badge',
+          text: labelText,
+          x: padX + cardPadX + Math.round(28 * scale),
+          y: cursorY + cardPadY,
+          width: cardInnerW - Math.round(28 * scale),
+          height: labelH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(18 * scale)),
+          fontWeight: 700,
+          letterSpacing: 130,
+          textTransform: 'uppercase',
+          color: accent,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'paragraph',
+          name: 'Story Card Narrative Body',
+          role: 'body',
+          text: cardCopy,
+          x: padX + cardPadX,
+          y: cursorY + cardPadY + labelH + Math.round(16 * scale),
+          width: cardInnerW,
+          height: cardCopyFit.height,
+          fontFamily: bodyFont,
+          fontSize: cardCopyFit.fontSize,
+          fontWeight: 400,
+          lineHeight: 1.48,
+          color: ink,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'text',
+          name: 'Story Bottom Takeaway',
+          role: 'kicker',
+          text: takeawayText,
+          x: padX,
+          y: cursorY + cardH + Math.round(28 * scale),
+          width: contentW,
+          height: takeawayFit.height,
+          fontFamily: headingFont,
+          fontSize: takeawayFit.fontSize,
+          fontWeight: 800,
+          color: accent,
+          zIndex: 12,
+        }),
+      ];
+    }
+
+    case 'big-typography': {
+      // Slide 05 layout: short intro -> solid deep accent banner quote card -> explanation paragraph -> white reflection card
+      const introCopy = supporting || 'Satu hal yang sering terlewat...';
+      const introFit = fitTextBlock(introCopy, contentW, Math.round(availH * 0.1), Math.round(26 * scale), 18, 1.35);
+      const quoteFit = fitTextBlock(
+        headline,
+        cardInnerW,
+        Math.round(availH * 0.28),
+        Math.round(40 * scale),
+        Math.round(24 * scale),
+        1.18,
+        -15
+      );
+      const midBody = body || 'Saat semuanya disederhanakan ke satu alur yang jelas, hasilnya bertahan jauh lebih lama.';
+      const midFit = fitTextBlock(midBody, contentW, Math.round(availH * 0.18), Math.round(25 * scale), 18, 1.44);
+      const calloutText = 'Bukan karena kurang mampu, tapi karena belum punya ritmenya.';
+      const calloutFit = fitTextBlock(calloutText, cardInnerW, Math.round(availH * 0.14), Math.round(24 * scale), 18, 1.38);
+
+      const bannerPadY = Math.round(32 * scale);
+      const quoteMarkH = Math.round(36 * scale);
+      const bannerH = bannerPadY + quoteMarkH + Math.round(6 * scale) + quoteFit.height + bannerPadY;
+      const calloutCardH = Math.round(36 * scale) + calloutFit.height;
+      const totalH =
+        introFit.height +
+        Math.round(22 * scale) +
+        bannerH +
+        Math.round(26 * scale) +
+        midFit.height +
+        Math.round(22 * scale) +
+        calloutCardH;
+      let cursorY = topSafeY + Math.max(Math.round(12 * scale), Math.round((availH - totalH) / 2));
+
+      const els: SlideElement[] = [
+        ...chromeEls,
+        makeText({
+          type: 'text',
+          name: 'Display Banner Intro',
+          role: 'kicker',
+          text: introCopy,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: introFit.height,
+          fontFamily: bodyFont,
+          fontSize: introFit.fontSize,
+          fontWeight: 500,
+          color: mute,
+          zIndex: 12,
+        }),
+      ];
+      cursorY += introFit.height + Math.round(22 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'Display Accent Quote Banner',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: bannerH,
+          borderRadius: Math.round(24 * scale),
+          fill: accent,
+          zIndex: 8,
+        }),
+        makeText({
+          type: 'text',
+          name: 'Display Banner Quote Mark',
+          role: 'badge',
+          text: '“',
+          x: padX + cardPadX,
+          y: cursorY + bannerPadY - Math.round(6 * scale),
+          width: Math.round(48 * scale),
+          height: quoteMarkH,
+          fontFamily: headingFont,
+          fontSize: Math.round(48 * scale),
+          fontWeight: 800,
+          color: softLightOnAccent,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'heading',
+          name: 'Display Banner Statement',
+          role: 'headline',
+          text: headline,
+          x: padX + cardPadX,
+          y: cursorY + bannerPadY + quoteMarkH + Math.round(6 * scale),
+          width: cardInnerW,
+          height: quoteFit.height,
+          fontFamily: headingFont,
+          fontSize: quoteFit.fontSize,
+          fontWeight: 800,
+          letterSpacing: -15,
+          lineHeight: 1.18,
+          color: '#FFFFFF',
+          zIndex: 12,
+        })
+      );
+      cursorY += bannerH + Math.round(26 * scale);
+
+      els.push(
+        makeText({
+          type: 'paragraph',
+          name: 'Display Middle Explanation',
+          role: 'body',
+          text: midBody,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: midFit.height,
+          fontFamily: bodyFont,
+          fontSize: midFit.fontSize,
+          fontWeight: 400,
+          lineHeight: 1.44,
+          color: mute,
+          zIndex: 12,
+        })
+      );
+      cursorY += midFit.height + Math.round(22 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'Display Bottom White Callout',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: calloutCardH,
+          borderRadius: Math.round(20 * scale),
+          fill: cardBg,
+          stroke: cardBorder,
+          strokeWidth: 1.5,
+          zIndex: 8,
+        }),
+        makeText({
+          type: 'text',
+          name: 'Display Callout Text',
+          role: 'supporting',
+          text: calloutText,
+          x: padX + cardPadX,
+          y: cursorY + Math.round(18 * scale),
+          width: cardInnerW,
+          height: calloutFit.height,
+          fontFamily: bodyFont,
+          fontSize: calloutFit.fontSize,
+          fontWeight: 700,
+          lineHeight: 1.38,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+
+      return els;
+    }
+
+    case 'statistics': {
+      // Slide 06 layout: accent kicker -> bold headline -> white card with left circular #5B3FD3 badge -> commentary -> bold accent teaser ->
+      const kickerCopy = supporting || 'Dari situ kita belajar...';
+      const kickerH = Math.round(34 * scale);
+      const headFit = fitTextBlock(
+        headline,
+        contentW,
+        Math.round(availH * 0.24),
+        Math.round(44 * scale),
+        Math.round(26 * scale),
+        1.14,
+        -20
+      );
+      const metricMatch = headline.match(/(\d+(?:[.,]\d+)?%|\d+\s*[xX+]|\d{1,3})/);
+      const badgeToken = metricMatch?.[1]?.trim() || '?';
+      const circleD = Math.round(76 * scale);
+      const cardTextW = cardInnerW - circleD - Math.round(22 * scale);
+      const cardQuestion =
+        body.split(/(?<=[.!?])\s+/)[0] || 'Apa satu langkah paling sederhana untuk memulai hari ini?';
+      const cardQuestionFit = fitTextBlock(
+        cardQuestion,
+        cardTextW,
+        Math.round(availH * 0.16),
+        Math.round(25 * scale),
+        18,
+        1.34
+      );
+      const commentBody = body || 'Perubahan kecil yang dilakukan terus-menerus memberi dampak jauh lebih besar.';
+      const bodyFit = fitTextBlock(
+        commentBody,
+        contentW,
+        Math.round(availH * 0.16),
+        Math.round(25 * scale),
+        18,
+        1.45
+      );
+      const teaserText = 'Sekarang saatnya eksekusi... →';
+      const teaserH = Math.round(38 * scale);
+
+      const boxH = Math.max(circleD + Math.round(32 * scale), cardQuestionFit.height + Math.round(40 * scale));
+      const totalH =
+        kickerH +
+        Math.round(14 * scale) +
+        headFit.height +
+        Math.round(26 * scale) +
+        boxH +
+        Math.round(24 * scale) +
+        bodyFit.height +
+        Math.round(20 * scale) +
+        teaserH;
+      let cursorY = topSafeY + Math.max(Math.round(12 * scale), Math.round((availH - totalH) / 2));
+
+      const els: SlideElement[] = [
+        ...chromeEls,
+        makeText({
+          type: 'text',
+          name: 'Stats Eyebrow Kicker',
+          role: 'kicker',
+          text: kickerCopy,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: kickerH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(24 * scale)),
+          fontWeight: 700,
+          color: accent,
+          zIndex: 12,
+        }),
+      ];
+      cursorY += kickerH + Math.round(14 * scale);
+
+      els.push(
+        makeText({
+          type: 'heading',
+          name: 'Stats Highlight Headline',
+          role: 'headline',
+          text: headline,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: headFit.height,
+          fontFamily: headingFont,
+          fontSize: headFit.fontSize,
+          fontWeight: 800,
+          letterSpacing: -20,
+          lineHeight: 1.14,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+      cursorY += headFit.height + Math.round(26 * scale);
+
+      const badgeX = padX + Math.round(24 * scale);
+      const badgeY = cursorY + Math.round((boxH - circleD) / 2);
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'Stats White Feature Card',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: boxH,
+          borderRadius: Math.round(22 * scale),
+          fill: cardBg,
+          stroke: cardBorder,
+          strokeWidth: 1.5,
+          zIndex: 8,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Stats Metric Circle',
+          role: 'decor',
+          x: badgeX,
+          y: badgeY,
+          width: circleD,
+          height: circleD,
+          fill: accent,
+          zIndex: 10,
+        }),
+        makeText({
+          type: 'text',
+          name: 'Stats Circle Token',
+          role: 'badge',
+          text: badgeToken,
+          x: badgeX + Math.round(4 * scale),
+          y: badgeY + Math.round((circleD - Math.round(32 * scale)) / 2),
+          width: circleD - Math.round(8 * scale),
+          height: Math.round(32 * scale),
+          fontFamily: headingFont,
+          fontSize: Math.max(18, Math.round(badgeToken.length > 3 ? 22 * scale : 30 * scale)),
+          fontWeight: 800,
+          textAlign: 'center',
+          color: '#FFFFFF',
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'paragraph',
+          name: 'Stats Feature Callout',
+          role: 'supporting',
+          text: cardQuestion,
+          x: badgeX + circleD + Math.round(22 * scale),
+          y: cursorY + Math.round((boxH - cardQuestionFit.height) / 2),
+          width: cardTextW,
+          height: cardQuestionFit.height,
+          fontFamily: bodyFont,
+          fontSize: cardQuestionFit.fontSize,
+          fontWeight: 700,
+          lineHeight: 1.34,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+      cursorY += boxH + Math.round(24 * scale);
+
+      els.push(
+        makeText({
+          type: 'paragraph',
+          name: 'Stats Explanation Body',
+          role: 'body',
+          text: commentBody,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: bodyFit.height,
+          fontFamily: bodyFont,
+          fontSize: bodyFit.fontSize,
+          fontWeight: 400,
+          lineHeight: 1.45,
+          color: mute,
+          zIndex: 12,
+        })
+      );
+      cursorY += bodyFit.height + Math.round(20 * scale);
+
+      els.push(
+        makeText({
+          type: 'text',
+          name: 'Stats Accent Teaser',
+          role: 'kicker',
+          text: teaserText,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: teaserH,
+          fontFamily: headingFont,
+          fontSize: Math.max(18, Math.round(29 * scale)),
+          fontWeight: 800,
+          color: accent,
+          zIndex: 12,
+        })
+      );
+
+      return els;
+    }
+
+    case 'numbered-list': {
+      // Slide 07 layout: subtle note -> bold headline -> stacked pill cards (1..N-1 white, final N in solid #5B3FD3)
+      const items = extractListPoints(body).slice(0, 4);
+      const topNote = supporting || 'Bukan sekadar menambah jam kerja tanpa arah.';
+      const noteFit = fitTextBlock(
+        topNote,
+        contentW,
+        Math.round(availH * 0.1),
+        Math.round(23 * scale),
+        18,
+        1.32
+      );
+      const headFit = fitTextBlock(
+        headline,
+        contentW,
+        Math.round(availH * 0.15),
+        Math.round(44 * scale),
+        Math.round(26 * scale),
+        1.14,
+        -20
+      );
+
+      const listGap = Math.round(14 * scale);
+      const closingNote = 'Ritme yang tenang selalu lebih tahan lama daripada langkah tergesa.';
+      const closingFit = fitTextBlock(
+        closingNote,
+        contentW,
+        Math.round(availH * 0.12),
+        Math.round(23 * scale),
+        18,
+        1.42
+      );
+
+      const fixedVertical =
+        noteFit.height +
+        Math.round(14 * scale) +
+        headFit.height +
+        Math.round(22 * scale) +
+        Math.round(22 * scale) +
+        closingFit.height;
+      const budgetForCards = Math.max(Math.round(220 * scale), availH - fixedVertical - Math.round(16 * scale));
+      const perCardMaxH = Math.floor((budgetForCards - listGap * Math.max(0, items.length - 1)) / Math.max(1, items.length));
+
+      const circleD = Math.round(48 * scale);
+      const textXOffset = Math.round(24 * scale) + circleD + Math.round(20 * scale);
+      const itemW = contentW - textXOffset - Math.round(24 * scale);
+
+      const measuredItems = items.map((itemText) => {
+        const fit = fitTextBlock(
+          itemText,
+          itemW,
+          Math.max(Math.round(44 * scale), perCardMaxH - Math.round(28 * scale)),
+          Math.round(26 * scale),
+          18,
+          1.34
+        );
+        const cardH = Math.max(circleD + Math.round(28 * scale), fit.height + Math.round(30 * scale));
+        return { text: itemText, fit, cardH };
+      });
+
+      const cardsTotalH =
+        measuredItems.reduce((acc, m) => acc + m.cardH, 0) +
+        listGap * Math.max(0, measuredItems.length - 1);
+      const totalH = fixedVertical + cardsTotalH;
+      let cursorY = topSafeY + Math.max(Math.round(10 * scale), Math.round((availH - totalH) / 2));
+
+      const els: SlideElement[] = [
+        ...chromeEls,
+        makeText({
+          type: 'text',
+          name: 'List Top Subtle Note',
+          role: 'kicker',
+          text: topNote,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: noteFit.height,
+          fontFamily: bodyFont,
+          fontSize: noteFit.fontSize,
+          fontWeight: 500,
+          lineHeight: 1.32,
+          color: mute,
+          zIndex: 12,
+        }),
+      ];
+      cursorY += noteFit.height + Math.round(14 * scale);
+
+      els.push(
+        makeText({
+          type: 'heading',
+          name: 'List Main Headline',
+          role: 'headline',
+          text: headline,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: headFit.height,
+          fontFamily: headingFont,
+          fontSize: headFit.fontSize,
+          fontWeight: 800,
+          letterSpacing: -20,
+          lineHeight: 1.14,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+      cursorY += headFit.height + Math.round(22 * scale);
+
+      measuredItems.forEach((m, idx) => {
+        const isLastHighlight = idx === measuredItems.length - 1;
+        const rowFill = isLastHighlight ? accent : cardBg;
+        const circleFill = isLastHighlight ? '#FFFFFF' : softTint;
+        const textFill = isLastHighlight ? '#FFFFFF' : ink;
+        const circleX = padX + Math.round(24 * scale);
+        const circleY = cursorY + Math.round((m.cardH - circleD) / 2);
+
+        els.push(
+          makeShape({
+            type: 'rect',
+            name: `List Step Card ${idx + 1}`,
+            role: 'decor',
+            x: padX,
+            y: cursorY,
+            width: contentW,
+            height: m.cardH,
+            borderRadius: Math.round(20 * scale),
+            fill: rowFill,
+            stroke: isLastHighlight ? undefined : cardBorder,
+            strokeWidth: isLastHighlight ? undefined : 1.5,
+            zIndex: 8,
+          }),
+          makeShape({
+            type: 'circle',
+            name: `List Step Circle ${idx + 1}`,
+            role: 'decor',
+            x: circleX,
+            y: circleY,
+            width: circleD,
+            height: circleD,
+            fill: circleFill,
+            zIndex: 10,
+          }),
+          makeText({
+            type: 'text',
+            name: `List Step Number ${idx + 1}`,
+            role: 'badge',
+            text: `${idx + 1}`,
+            x: circleX + Math.round(4 * scale),
+            y: circleY + Math.round((circleD - Math.round(24 * scale)) / 2),
+            width: circleD - Math.round(8 * scale),
+            height: Math.round(24 * scale),
+            fontFamily: headingFont,
+            fontSize: Math.max(18, Math.round(20 * scale)),
+            fontWeight: 800,
+            textAlign: 'center',
+            color: accent,
+            zIndex: 12,
+          }),
+          makeText({
+            type: 'paragraph',
+            name: `List Item ${idx + 1}`,
+            role: 'body',
+            text: m.text,
+            x: padX + textXOffset,
+            y: cursorY + Math.round((m.cardH - m.fit.height) / 2),
+            width: itemW,
+            height: m.fit.height,
+            fontFamily: bodyFont,
+            fontSize: m.fit.fontSize,
+            fontWeight: 700,
+            lineHeight: 1.34,
+            color: textFill,
+            zIndex: 12,
+          })
+        );
+        cursorY += m.cardH + listGap;
+      });
+
+      cursorY += Math.round(8 * scale);
+      els.push(
+        makeText({
+          type: 'paragraph',
+          name: 'List Bottom Reflection',
+          role: 'body',
+          text: closingNote,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: closingFit.height,
+          fontFamily: bodyFont,
+          fontSize: closingFit.fontSize,
+          fontWeight: 500,
+          lineHeight: 1.42,
+          color: mute,
+          zIndex: 12,
+        })
+      );
+
+      return els;
+    }
+
+    case 'quote': {
+      // Slide 08 layout: lead sentence -> large pure white rounded reflection card with uppercase label, quote body & bold accent closer
+      const leadCopy = 'Berhenti memaksa semuanya selesai sekaligus.';
+      const leadFit = fitTextBlock(leadCopy, contentW, Math.round(availH * 0.1), Math.round(25 * scale), 18, 1.35);
+      const labelText = (supporting || 'REFLEKSI').toUpperCase();
+      const labelH = Math.round(30 * scale);
+      const quoteFit = fitTextBlock(
+        headline,
+        cardInnerW,
+        Math.round(availH * 0.34),
+        Math.round(36 * scale),
+        Math.round(22 * scale),
+        1.32,
+        -10
+      );
+      const closerCopy = body || 'Beri ruang untuk berproses sebelum melangkah lagi.';
+      const closerFit = fitTextBlock(
+        closerCopy,
+        cardInnerW,
+        Math.round(availH * 0.16),
+        Math.round(25 * scale),
+        18,
+        1.4
+      );
+
+      const boxPadY = Math.round(36 * scale);
+      const cardH =
+        boxPadY +
+        labelH +
+        Math.round(20 * scale) +
+        quoteFit.height +
+        Math.round(26 * scale) +
+        closerFit.height +
+        boxPadY;
+      const totalH = leadFit.height + Math.round(28 * scale) + cardH;
+      let cursorY = topSafeY + Math.max(Math.round(12 * scale), Math.round((availH - totalH) / 2));
+
+      const els: SlideElement[] = [
+        ...chromeEls,
+        makeText({
+          type: 'text',
+          name: 'Quote Top Lead',
+          role: 'kicker',
+          text: leadCopy,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: leadFit.height,
+          fontFamily: bodyFont,
+          fontSize: leadFit.fontSize,
+          fontWeight: 500,
+          color: mute,
+          zIndex: 12,
+        }),
+      ];
+      cursorY += leadFit.height + Math.round(28 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'Quote White Reflection Card',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: cardH,
+          borderRadius: Math.round(26 * scale),
+          fill: cardBg,
+          stroke: cardBorder,
+          strokeWidth: 1.5,
+          zIndex: 8,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'Quote Card Accent Dot',
+          role: 'decor',
+          x: padX + cardPadX,
+          y: cursorY + boxPadY + Math.round(6 * scale),
+          width: Math.round(16 * scale),
+          height: Math.round(16 * scale),
+          fill: accent,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'text',
+          name: 'Quote Card Label',
+          role: 'badge',
+          text: labelText,
+          x: padX + cardPadX + Math.round(28 * scale),
+          y: cursorY + boxPadY,
+          width: cardInnerW - Math.round(28 * scale),
+          height: labelH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(18 * scale)),
+          fontWeight: 700,
+          letterSpacing: 140,
+          textTransform: 'uppercase',
+          color: accent,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'heading',
+          name: 'Quote Card Body',
+          role: 'headline',
+          text: headline,
+          x: padX + cardPadX,
+          y: cursorY + boxPadY + labelH + Math.round(20 * scale),
+          width: cardInnerW,
+          height: quoteFit.height,
+          fontFamily: headingFont,
+          fontSize: quoteFit.fontSize,
+          fontWeight: 600,
+          letterSpacing: -10,
+          lineHeight: 1.32,
+          color: ink,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'paragraph',
+          name: 'Quote Card Accent Closer',
+          role: 'body',
+          text: closerCopy,
+          x: padX + cardPadX,
+          y: cursorY + boxPadY + labelH + Math.round(20 * scale) + quoteFit.height + Math.round(26 * scale),
+          width: cardInnerW,
+          height: closerFit.height,
+          fontFamily: bodyFont,
+          fontSize: closerFit.fontSize,
+          fontWeight: 700,
+          lineHeight: 1.4,
+          color: accent,
+          zIndex: 12,
+        })
+      );
+
+      return els;
+    }
+
+    case 'cta-closing':
+    default: {
+      // Slide 09 layout: lead-in line + solid #5B3FD3 core thesis card + accent transition + crisp CTA message + hairline divider + dynamic sign-off
+      const leadInText = supporting || 'Karena pada akhirnya, berkarya adalah';
+      const leadInFit = fitTextBlock(leadInText, contentW, Math.round(availH * 0.1), Math.round(26 * scale), 18, 1.35);
+      const cardKickerH = Math.round(28 * scale);
+      const thesisFit = fitTextBlock(
+        headline,
+        cardInnerW,
+        Math.round(availH * 0.28),
+        Math.round(42 * scale),
+        Math.round(24 * scale),
+        1.18,
+        -15
+      );
+      const transitionText = 'Dan ingat...';
+      const transitionH = Math.round(32 * scale);
+      const closingBody = body || 'Konsistensi tenang selalu memberi hasil yang jauh lebih kokoh.';
+      const closingFit = fitTextBlock(
+        closingBody,
+        contentW,
+        Math.round(availH * 0.16),
+        Math.round(30 * scale),
+        18,
+        1.28
+      );
+      const signOffText = author.displayName || 'Tim Redaksi';
+      const signOffH = Math.round(58 * scale);
+
+      const bannerPadY = Math.round(34 * scale);
+      const bannerH = bannerPadY + cardKickerH + Math.round(14 * scale) + thesisFit.height + bannerPadY;
+      const totalH =
+        leadInFit.height +
+        Math.round(22 * scale) +
+        bannerH +
+        Math.round(28 * scale) +
+        transitionH +
+        Math.round(10 * scale) +
+        closingFit.height +
+        Math.round(28 * scale) +
+        2 +
+        Math.round(20 * scale) +
+        signOffH;
+      let cursorY = topSafeY + Math.max(Math.round(10 * scale), Math.round((availH - totalH) / 2));
+
+      const els: SlideElement[] = [
+        ...chromeEls,
+        makeText({
+          type: 'text',
+          name: 'CTA Lead Sentence',
+          role: 'kicker',
+          text: leadInText,
+          x: padX,
+          y: cursorY,
+          width: Math.round(contentW * 0.88),
+          height: leadInFit.height,
+          fontFamily: bodyFont,
+          fontSize: leadInFit.fontSize,
+          fontWeight: 500,
+          lineHeight: 1.35,
+          color: ink,
+          zIndex: 12,
+        }),
+        makeShape({
+          type: 'circle',
+          name: 'CTA Accent Sparkle',
+          role: 'decor',
+          x: width - padX - Math.round(34 * scale),
+          y: cursorY + Math.round(4 * scale),
+          width: Math.round(28 * scale),
+          height: Math.round(28 * scale),
+          fill: sparkleCol,
+          zIndex: 10,
+        }),
+      ];
+      cursorY += leadInFit.height + Math.round(22 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'CTA Thesis Accent Card',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: bannerH,
+          borderRadius: Math.round(26 * scale),
+          fill: accent,
+          zIndex: 8,
+        }),
+        makeText({
+          type: 'text',
+          name: 'CTA Card Kicker',
+          role: 'badge',
+          text: 'INTI CATATAN',
+          x: padX + cardPadX,
+          y: cursorY + bannerPadY,
+          width: cardInnerW,
+          height: cardKickerH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(18 * scale)),
+          fontWeight: 700,
+          letterSpacing: 150,
+          textTransform: 'uppercase',
+          color: softLightOnAccent,
+          zIndex: 12,
+        }),
+        makeText({
+          type: 'heading',
+          name: 'CTA Core Thesis Headline',
+          role: 'headline',
+          text: headline,
+          x: padX + cardPadX,
+          y: cursorY + bannerPadY + cardKickerH + Math.round(14 * scale),
+          width: cardInnerW,
+          height: thesisFit.height,
+          fontFamily: headingFont,
+          fontSize: thesisFit.fontSize,
+          fontWeight: 800,
+          letterSpacing: -15,
+          lineHeight: 1.18,
+          color: '#FFFFFF',
+          zIndex: 12,
+        })
+      );
+      cursorY += bannerH + Math.round(28 * scale);
+
+      els.push(
+        makeText({
+          type: 'text',
+          name: 'CTA Transition Label',
+          role: 'kicker',
+          text: transitionText,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: transitionH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(22 * scale)),
+          fontWeight: 700,
+          color: accent,
+          zIndex: 12,
+        })
+      );
+      cursorY += transitionH + Math.round(10 * scale);
+
+      els.push(
+        makeText({
+          type: 'paragraph',
+          name: 'CTA Closing Action Copy',
+          role: 'body',
+          text: closingBody,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: closingFit.height,
+          fontFamily: headingFont,
+          fontSize: closingFit.fontSize,
+          fontWeight: 800,
+          lineHeight: 1.28,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+      cursorY += closingFit.height + Math.round(28 * scale);
+
+      els.push(
+        makeShape({
+          type: 'rect',
+          name: 'CTA Signoff Divider',
+          role: 'decor',
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: 2,
+          fill: ruleCol,
+          zIndex: 8,
+        })
+      );
+      cursorY += 2 + Math.round(20 * scale);
+
+      els.push(
+        makeText({
+          type: 'text',
+          name: 'CTA Creator Signoff',
+          role: 'supporting',
+          text: `${hashtagText} • ${signOffText}`,
+          x: padX,
+          y: cursorY,
+          width: contentW,
+          height: signOffH,
+          fontFamily: bodyFont,
+          fontSize: Math.max(18, Math.round(22 * scale)),
+          fontWeight: 700,
+          color: ink,
+          zIndex: 12,
+        })
+      );
+
+      return els;
+    }
+  }
+}
+
 function isTopChromeElement(el: SlideElement, frameW: number, frameH: number): boolean {
   if (el.role === 'brand' && el.y < frameH * 0.18) return true;
   if (el.y >= frameH * 0.16) return false;
@@ -7683,6 +9432,9 @@ export function buildLayoutElements(
   switch (themeStyle) {
     case 'minimalis-manrope':
       built = buildMinimalisManropeSlide(meta);
+      break;
+    case 'soft-card-editorial':
+      built = buildSoftCardEditorialSlide(meta);
       break;
     case 'obsidian-swiss':
       built = buildObsidianSwissSlide(meta);

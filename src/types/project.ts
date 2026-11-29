@@ -11,7 +11,8 @@ export type CarouselThemeStyle =
   | 'terracotta-warm'
   | 'sage-minimal'
   | 'midnight-neon'
-  | 'crimson-press';
+  | 'crimson-press'
+  | 'soft-card-editorial';
 
 export type LayoutId =
   | 'editorial-cover'

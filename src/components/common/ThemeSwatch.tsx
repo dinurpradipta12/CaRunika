@@ -12,6 +12,13 @@ function getSwatchVisualStyle(themeStyle: CarouselThemeStyle, template: Carousel
         badgeBg: '#2B4EFF',
         badgeFg: '#FFFFFF',
       };
+    case 'soft-card-editorial':
+      return {
+        background: 'linear-gradient(135deg, #F5F3FA 58%, #5B3FD3 58%)',
+        textColor: '#181626',
+        badgeBg: '#5B3FD3',
+        badgeFg: '#FFFFFF',
+      };
     case 'monochrome-ink':
       return {
         background: 'linear-gradient(135deg, #F8F8F8 55%, #141414 55%)',
@@ -128,6 +135,19 @@ export function ThemeVisualCard({
               Minimalis Manrope
             </p>
             <div className="absolute bottom-0 left-0 h-1 w-2/3 bg-[#2B4EFF]" />
+          </div>
+        );
+      case 'soft-card-editorial':
+        return (
+          <div className="relative flex h-12 w-full flex-col justify-between overflow-hidden rounded-lg border border-[#E3DDF5] bg-[#F5F3FA] p-2">
+            <div className="flex items-center justify-between text-[6px] font-semibold text-[#5B3FD3]">
+              <span>#Catatan</span>
+              <span className="text-[#524E66]">01/09</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="h-3.5 flex-1 rounded-md border border-[#E3DDF5] bg-white" />
+              <span className="h-3.5 w-8 rounded-md bg-[#5B3FD3]" />
+            </div>
           </div>
         );
       case 'monochrome-ink':
