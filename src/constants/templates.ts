@@ -1,3 +1,4 @@
+import type { CanonicalSlideInput } from '@/types/ai';
 import type { CarouselTemplate } from '@/types/domain';
 import type { CarouselThemeStyle, GradientColorStop, LayoutId } from '@/types/project';
 
@@ -145,6 +146,70 @@ export function resolveThemeSlideBackground(
   palette?: Partial<ThemePaletteLike>
 ): string {
   return resolveThemeSlideAppearance(themeStyle, layout, slideIndex, palette).background;
+}
+
+/**
+ * Resolves the canonical slide layout dictated by a template storyboard for position `slideIndex`,
+ * respecting explicit per-slide locks (`layoutLocked`) or manual photo placements.
+ */
+export function resolveTemplateSlideLayout(
+  template: CarouselTemplate,
+  slideIndex: number,
+  totalSlides: number,
+  options?: {
+    currentLayout?: LayoutId;
+    layoutLocked?: boolean;
+    hasMedia?: boolean;
+  }
+): LayoutId {
+  if (options?.layoutLocked && options.currentLayout) {
+    return options.currentLayout;
+  }
+  if (options?.hasMedia && (options.currentLayout === 'image-text' || options.currentLayout === 'full-image')) {
+    return options.currentLayout;
+  }
+  if (slideIndex === 0) {
+    return template.slides[0]?.layout || 'editorial-cover';
+  }
+  if (totalSlides > 1 && slideIndex === totalSlides - 1) {
+    return template.slides[template.slides.length - 1]?.layout || 'cta-closing';
+  }
+  const middleLayouts = template.slides.slice(1, -1).map((s) => s.layout);
+  if (middleLayouts.length === 0) {
+    return 'editorial-content';
+  }
+  return middleLayouts[(slideIndex - 1) % middleLayouts.length];
+}
+
+/**
+ * Synchronizes both slide layout rhythm and theme palette appearance across canonical slides
+ * so Live Preview, generated Decks, and Templates & Fonts previews stay 100% consistent.
+ */
+export function applyTemplateToCanonicalSlides(
+  slides: CanonicalSlideInput[],
+  template: CarouselTemplate,
+  options?: {
+    applyThemePalette?: boolean;
+    forceTemplateLayouts?: boolean;
+  }
+): CanonicalSlideInput[] {
+  const applyPalette = options?.applyThemePalette !== false;
+  const forceLayouts = Boolean(options?.forceTemplateLayouts);
+
+  return slides.map((slide, idx) => {
+    const layout = resolveTemplateSlideLayout(template, idx, slides.length, {
+      currentLayout: slide.layout,
+      layoutLocked: forceLayouts ? false : slide.layoutLocked,
+    });
+    const appearance = applyPalette
+      ? resolveThemeSlideAppearance(template.themeStyle, layout, idx, template.palette)
+      : {};
+    return {
+      ...slide,
+      layout,
+      ...appearance,
+    };
+  });
 }
 
 export const BUILT_IN_TEMPLATES: CarouselTemplate[] = [

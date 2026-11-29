@@ -54,7 +54,7 @@ import { PageSkeleton } from '@/components/common/Skeleton';
 import { ThemeGalleryCard } from '@/components/common/ThemeSwatch';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { FONT_PAIRING_PRESETS } from '@/constants/fonts';
-import { BUILT_IN_TEMPLATES, resolveThemeSlideAppearance } from '@/constants/templates';
+import { applyTemplateToCanonicalSlides, BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { ContentIdeationBoard } from '@/features/ideation/ContentIdeationBoard';
 import { ContentPhasingTimelineBoard } from '@/features/ideation/ContentPhasingTimelineBoard';
 import {
@@ -1008,17 +1008,9 @@ export default function CreateHubPage() {
       settings.typography.defaultBodyFont ||
       'Plus Jakarta Sans';
 
-    const themedInputs = applyThemePalette
-      ? previewData.slides.map((s, idx) => ({
-          ...s,
-          ...resolveThemeSlideAppearance(
-            selectedTemplate.themeStyle,
-            s.layout,
-            idx,
-            selectedTemplate.palette
-          ),
-        }))
-      : previewData.slides;
+    const themedInputs = applyTemplateToCanonicalSlides(previewData.slides, selectedTemplate, {
+      applyThemePalette,
+    });
 
     const builtSlides = buildSlidesFromCanonical(themedInputs, {
       width: dims.width,
@@ -4932,10 +4924,14 @@ export default function CreateHubPage() {
                           <span className="text-xs font-semibold text-[var(--text-muted)]">#{idx + 1}</span>
                           <select
                             aria-label={`Slide ${idx + 1} layout`}
-                            value={s.layout}
+                            value={renderedPreviewSlides[idx]?.slide.layout || s.layout}
                             onChange={(e) => {
                               const next = [...previewData.slides];
-                              next[idx] = { ...s, layout: e.target.value as LayoutId };
+                              next[idx] = {
+                                ...s,
+                                layout: e.target.value as LayoutId,
+                                layoutLocked: true,
+                              };
                               setPreviewData({ ...previewData, slides: next });
                             }}
                             className="flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-xs"
@@ -5036,7 +5032,19 @@ export default function CreateHubPage() {
                     key={tpl.id}
                     template={tpl}
                     selected={selectedTemplateId === tpl.id}
-                    onSelect={() => setSelectedTemplateId(tpl.id)}
+                    onSelect={() => {
+                      setSelectedTemplateId(tpl.id);
+                      setPreviewData((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              slides: prev.slides.map((s) =>
+                                s.layoutLocked ? { ...s, layoutLocked: false } : s
+                              ),
+                            }
+                          : prev
+                      );
+                    }}
                   />
                 ))}
               </div>

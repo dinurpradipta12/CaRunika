@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
-import { resolveThemeSlideAppearance } from '@/constants/templates';
+import { applyTemplateToCanonicalSlides, resolveThemeSlideAppearance } from '@/constants/templates';
 import { buildLayoutElements, buildPaletteFromBrand, buildSlidesFromCanonical } from '@/features/templates/layoutEngine';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
@@ -305,13 +305,11 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
     const themeStyle: CarouselThemeStyle = options.template?.themeStyle || 'monochrome-ink';
     const authorName = settings.displayName || 'Creator';
 
-    const inputSlides =
-      options.applyThemePalette && options.template
-        ? payload.slides.map((s, idx) => ({
-            ...s,
-            ...resolveThemeSlideAppearance(themeStyle, s.layout, idx, palette),
-          }))
-        : payload.slides;
+    const inputSlides = options.template
+      ? applyTemplateToCanonicalSlides(payload.slides, options.template, {
+          applyThemePalette: Boolean(options.applyThemePalette),
+        })
+      : payload.slides;
 
     const slides = buildSlidesFromCanonical(inputSlides, {
       width: dims.width,

@@ -312,6 +312,7 @@ export function buildCanonicalFromCsvRows(
         visualDirection: (row[mapping.visual_direction] || 'Balanced editorial hierarchy').trim(),
         imagePrompt: (row[mapping.image_prompt] || '').trim(),
         layout,
+        layoutLocked: Boolean(rawLayout),
         background,
       };
     });

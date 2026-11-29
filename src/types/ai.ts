@@ -51,6 +51,7 @@ export interface CanonicalSlideInput {
   visualDirection: string;
   imagePrompt: string;
   layout: LayoutId;
+  layoutLocked?: boolean;
   background: string;
   backgroundGradientTo?: string;
   backgroundGradientStops?: GradientColorStop[];

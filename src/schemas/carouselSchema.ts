@@ -143,6 +143,7 @@ export const canonicalSlideSchema = z.object({
   visualDirection: z.string().optional().default('Clean editorial hierarchy with balanced whitespace'),
   imagePrompt: z.string().optional().default(''),
   layout: z.string().optional(),
+  layoutLocked: z.boolean().optional(),
   background: z.string().optional().default('#FFFFFF'),
 });
 
@@ -180,6 +181,7 @@ export const canonicalCarouselSchema = z
         visualDirection: (slide.visualDirection || 'Balanced editorial typography').trim(),
         imagePrompt: (slide.imagePrompt ?? '').trim(),
         layout: normalizeLayoutId(slide.layout, normalizedType),
+        ...(slide.layoutLocked ? { layoutLocked: true } : {}),
         background: normalizeHexColor(slide.background, '#FFFFFF'),
       };
     });

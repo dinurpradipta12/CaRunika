@@ -108,7 +108,7 @@ export default function StyleStudioPage() {
             Templates &amp; Fonts
           </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            4 tema visual referensi siap pakai lengkap dengan 10 layout slide dan pairing tipografi, atau kelola custom fonts Anda.
+            {BUILT_IN_TEMPLATES.length} tema visual referensi siap pakai lengkap dengan 10 layout slide dan pairing tipografi, atau kelola custom fonts Anda.
           </p>
         </div>
 

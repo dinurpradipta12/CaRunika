@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
-import { BUILT_IN_TEMPLATES, resolveThemeSlideAppearance } from '@/constants/templates';
+import {
+  BUILT_IN_TEMPLATES,
+  resolveTemplateSlideLayout,
+  resolveThemeSlideAppearance,
+} from '@/constants/templates';
 import {
   createEmptyHistory,
   pushHistorySnapshot,
@@ -778,13 +782,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
         proj.templateId = template.id;
         proj.themeStyle = template.themeStyle;
         proj.slides = proj.slides.map((slide, idx) => {
+          const hasMedia = slide.elements.some(
+            (el) => el.type === 'image' && el.role === 'media'
+          );
+          const nextLayout = resolveTemplateSlideLayout(template, idx, proj.slides.length, {
+            currentLayout: slide.layout,
+            hasMedia,
+          });
           const appearance = resolveThemeSlideAppearance(
             template.themeStyle,
-            slide.layout,
+            nextLayout,
             idx,
             template.palette
           );
-          const nextSlide: Slide = { ...slide, ...appearance };
+          const nextSlide: Slide = { ...slide, layout: nextLayout, ...appearance };
           nextSlide.elements = buildLayoutElements(nextSlide, {
             width: proj.width,
             height: proj.height,

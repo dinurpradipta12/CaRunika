@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_TEMPLATES } from '@/constants/templates';
+import { applyTemplateToCanonicalSlides, BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { runQualityCheck } from '@/features/quality-checker/qualityEngine';
 import { buildLayoutElements, LAYOUT_DEFINITIONS } from '@/features/templates/layoutEngine';
 import { inferSmartSlideTypeAndLayout } from '@/schemas/carouselSchema';
 import { validateRenderedImageDataUrl } from '@/services/export/exportEngine';
 import { importCsvText } from '@/services/import/csvImporter';
+import { useEditorStore } from '@/stores/useEditorStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 
 describe('Template Layout Engine, Quality Checker & Export Validation', () => {
@@ -414,5 +415,61 @@ Branding Test,Instagram,3,cta,Share This Framework,Save this deck for your next 
         expect(report.issues.filter((i) => i.id.startsWith('q-oob-'))).toEqual([]);
       }
     }
+  });
+
+  it('aligns 6-column AI CSV slides to each selected template layout cadence across Live Preview, Deck Creation, and Theme Switching', async () => {
+    const aiSixColCsv = `project_title,platform,slide_number,headline,subheadline,body
+"Audit Sistem Konten",Instagram,1,"Konten Rapi Bukan Kebetulan","Mulai dari struktur",""
+"Audit Sistem Konten",Instagram,2,"Mulai dari Satu Tesis","","Kebanyakan kreator mencampur tiga topik berbeda dalam satu deck sehingga pembaca cepat lupa inti pesannya."
+"Audit Sistem Konten",Instagram,3,"Bandingkan Polanya","","Tanpa struktur, pesan melebar ke mana-mana.\nDengan struktur yang jelas, setiap slide mengantar ke kesimpulan berikutnya."
+"Audit Sistem Konten",Instagram,4,"Checklist 3 Langkah","","Tulis satu masalah utama.\nKurangi jargon teknis.\nTambahkan ajakan aksi spesifik."
+"Audit Sistem Konten",Instagram,5,"Simpan Untuk Proyek Berikutnya","Swipe & Save","Terapkan urutan ini sebelum menulis deck minggu depan."`;
+
+    const parsed = importCsvText(aiSixColCsv);
+    expect(parsed.errors).toHaveLength(0);
+    expect(parsed.projects).toHaveLength(1);
+    expect(parsed.projects[0].slides.every((s) => !s.layoutLocked)).toBe(true);
+
+    const targets = ['monochrome-ink', 'obsidian-swiss', 'aura-gradient', 'espresso-highlight'] as const;
+    for (const style of targets) {
+      const tpl = BUILT_IN_TEMPLATES.find((t) => t.themeStyle === style)!;
+      const expectedLayouts = tpl.slides.map((s) => s.layout);
+
+      const previewSlides = applyTemplateToCanonicalSlides(parsed.projects[0].slides, tpl, {
+        applyThemePalette: true,
+      });
+      expect(previewSlides.map((s) => s.layout)).toEqual(expectedLayouts);
+
+      const deck = await useProjectsStore.getState().createFromCanonical(parsed.projects[0], {
+        template: tpl,
+        applyThemePalette: true,
+      });
+      expect(deck.slides.map((s) => s.layout)).toEqual(expectedLayouts);
+    }
+
+    // Switching theme in Editor/Stage updates unlocked deck layouts to the newly selected template
+    const monoTpl = BUILT_IN_TEMPLATES.find((t) => t.themeStyle === 'monochrome-ink')!;
+    const swissTpl = BUILT_IN_TEMPLATES.find((t) => t.themeStyle === 'obsidian-swiss')!;
+    const monoDeck = await useProjectsStore.getState().createFromCanonical(parsed.projects[0], {
+      template: monoTpl,
+      applyThemePalette: true,
+    });
+    useEditorStore.getState().setProjectSession(monoDeck);
+    useEditorStore.getState().applyTemplateStyleToDeck(swissTpl);
+    const switched = useEditorStore.getState().project!;
+    expect(switched.themeStyle).toBe('obsidian-swiss');
+    expect(switched.slides.map((s) => s.layout)).toEqual(swissTpl.slides.map((s) => s.layout));
+
+    // Explicit layoutLocked override is preserved even when applying a template
+    const lockedPayload = {
+      ...parsed.projects[0],
+      slides: parsed.projects[0].slides.map((s, idx) =>
+        idx === 1 ? { ...s, layout: 'statistics' as const, layoutLocked: true } : s
+      ),
+    };
+    const previewLocked = applyTemplateToCanonicalSlides(lockedPayload.slides, monoTpl, {
+      applyThemePalette: true,
+    });
+    expect(previewLocked[1].layout).toBe('statistics');
   });
 });
