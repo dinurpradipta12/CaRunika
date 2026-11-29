@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 const APP_BUILD_VERSION =
+  process.env.WORKERS_CI_COMMIT_SHA ||
   process.env.CF_PAGES_COMMIT_SHA ||
   process.env.GITHUB_SHA ||
   `local-${Date.now().toString(36)}`;

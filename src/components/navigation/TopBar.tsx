@@ -39,7 +39,7 @@ export function TopBar({
   useEffect(() => {
     return subscribeToAppUpdates(() => {
       setUpdateAvailable(true);
-    }, 30_000);
+    }, 15_000);
   }, []);
 
   useEffect(() => {
