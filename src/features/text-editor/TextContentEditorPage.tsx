@@ -4,16 +4,15 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
-  Briefcase,
   Check,
   Copy,
   FileText,
-  GitBranch,
   Loader2,
   Plus,
   Save,
   Trash2,
 } from 'lucide-react';
+import { LinkedInIcon, ThreadsIcon } from '@/components/common/PlatformIcons';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
@@ -220,7 +219,7 @@ export default function TextContentEditorPage() {
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               )}
             >
-              <GitBranch className="h-3 w-3" />
+              <ThreadsIcon className="h-3 w-3" />
               <span>Threads</span>
             </button>
             <button
@@ -233,7 +232,7 @@ export default function TextContentEditorPage() {
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               )}
             >
-              <Briefcase className="h-3 w-3" />
+              <LinkedInIcon className="h-3 w-3" />
               <span>LinkedIn</span>
             </button>
           </div>

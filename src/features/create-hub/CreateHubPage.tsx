@@ -170,6 +170,11 @@ import {
   slideToNaturalText,
   type LivePreviewMode,
 } from '@/utils/socialTextFormatter';
+import {
+  InstagramIcon,
+  LinkedInIcon,
+  ThreadsIcon,
+} from '@/components/common/PlatformIcons';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
 
 const EmbeddedCarouselEditor = lazy(
@@ -3344,7 +3349,7 @@ export default function CreateHubPage() {
                                         disabled={generating}
                                         onClick={() => handleRepurposePayload(cardPayload, 'Threads')}
                                       >
-                                        <GitBranch className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                        <ThreadsIcon className="h-3 w-3" />
                                         <span>Generate ke Threads</span>
                                       </Button>
                                     ) : null}
@@ -3355,7 +3360,7 @@ export default function CreateHubPage() {
                                         disabled={generating}
                                         onClick={() => handleRepurposePayload(cardPayload, 'LinkedIn')}
                                       >
-                                        <Briefcase className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                        <LinkedInIcon className="h-3 w-3" />
                                         <span>Generate ke LinkedIn</span>
                                       </Button>
                                     ) : null}
@@ -3366,7 +3371,7 @@ export default function CreateHubPage() {
                                         disabled={generating}
                                         onClick={() => handleRepurposePayload(cardPayload, 'Instagram')}
                                       >
-                                        <Layers className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                        <InstagramIcon className="h-3 w-3" />
                                         <span>Generate ke Carousel</span>
                                       </Button>
                                     ) : null}
@@ -4160,13 +4165,20 @@ export default function CreateHubPage() {
                         aria-selected={livePreviewMode === modeKey}
                         onClick={() => setLivePreviewMode(modeKey)}
                         className={cn(
-                          'rounded-lg px-2.5 py-1 font-medium transition-colors cs-focus cursor-pointer',
+                          'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition-colors cs-focus cursor-pointer',
                           livePreviewMode === modeKey
                             ? 'bg-[var(--surface-primary)] font-semibold text-[var(--text-primary)] shadow-2xs'
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                         )}
                       >
-                        {modeLabel}
+                        {modeKey === 'carousel' ? (
+                          <InstagramIcon className="h-3 w-3" />
+                        ) : modeKey === 'threads' ? (
+                          <ThreadsIcon className="h-3 w-3" />
+                        ) : (
+                          <LinkedInIcon className="h-3 w-3" />
+                        )}
+                        <span>{modeLabel}</span>
                       </button>
                     ))}
                   </div>

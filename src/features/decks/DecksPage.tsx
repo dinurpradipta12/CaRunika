@@ -2,19 +2,21 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Archive,
-  Briefcase,
   Check,
   Copy,
   Download,
   FileEdit,
-  GitBranch,
-  Layers,
   Paintbrush,
   Plus,
   RotateCcw,
   Search,
   Trash2,
 } from 'lucide-react';
+import {
+  InstagramIcon,
+  LinkedInIcon,
+  ThreadsIcon,
+} from '@/components/common/PlatformIcons';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
@@ -213,8 +215,8 @@ export default function DecksPage() {
         >
           <div className="flex items-center justify-between gap-2 px-1 py-0.5">
             <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--editorial-highlight)]">
-                <Layers className="h-3.5 w-3.5" />
+              <div className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                <InstagramIcon className="h-3.5 w-3.5" />
               </div>
               <div>
                 <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
@@ -337,8 +339,8 @@ export default function DecksPage() {
         >
           <div className="flex items-center justify-between gap-2 px-1 py-0.5">
             <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#ECEAF8] text-[#504E76]">
-                <GitBranch className="h-3.5 w-3.5" />
+              <div className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                <ThreadsIcon className="h-3.5 w-3.5" />
               </div>
               <div>
                 <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
@@ -427,8 +429,8 @@ export default function DecksPage() {
         >
           <div className="flex items-center justify-between gap-2 px-1 py-0.5">
             <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#E5F2FC] text-[#0A66C2]">
-                <Briefcase className="h-3.5 w-3.5" />
+              <div className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                <LinkedInIcon className="h-3.5 w-3.5" />
               </div>
               <div>
                 <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
