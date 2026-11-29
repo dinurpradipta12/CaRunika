@@ -51,7 +51,7 @@ import { Badge } from '@/components/common/Badge';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { Button } from '@/components/common/Button';
 import { PageSkeleton } from '@/components/common/Skeleton';
-import { ThemeCompactPill } from '@/components/common/ThemeSwatch';
+import { ThemeGalleryCard } from '@/components/common/ThemeSwatch';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { FONT_PAIRING_PRESETS } from '@/constants/fonts';
 import { BUILT_IN_TEMPLATES, resolveThemeSlideAppearance } from '@/constants/templates';
@@ -482,6 +482,7 @@ export default function CreateHubPage() {
   const roleTriggerRef = useRef<HTMLButtonElement | null>(null);
   const historyWrapRef = useRef<HTMLDivElement | null>(null);
   const historyTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const themeGalleryRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -4149,31 +4150,63 @@ export default function CreateHubPage() {
             ) : null}
           </div>
 
-          {/* Compact Theme Bar + Bottom Fonts/Ratio + Generate CTA (hidden on Content Ideation tab) */}
+          {/* Horizontal Theme Gallery + Bottom Fonts/Ratio + Generate CTA (hidden on Content Ideation tab) */}
           {rightView === 'carousel' ? (
             <div className="space-y-2 border-t border-[var(--border-color)] pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Theme Style
-                </span>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-                  <input
-                    type="checkbox"
-                    checked={applyThemePalette}
-                    onChange={(e) => setApplyThemePalette(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
-                  />
-                  <span>Terapkan warna tema</span>
-                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Theme Gallery
+                  </span>
+                  <span className="rounded-full bg-[var(--surface-secondary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
+                    {selectedTemplate.name}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={applyThemePalette}
+                      onChange={(e) => setApplyThemePalette(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
+                    />
+                    <span>Terapkan warna tema</span>
+                  </label>
+
+                  <div className="hidden sm:inline-flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      aria-label="Geser galeri tema ke kiri"
+                      onClick={() =>
+                        themeGalleryRef.current?.scrollBy({ left: -240, behavior: 'smooth' })
+                      }
+                      className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Geser galeri tema ke kanan"
+                      onClick={() =>
+                        themeGalleryRef.current?.scrollBy({ left: 240, behavior: 'smooth' })
+                      }
+                      className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div
+                ref={themeGalleryRef}
                 role="radiogroup"
                 aria-label="Visual style preset"
-                className="cs-scroller grid max-h-[82px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-3 xl:grid-cols-5"
+                className="cs-scroller flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 pt-0.5"
               >
                 {BUILT_IN_TEMPLATES.map((tpl) => (
-                  <ThemeCompactPill
+                  <ThemeGalleryCard
                     key={tpl.id}
                     template={tpl}
                     selected={selectedTemplateId === tpl.id}

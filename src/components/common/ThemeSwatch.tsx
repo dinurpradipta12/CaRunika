@@ -310,3 +310,74 @@ export function ThemeCompactPill({
     </button>
   );
 }
+
+/** Sleek horizontal mini-card for the Create Hub Theme Gallery strip. */
+export function ThemeGalleryCard({
+  template,
+  selected,
+  onSelect,
+}: {
+  template: CarouselTemplate;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { background, textPrimary, accent } = template.palette;
+  const isAura = template.themeStyle === 'aura-gradient';
+  const swatchBg = isAura
+    ? 'linear-gradient(130deg, #F4DCE6 0%, #F7BFA0 55%, #F7CE46 100%)'
+    : background;
+
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      title={`${template.name} • ${template.fonts.heading}`}
+      className={cn(
+        'group flex w-[112px] shrink-0 snap-start flex-col gap-1 rounded-xl border p-1.5 text-left transition-all cs-focus cursor-pointer',
+        selected
+          ? 'border-[var(--accent-color)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-color)]/35'
+          : 'border-[var(--border-color)] bg-[var(--surface-secondary)] hover:border-[var(--text-muted)] hover:bg-[var(--surface-primary)]'
+      )}
+    >
+      <div
+        style={{ background: swatchBg }}
+        className="relative flex h-9 w-full flex-col justify-between overflow-hidden rounded-lg border border-black/10 p-1.5"
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span
+            style={{ backgroundColor: accent }}
+            className="h-1.5 w-4 rounded-full"
+          />
+          {selected ? (
+            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs">
+              <Check className="h-2.5 w-2.5" />
+            </span>
+          ) : null}
+        </div>
+        <div className="space-y-0.5">
+          <div
+            style={{ backgroundColor: textPrimary, opacity: 0.9 }}
+            className="h-1.5 w-14 rounded-full"
+          />
+          <div
+            style={{ backgroundColor: textPrimary, opacity: 0.4 }}
+            className="h-1 w-9 rounded-full"
+          />
+        </div>
+      </div>
+
+      <p
+        className={cn(
+          'truncate px-0.5 text-[10px] leading-tight',
+          selected
+            ? 'font-semibold text-[var(--text-primary)]'
+            : 'font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+        )}
+      >
+        {template.name}
+      </p>
+    </button>
+  );
+}
