@@ -1,10 +1,38 @@
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+const APP_BUILD_VERSION =
+  process.env.CF_PAGES_COMMIT_SHA ||
+  process.env.GITHUB_SHA ||
+  `local-${Date.now().toString(36)}`;
+
+function emitVersionManifestPlugin(version: string): Plugin {
+  return {
+    name: 'cozel-version-manifest',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify(
+          {
+            version,
+            builtAt: new Date().toISOString(),
+          },
+          null,
+          2
+        ),
+      });
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), emitVersionManifestPlugin(APP_BUILD_VERSION)],
+  define: {
+    __APP_BUILD_VERSION__: JSON.stringify(APP_BUILD_VERSION),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

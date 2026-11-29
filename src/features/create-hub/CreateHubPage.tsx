@@ -30,6 +30,7 @@ import {
   FilePlus2,
   FileText,
   FileUp,
+  GitBranch,
   History,
   Layers,
   Loader2,
@@ -2291,16 +2292,33 @@ export default function CreateHubPage() {
     }
     if (cmd === '/brief') {
       setRawInput('');
+      setGenerating(true);
+      const thinkId = createMessageId('a-brief');
       setMessages((prev) => [
         ...prev,
         { id: createMessageId('u'), role: 'user', text: '/brief' },
         {
-          id: createMessageId('a-brief'),
+          id: thinkId,
           role: 'assistant',
-          kind: 'chat',
-          text: 'Yuk kita susun brief-nya pelan-pelan bareng aku:\n\n1. Topik apa yang ingin dibahas?\n2. Objective utamanya apa (Save, Share, Komentar, Follow, atau DM)?\n3. Masuk Content Pillar mana & ditujukan untuk siapa?\n4. Ada permintaan kepenulisan khusus (sapaan, gaya bahasa, atau nama/handle yang perlu dicantumkan)?\n\nCeritakan saja langsung seperti mengobrol ya!',
+          kind: 'thinking',
+          label: 'Cozel Agent sedang menyiapkan panduan brief...',
         },
       ]);
+      registerTimer(() => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === thinkId
+              ? {
+                  id: thinkId,
+                  role: 'assistant',
+                  kind: 'chat',
+                  text: 'Yuk kita susun brief-nya pelan-pelan bareng aku:\n\n1. Topik apa yang ingin dibahas?\n2. Objective utamanya apa (Save, Share, Komentar, Follow, atau DM)?\n3. Masuk Content Pillar mana & ditujukan untuk siapa?\n4. Ada permintaan kepenulisan khusus (sapaan, gaya bahasa, atau nama/handle yang perlu dicantumkan)?\n\nCeritakan saja langsung seperti mengobrol ya!',
+                }
+              : m
+          )
+        );
+        setGenerating(false);
+      }, 650);
       return;
     }
     if (cmd.startsWith('/prompt batch')) {
@@ -3256,7 +3274,44 @@ export default function CreateHubPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => loadSampleIntoComposer('csv')}
+                  onClick={() => executeSlashCommand('/ideation')}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1 text-[11px] font-medium text-[var(--text-primary)] shadow-2xs transition-colors hover:bg-[var(--surface-secondary)] cs-focus cursor-pointer"
+                >
+                  <GitBranch className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                  <span>/ideation — Buat Content Ideation</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGenerating(true);
+                    const thinkId = createMessageId('a-sample');
+                    setMessages((prev) => [
+                      ...prev,
+                      { id: createMessageId('u'), role: 'user', text: 'Tempel contoh script CSV' },
+                      {
+                        id: thinkId,
+                        role: 'assistant',
+                        kind: 'thinking',
+                        label: 'Cozel Agent sedang menyiapkan contoh script CSV...',
+                      },
+                    ]);
+                    registerTimer(() => {
+                      loadSampleIntoComposer('csv');
+                      setMessages((prev) =>
+                        prev.map((m) =>
+                          m.id === thinkId
+                            ? {
+                                id: thinkId,
+                                role: 'assistant',
+                                kind: 'chat',
+                                text: 'Contoh script **CSV** sudah dimuat ke kotak input & Live Preview di sebelah kanan! Kamu bisa langsung klik **Generate** atau edit teks CSV-nya sesuai kebutuhan.',
+                              }
+                            : m
+                        )
+                      );
+                      setGenerating(false);
+                    }, 650);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1 text-[11px] font-medium text-[var(--text-primary)] shadow-2xs transition-colors hover:bg-[var(--surface-secondary)] cs-focus cursor-pointer"
                 >
                   <Paperclip className="h-3 w-3 text-[var(--editorial-highlight)]" />

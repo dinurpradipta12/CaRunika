@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { ChevronDown, Copy, Settings, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Copy, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
+import { applyAppUpdate, subscribeToAppUpdates } from '@/services/app/updateChecker';
 import {
   buildInteractivePromptText,
   type PromptOutputFormat,
@@ -31,7 +32,15 @@ export function TopBar({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => isAdminAuthenticated());
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updatingApp, setUpdatingApp] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return subscribeToAppUpdates(() => {
+      setUpdateAvailable(true);
+    }, 30_000);
+  }, []);
 
   useEffect(() => {
     const syncAdmin = () => setIsAdmin(isAdminAuthenticated());
@@ -121,8 +130,25 @@ export function TopBar({
           </div>
         </nav>
 
-        {/* Right: Quick Copy Prompt + Settings Drawer Trigger */}
+        {/* Right: Realtime App Update Trigger + Quick Copy Prompt + Settings Drawer Trigger */}
         <div className="flex items-center gap-2">
+          {updateAvailable ? (
+            <button
+              type="button"
+              disabled={updatingApp}
+              aria-label="Perbarui aplikasi ke versi terbaru"
+              title="Versi baru Cozel sudah live — klik untuk memuat ulang ke versi terbaru"
+              onClick={() => {
+                setUpdatingApp(true);
+                void applyAppUpdate();
+              }}
+              className="cs-panel-stack-in inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--editorial-highlight)]/55 bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--editorial-highlight)] transition-opacity hover:opacity-90 disabled:opacity-60 cs-focus cursor-pointer"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', updatingApp && 'animate-spin')} />
+              <span>{updatingApp ? 'Memperbarui...' : 'Update Tersedia'}</span>
+            </button>
+          ) : null}
+
           <div ref={menuWrapRef} className="relative flex items-center">
             <div className="inline-flex items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5">
               <button
