@@ -124,6 +124,9 @@ export function TopBar({
             <NavLink to="/ideation" className={navLinkClass}>
               Ideation
             </NavLink>
+            <NavLink to="/analytics" className={navLinkClass}>
+              Analytics
+            </NavLink>
             <NavLink to="/style" className={navLinkClass}>
               Templates &amp; Fonts
             </NavLink>

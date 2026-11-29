@@ -26,6 +26,7 @@ export interface PreferenceRecord {
 }
 
 import type { CanonicalCarouselPayload } from '@/types/ai';
+import type { SavedAnalyticsAuditRecord } from '@/types/analytics';
 import type { ContentIdeationTree } from '@/types/ideation';
 import type { ContentPhasingTimelinePlan } from '@/types/phasing';
 import type { LocalDraftState } from '@/services/ai/agentSkills';
@@ -101,6 +102,7 @@ export class CarouselStudioDB extends Dexie {
   preferences!: Table<PreferenceRecord, string>;
   chatSessions!: Table<ChatSessionRecord, string>;
   ideationBoards!: Table<SavedIdeationRecord, string>;
+  analyticsAudits!: Table<SavedAnalyticsAuditRecord, string>;
 
   constructor() {
     super('carousel_studio_v2');
@@ -164,6 +166,23 @@ export class CarouselStudioDB extends Dexie {
       chatSessions: 'id, ownerId, updatedAt, expiresAt, syncStatus',
       ideationBoards: 'id, ownerId, title, status, updatedAt, createdAt, syncStatus',
     });
+    this.version(5).stores({
+      projects: 'id, ownerId, title, brandId, status, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+      chatSessions: 'id, ownerId, updatedAt, expiresAt, syncStatus',
+      ideationBoards: 'id, ownerId, title, status, updatedAt, createdAt, syncStatus',
+      analyticsAudits: 'id, ownerId, kind, platform, updatedAt, createdAt, syncStatus',
+    });
   }
 }
 
@@ -186,6 +205,7 @@ export async function clearAllLocalData(): Promise<void> {
       db.preferences,
       db.chatSessions,
       db.ideationBoards,
+      db.analyticsAudits,
     ],
     async () => {
       await Promise.all([
@@ -202,6 +222,7 @@ export async function clearAllLocalData(): Promise<void> {
         db.preferences.clear(),
         db.chatSessions.clear(),
         db.ideationBoards.clear(),
+        db.analyticsAudits.clear(),
       ]);
     }
   );

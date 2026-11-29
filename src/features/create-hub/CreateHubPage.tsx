@@ -586,6 +586,42 @@ export default function CreateHubPage() {
     }
   }, [urlMode]);
 
+  // Accept 1-click improvement / ideation handoffs from Content & Account Analytics
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    const raw = window.sessionStorage.getItem('cozel_pending_audit_prompt_v1');
+    if (!raw) return;
+    window.sessionStorage.removeItem('cozel_pending_audit_prompt_v1');
+    try {
+      const parsed = JSON.parse(raw) as {
+        prompt?: string;
+        targetMode?: LivePreviewMode;
+        forceIdeation?: boolean;
+      };
+      if (parsed.forceIdeation) {
+        setBatchMode(false);
+        setIdeationMode(true);
+        setRightView('ideation');
+      } else if (parsed.targetMode) {
+        setBatchMode(false);
+        setIdeationMode(false);
+        setRightView('carousel');
+        setLivePreviewMode(parsed.targetMode);
+      }
+      if (parsed.prompt?.trim()) {
+        setRawInput(parsed.prompt);
+        registerTimer(() => chatTextareaRef.current?.focus(), 60);
+        pushToast({
+          title: 'Prompt dari Content Analytics siap dikirim',
+          description: 'Tekan Enter / kirim di chat agar Cozel Assistant langsung memprosesnya.',
+          variant: 'info',
+        });
+      }
+    } catch {
+      // Ignore malformed handoff payload
+    }
+  }, []);
+
   // Resume a saved Content Ideation board when opened from /ideation library (?ideationId=...)
   useEffect(() => {
     if (!urlIdeationId) return;
