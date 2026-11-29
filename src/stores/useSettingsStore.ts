@@ -82,6 +82,12 @@ export function createDefaultSettings(): AppSettings {
     displayName,
     onboardingCompleted,
     hideWelcomeModal: onboardingCompleted,
+    assistantIntroCompleted: false,
+    userProfile: {
+      nickname: displayName,
+      jobRole: '',
+      goals: [],
+    },
     themeId,
     customTheme,
     typography: {
@@ -127,6 +133,11 @@ interface SettingsState {
   hydrateSettings: () => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   completeOnboarding: (name: string, hideFuture: boolean) => Promise<void>;
+  completeAssistantIntro: (profile: {
+    nickname: string;
+    jobRole: string;
+    goals: string[];
+  }) => Promise<void>;
   setTheme: (themeId: AppThemeId) => Promise<void>;
   updateCustomTheme: (patch: Partial<CustomThemeTokens>) => Promise<void>;
 }
@@ -147,6 +158,9 @@ async function syncProfileToSupabase(settings: AppSettings, workspaceKey: string
         display_name: settings.displayName || 'Creator',
         workspace_key: workspaceKey,
         preferences: settings,
+        job_role: settings.userProfile?.jobRole || '',
+        usage_goals: settings.userProfile?.goals || [],
+        assistant_intro_completed: Boolean(settings.assistantIntroCompleted),
       },
       { onConflict: 'id' }
     );
@@ -173,9 +187,16 @@ async function persistSettings(settings: AppSettings, workspaceKey?: string): Pr
 
 function mergeHydratedSettings(raw: Partial<AppSettings>): AppSettings {
   const base = createDefaultSettings();
+  const rawProfile = raw.userProfile;
   return {
     ...base,
     ...raw,
+    assistantIntroCompleted: Boolean(raw.assistantIntroCompleted),
+    userProfile: {
+      nickname: rawProfile?.nickname || raw.displayName || base.displayName || '',
+      jobRole: rawProfile?.jobRole || '',
+      goals: Array.isArray(rawProfile?.goals) ? rawProfile.goals : [],
+    },
     typography: {
       ...base.typography,
       ...(raw.typography || {}),
@@ -236,7 +257,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
           if (client && user) {
             const { data } = await client
               .from('profiles')
-              .select('display_name, workspace_key, preferences')
+              .select(
+                'display_name, workspace_key, preferences, job_role, usage_goals, assistant_intro_completed'
+              )
               .eq('id', user.id)
               .maybeSingle();
 
@@ -250,12 +273,27 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
                 data.preferences && typeof data.preferences === 'object'
                   ? (data.preferences as Partial<AppSettings>)
                   : {};
+              const resolvedName =
+                typeof data.display_name === 'string' && data.display_name
+                  ? data.display_name
+                  : prefs.displayName || '';
               const merged = mergeHydratedSettings({
                 ...prefs,
-                displayName:
-                  typeof data.display_name === 'string' && data.display_name
-                    ? data.display_name
-                    : prefs.displayName || '',
+                displayName: resolvedName,
+                assistantIntroCompleted:
+                  typeof data.assistant_intro_completed === 'boolean'
+                    ? data.assistant_intro_completed
+                    : prefs.assistantIntroCompleted,
+                userProfile: {
+                  nickname: prefs.userProfile?.nickname || resolvedName,
+                  jobRole:
+                    typeof data.job_role === 'string' && data.job_role
+                      ? data.job_role
+                      : prefs.userProfile?.jobRole || '',
+                  goals: Array.isArray(data.usage_goals)
+                    ? (data.usage_goals as string[])
+                    : prefs.userProfile?.goals || [],
+                },
               });
               applyThemeToDocument(merged.themeId, merged.customTheme);
               set({ settings: merged, hydrated: true });
@@ -287,11 +325,36 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
     completeOnboarding: async (name, hideFuture) => {
       const cleanName = name.trim() || 'Creator';
       const workspaceKey = localPrefs.ensureWorkspaceUserId(cleanName);
+      const prevProfile = get().settings.userProfile;
       const next: AppSettings = {
         ...get().settings,
         displayName: cleanName,
         onboardingCompleted: true,
         hideWelcomeModal: hideFuture,
+        userProfile: {
+          nickname: cleanName,
+          jobRole: prevProfile?.jobRole || '',
+          goals: prevProfile?.goals || [],
+        },
+      };
+      set({ settings: next });
+      await persistSettings(next, workspaceKey);
+    },
+
+    completeAssistantIntro: async (profile) => {
+      const cleanName = profile.nickname.trim() || get().settings.displayName || 'Creator';
+      const workspaceKey = localPrefs.ensureWorkspaceUserId(cleanName);
+      const next: AppSettings = {
+        ...get().settings,
+        displayName: cleanName,
+        onboardingCompleted: true,
+        hideWelcomeModal: true,
+        assistantIntroCompleted: true,
+        userProfile: {
+          nickname: cleanName,
+          jobRole: profile.jobRole.trim(),
+          goals: profile.goals.map((g) => g.trim()).filter(Boolean),
+        },
       };
       set({ settings: next });
       await persistSettings(next, workspaceKey);

@@ -175,6 +175,7 @@ import {
   LinkedInIcon,
   ThreadsIcon,
 } from '@/components/common/PlatformIcons';
+import { AssistantIntroExperience } from '@/components/modals/AssistantIntroExperience';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
 
 const EmbeddedCarouselEditor = lazy(
@@ -530,6 +531,7 @@ export default function CreateHubPage() {
   const [previewData, setPreviewData] = useState<CanonicalCarouselPayload | null>(null);
   const [totalCsvProjects, setTotalCsvProjects] = useState<number>(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [assistantIntroOpen, setAssistantIntroOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [modelTierFilter, setModelTierFilter] = useState<'free' | 'all'>('free');
@@ -2037,6 +2039,7 @@ export default function CreateHubPage() {
               targetPreviewMode: opts?.localAnglePlatform
                 ? detectPreviewModeFromPlatform(opts.localAnglePlatform)
                 : livePreviewMode,
+              userProfile: settings.userProfile,
             });
             const rawReply = await provider.chat(fullTurns, systemPrompt, activeModelOption.model);
             if (activeTurnTokenRef.current !== turnToken) return;
@@ -2090,6 +2093,7 @@ export default function CreateHubPage() {
           customWritingStyle: skillsState.customWritingStyle,
           creatorName: displayName,
           roleId: activeRoleId,
+          userProfile: settings.userProfile,
         });
         if (activeTurnTokenRef.current !== turnToken) return;
         setLocalDraft(localRes.nextDraft);
@@ -2996,6 +3000,24 @@ export default function CreateHubPage() {
                   </code>
                   , atau klik <strong>+</strong> untuk upload CSV.
                 </p>
+
+                {!settings.assistantIntroCompleted ? (
+                  <div className="mt-4 flex flex-col items-center gap-1.5">
+                    <Button
+                      size="md"
+                      variant="primary"
+                      onClick={() => setAssistantIntroOpen(true)}
+                      className="shadow-sm"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>Mulai Assistant</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Perkenalan singkat dengan sahabat anak socmed + setup API token gratis (1x)
+                    </span>
+                  </div>
+                ) : null}
               </div>
             ) : (
               <div className="space-y-4">
@@ -4790,6 +4812,12 @@ export default function CreateHubPage() {
           </div>
         </div>
       ) : null}
+
+      <AssistantIntroExperience
+        open={assistantIntroOpen}
+        onClose={() => setAssistantIntroOpen(false)}
+        onCompleted={() => setAssistantIntroOpen(false)}
+      />
     </div>
   );
 }

@@ -35,10 +35,18 @@ export interface KeyboardShortcutMap {
   save: string;
 }
 
+export interface UserOnboardingProfile {
+  nickname: string;
+  jobRole: string;
+  goals: string[];
+}
+
 export interface AppSettings {
   displayName: string;
   onboardingCompleted: boolean;
   hideWelcomeModal: boolean;
+  assistantIntroCompleted?: boolean;
+  userProfile?: UserOnboardingProfile;
   themeId: AppThemeId;
   customTheme: CustomThemeTokens;
   typography: {

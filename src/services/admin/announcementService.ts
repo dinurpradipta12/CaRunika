@@ -333,6 +333,13 @@ export function generateLatestReleaseAnnouncementDraft(
   };
 }
 
+/**
+ * Dynamically expose Cozel's latest feature list so onboarding stays synced with product updates.
+ */
+export function getLatestCozelFeatureHighlights(): AnnouncementItem[] {
+  return generateLatestReleaseAnnouncementDraft().items;
+}
+
 export async function fetchPublicActiveAnnouncement(): Promise<WhatsNewBroadcastConfig | null> {
   if (isSupabaseConfigured()) {
     try {

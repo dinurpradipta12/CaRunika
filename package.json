@@ -23,6 +23,7 @@
     "jspdf": "^3.0.1",
     "jszip": "^3.10.1",
     "lucide-react": "^0.487.0",
+    "motion": "^14.14.0",
     "papaparse": "^5.5.2",
     "pptxgenjs": "^4.0.1",
     "react": "^19.1.0",
