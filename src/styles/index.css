@@ -383,6 +383,24 @@
     animation: cs-panel-stack-in 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
+  .cs-modal-pop-in {
+    transform-origin: center center;
+    animation: cs-modal-pop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .cs-modal-pop-out {
+    transform-origin: center center;
+    animation: cs-modal-pop-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+
+  .cs-backdrop-in {
+    animation: cs-backdrop-in 220ms ease-out forwards;
+  }
+
+  .cs-backdrop-out {
+    animation: cs-backdrop-out 180ms ease-in forwards;
+  }
+
   @keyframes cs-logo-spin-breathe {
     0% {
       opacity: 0.95;
@@ -433,6 +451,46 @@
     to {
       opacity: 1;
       transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes cs-modal-pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.86);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes cs-modal-pop-out {
+    from {
+      opacity: 1;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(0.88);
+    }
+  }
+
+  @keyframes cs-backdrop-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes cs-backdrop-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
     }
   }
 }

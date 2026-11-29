@@ -33,6 +33,8 @@ export interface WhatsNewBroadcastConfig {
 
 const LOCAL_ANNOUNCEMENT_KEY = 'cozel_whats_new_broadcast_v1';
 const SEEN_BROADCAST_KEY = 'cozel_seen_whats_new_id_v1';
+const SESSION_DISMISSED_KEY = 'cozel_session_dismissed_whats_new_v1';
+const MUTED_BROADCAST_KEY = 'cozel_muted_whats_new_ids_v1';
 export const ANNOUNCEMENT_BUCKET = 'announcement-assets';
 export const WHATS_NEW_PREVIEW_EVENT = 'cozel:preview-whats-new';
 export const WHATS_NEW_UPDATED_EVENT = 'cozel:whats-new-updated';
@@ -87,7 +89,7 @@ export function getDefaultAnnouncementConfig(): WhatsNewBroadcastConfig {
     title: "What's New in Cozel",
     subtitle: 'Pembaruan fitur dan pengumuman penting dari tim Cozel - Content System Management.',
     versionTag: '',
-    displayMode: 'always_while_active',
+    displayMode: 'once_per_broadcast',
     items: [
       {
         id: 'wn-default-1',
@@ -190,14 +192,67 @@ export function collectRemovedStoragePaths(
     .filter((p) => !nextSet.has(p));
 }
 
+export function isBroadcastMuted(broadcastId: string): boolean {
+  if (!broadcastId) return false;
+  try {
+    const raw = localStorage.getItem(MUTED_BROADCAST_KEY);
+    if (!raw) return false;
+    const ids = JSON.parse(raw) as unknown;
+    return Array.isArray(ids) && ids.includes(broadcastId);
+  } catch {
+    return false;
+  }
+}
+
+export function muteBroadcastPermanently(broadcastId: string): void {
+  if (!broadcastId) return;
+  try {
+    const raw = localStorage.getItem(MUTED_BROADCAST_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    const list = Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string')
+      : [];
+    if (!list.includes(broadcastId)) {
+      list.push(broadcastId);
+      localStorage.setItem(MUTED_BROADCAST_KEY, JSON.stringify(list.slice(-30)));
+    }
+    localStorage.setItem(SEEN_BROADCAST_KEY, broadcastId);
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function isBroadcastDismissedInSession(broadcastId: string): boolean {
+  if (!broadcastId) return false;
+  try {
+    return sessionStorage.getItem(SESSION_DISMISSED_KEY) === broadcastId;
+  } catch {
+    return false;
+  }
+}
+
+export function markBroadcastDismissedForSession(broadcastId: string): void {
+  if (!broadcastId) return;
+  try {
+    sessionStorage.setItem(SESSION_DISMISSED_KEY, broadcastId);
+  } catch {
+    // ignore
+  }
+}
+
 export function shouldShowAnnouncementToUser(config: WhatsNewBroadcastConfig | null): boolean {
   if (!config || !config.isActive || config.items.length === 0) return false;
-  if (config.displayMode === 'once_per_broadcast' && config.broadcastId) {
-    try {
-      const seenId = localStorage.getItem(SEEN_BROADCAST_KEY);
-      if (seenId && seenId === config.broadcastId) return false;
-    } catch {
-      // ignore
+  const bid = config.broadcastId?.trim();
+  if (bid) {
+    if (isBroadcastMuted(bid)) return false;
+    if (isBroadcastDismissedInSession(bid)) return false;
+    if (config.displayMode === 'once_per_broadcast') {
+      try {
+        const seenId = localStorage.getItem(SEEN_BROADCAST_KEY);
+        if (seenId && seenId === bid) return false;
+      } catch {
+        // ignore
+      }
     }
   }
   return true;
@@ -210,6 +265,72 @@ export function markBroadcastSeen(broadcastId: string): void {
   } catch {
     // ignore
   }
+  markBroadcastDismissedForSession(broadcastId);
+}
+
+/**
+ * Generate a ready-to-broadcast summary draft highlighting Cozel's latest shipped capabilities.
+ */
+export function generateLatestReleaseAnnouncementDraft(
+  existing?: WhatsNewBroadcastConfig
+): WhatsNewBroadcastConfig {
+  const nowIso = new Date().toISOString();
+  return {
+    isActive: existing?.isActive ?? false,
+    broadcastId: existing?.broadcastId || '',
+    title: "What's New in Cozel",
+    subtitle:
+      'Ringkasan pembaruan fitur & penyempurnaan terbaru di Cozel - Content System Management.',
+    versionTag: 'v2.7 • Update Terbaru',
+    displayMode: existing?.displayMode || 'once_per_broadcast',
+    updatedAt: nowIso,
+    items: [
+      {
+        id: createId('wn'),
+        category: 'feature',
+        title: 'Live Preview 3 Mode: Carousel, Threads & LinkedIn',
+        description:
+          'Bisa langsung menulis, mengedit teks per kartu, memantau batas 500 karakter Threads, simulasi lipatan "...selengkapnya" LinkedIn, hingga salin siap tempel.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: 'Coba di Create Hub',
+        ctaUrl: '/',
+      },
+      {
+        id: createId('wn'),
+        category: 'feature',
+        title: 'Konversi 1-Klik ke Threads, LinkedIn & Carousel',
+        description:
+          'Di bawah setiap hasil script Assistant, tekan tombol Generate ke Threads atau LinkedIn untuk merombak materi secara native sesuai karakter masing-masing platform.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: 'Buka Assistant',
+        ctaUrl: '/',
+      },
+      {
+        id: createId('wn'),
+        category: 'feature',
+        title: 'Content Ideation 100+ Ide + Phasing & Timeline PDF HD',
+        description:
+          'Bangun bagan ide per Value/Pillar, pecah topik lebih spesifik, lalu susun jadwal mingguan Week 1–5 beserta export PDF HD 1 halaman.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: 'Lihat Content Ideation',
+        ctaUrl: '/?mode=ideation',
+      },
+      {
+        id: createId('wn'),
+        category: 'update',
+        title: 'Notifikasi Update Aplikasi Realtime Cloudflare',
+        description:
+          'Setiap kali Cozel merilis versi baru ke server, tombol Update Tersedia otomatis muncul di kanan atas agar tinggal 1 klik untuk memuat ulang.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: '',
+        ctaUrl: '',
+      },
+    ],
+  };
 }
 
 export async function fetchPublicActiveAnnouncement(): Promise<WhatsNewBroadcastConfig | null> {
@@ -398,7 +519,7 @@ export async function saveAndBroadcastAnnouncement(
   const nextActive = options?.isActive ?? config.isActive;
   const nextBroadcastId =
     options?.newBroadcastSession || (nextActive && !config.broadcastId)
-      ? `bc-${Date.now().toString(36)}`
+      ? createId('bc')
       : config.broadcastId;
 
   const cleanItems = config.items.filter(

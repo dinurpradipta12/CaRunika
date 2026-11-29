@@ -14,6 +14,7 @@ import {
   Power,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import {
   createEmptyAnnouncementItem,
   deleteAnnouncementImage,
   fetchAdminAnnouncementConfig,
+  generateLatestReleaseAnnouncementDraft,
   loadLocalAnnouncementConfig,
   previewAnnouncementLocally,
   saveAndBroadcastAnnouncement,
@@ -508,6 +510,21 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="xs"
+              variant="secondary"
+              onClick={() => {
+                setBroadcastConfig((prev) => generateLatestReleaseAnnouncementDraft(prev));
+                pushToast({
+                  title: 'Daftar update terbaru otomatis terisi',
+                  description: 'Silakan tambah gambar per item jika perlu, lalu klik Broadcast.',
+                  variant: 'success',
+                });
+              }}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+              <span>Generate Update Terbaru</span>
+            </Button>
+            <Button
+              size="xs"
               variant="outline"
               onClick={() => previewAnnouncementLocally(broadcastConfig)}
               disabled={broadcastConfig.items.length === 0}
@@ -576,11 +593,11 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
             }
             className="rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
           >
-            <option value="always_while_active">
-              Selalu muncul selama Broadcast aktif
-            </option>
             <option value="once_per_broadcast">
-              Muncul 1x per versi Broadcast baru
+              Muncul 1x per versi Broadcast (Direkomendasikan)
+            </option>
+            <option value="always_while_active">
+              Muncul 1x per buka browser (selama Broadcast aktif)
             </option>
           </select>
         </div>

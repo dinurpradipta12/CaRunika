@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  BellOff,
   ChevronLeft,
   ChevronRight,
   Megaphone,
@@ -14,7 +15,9 @@ import { FormattedChatText } from '@/components/chat/ChatMessageContent';
 import {
   ANNOUNCEMENT_CATEGORY_META,
   fetchPublicActiveAnnouncement,
+  markBroadcastDismissedForSession,
   markBroadcastSeen,
+  muteBroadcastPermanently,
   shouldShowAnnouncementToUser,
   WHATS_NEW_PREVIEW_EVENT,
   WHATS_NEW_UPDATED_EVENT,
@@ -23,14 +26,27 @@ import {
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { cn } from '@/utils/cn';
 
+const POP_OUT_MS = 180;
+
 export function WhatsNewModal() {
   const navigate = useNavigate();
   const onboardingCompleted = useSettingsStore((s) => s.settings.onboardingCompleted);
 
   const [config, setConfig] = useState<WhatsNewBroadcastConfig | null>(null);
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [isPreview, setIsPreview] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
   const checkBroadcast = useCallback(async () => {
     if (!onboardingCompleted) return;
@@ -41,12 +57,14 @@ export function WhatsNewModal() {
       return;
     }
     if (shouldShowAnnouncementToUser(active)) {
+      clearCloseTimer();
+      setClosing(false);
       setConfig(active);
       setActiveIdx(0);
       setIsPreview(false);
       setOpen(true);
     }
-  }, [onboardingCompleted, isPreview]);
+  }, [onboardingCompleted, isPreview, clearCloseTimer]);
 
   useEffect(() => {
     void checkBroadcast();
@@ -68,6 +86,8 @@ export function WhatsNewModal() {
     const onPreview = (event: Event) => {
       const detail = (event as CustomEvent<WhatsNewBroadcastConfig>).detail;
       if (!detail || !Array.isArray(detail.items) || detail.items.length === 0) return;
+      clearCloseTimer();
+      setClosing(false);
       setConfig(detail);
       setActiveIdx(0);
       setIsPreview(true);
@@ -78,10 +98,13 @@ export function WhatsNewModal() {
       const detail = (event as CustomEvent<WhatsNewBroadcastConfig>).detail;
       if (!detail || !detail.isActive) {
         setOpen(false);
+        setClosing(false);
         setConfig(null);
         return;
       }
       if (onboardingCompleted && shouldShowAnnouncementToUser(detail)) {
+        clearCloseTimer();
+        setClosing(false);
         setConfig(detail);
         setActiveIdx(0);
         setIsPreview(false);
@@ -95,7 +118,7 @@ export function WhatsNewModal() {
       window.removeEventListener(WHATS_NEW_PREVIEW_EVENT, onPreview);
       window.removeEventListener(WHATS_NEW_UPDATED_EVENT, onUpdated);
     };
-  }, [onboardingCompleted]);
+  }, [onboardingCompleted, clearCloseTimer]);
 
   if (!open || !config || config.items.length === 0) return null;
 
@@ -103,23 +126,39 @@ export function WhatsNewModal() {
   const currentItem = config.items[safeIdx];
   const catStyle = ANNOUNCEMENT_CATEGORY_META[currentItem.category] || ANNOUNCEMENT_CATEGORY_META.feature;
 
-  const handleClose = () => {
+  const triggerClose = (options?: { muteForever?: boolean; afterClose?: () => void }) => {
+    if (closing) return;
     if (!isPreview && config.broadcastId) {
+      markBroadcastDismissedForSession(config.broadcastId);
       markBroadcastSeen(config.broadcastId);
+      if (options?.muteForever) {
+        muteBroadcastPermanently(config.broadcastId);
+      }
     }
-    setOpen(false);
-    setIsPreview(false);
+
+    setClosing(true);
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setOpen(false);
+      setClosing(false);
+      setIsPreview(false);
+      options?.afterClose?.();
+    }, POP_OUT_MS);
   };
 
   const handleCta = () => {
     const url = currentItem.ctaUrl?.trim();
-    handleClose();
-    if (!url) return;
-    if (url.startsWith('/')) {
-      navigate(url);
-    } else {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
+    triggerClose({
+      afterClose: () => {
+        if (!url) return;
+        if (url.startsWith('/')) {
+          navigate(url);
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      },
+    });
   };
 
   return (
@@ -127,9 +166,20 @@ export function WhatsNewModal() {
       role="dialog"
       aria-modal="true"
       aria-label={config.title || "What's New in Cozel"}
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) triggerClose();
+      }}
+      className={cn(
+        'fixed inset-0 z-[95] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs',
+        closing ? 'cs-backdrop-out' : 'cs-backdrop-in'
+      )}
     >
-      <div className="cs-panel-stack-in relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xl">
+      <div
+        className={cn(
+          'relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xl',
+          closing ? 'cs-modal-pop-out' : 'cs-modal-pop-in'
+        )}
+      >
         {/* Top Game-Notice Header */}
         <div
           style={{
@@ -171,7 +221,7 @@ export function WhatsNewModal() {
           <button
             type="button"
             aria-label="Tutup pengumuman"
-            onClick={handleClose}
+            onClick={() => triggerClose()}
             className="rounded-xl p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -247,7 +297,7 @@ export function WhatsNewModal() {
               <Button
                 size="xs"
                 variant="outline"
-                disabled={safeIdx === 0}
+                disabled={safeIdx === 0 || closing}
                 onClick={() => setActiveIdx((i) => Math.max(0, i - 1))}
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
@@ -259,7 +309,7 @@ export function WhatsNewModal() {
               <Button
                 size="xs"
                 variant="outline"
-                disabled={safeIdx >= config.items.length - 1}
+                disabled={safeIdx >= config.items.length - 1 || closing}
                 onClick={() => setActiveIdx((i) => Math.min(config.items.length - 1, i + 1))}
               >
                 <span>Berikutnya</span>
@@ -272,15 +322,26 @@ export function WhatsNewModal() {
             </span>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={closing}
+              onClick={() => triggerClose({ muteForever: true })}
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <BellOff className="h-3.5 w-3.5" />
+              <span>Jangan munculkan lagi</span>
+            </Button>
+
             {currentItem.ctaLabel && currentItem.ctaUrl ? (
-              <Button size="sm" variant="secondary" onClick={handleCta}>
+              <Button size="sm" variant="secondary" disabled={closing} onClick={handleCta}>
                 <span>{currentItem.ctaLabel}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             ) : null}
 
-            <Button size="sm" variant="primary" onClick={handleClose}>
+            <Button size="sm" variant="primary" disabled={closing} onClick={() => triggerClose()}>
               <span>Mengerti</span>
             </Button>
           </div>

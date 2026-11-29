@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   collectRemovedStoragePaths,
+  generateLatestReleaseAnnouncementDraft,
   getDefaultAnnouncementConfig,
+  markBroadcastDismissedForSession,
   markBroadcastSeen,
+  muteBroadcastPermanently,
   saveAndBroadcastAnnouncement,
   shouldShowAnnouncementToUser,
 } from '@/services/admin/announcementService';
@@ -10,6 +13,7 @@ import {
 describe("What's New in Cozel Broadcast Service", () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it('collects orphaned storage paths accurately when an item image is replaced or deleted', () => {
@@ -24,28 +28,50 @@ describe("What's New in Cozel Broadcast Service", () => {
     expect(collectRemovedStoragePaths(prevItems, nextItems)).toEqual(['old-1.webp']);
   });
 
-  it('activates, repeats when always_while_active, respects once_per_broadcast, and hides immediately on stop', async () => {
+  it('generates a populated latest-release announcement draft with multiple Cozel features', () => {
     const base = getDefaultAnnouncementConfig();
-    const active = await saveAndBroadcastAnnouncement(base, {
-      isActive: true,
-      newBroadcastSession: true,
-    });
-    expect(active.isActive).toBe(true);
-    expect(active.broadcastId).toBeTruthy();
+    const generated = generateLatestReleaseAnnouncementDraft(base);
 
-    // Always while active keeps showing even after marked seen
-    markBroadcastSeen(active.broadcastId);
-    expect(shouldShowAnnouncementToUser(active)).toBe(true);
+    expect(generated.items.length).toBeGreaterThanOrEqual(4);
+    expect(generated.versionTag).toBeTruthy();
+    expect(generated.items.some((i) => /Threads/i.test(i.title))).toBe(true);
+  });
 
-    // Once per broadcast hides after user clicks close
-    const onceConfig = await saveAndBroadcastAnnouncement(
-      { ...active, displayMode: 'once_per_broadcast' },
-      { isActive: true }
+  it('shows once per open session, respects mute permanently, and stops immediately when deactivated', async () => {
+    const base = getDefaultAnnouncementConfig();
+    expect(base.displayMode).toBe('once_per_broadcast');
+
+    const activeAlways = await saveAndBroadcastAnnouncement(
+      { ...base, displayMode: 'always_while_active' },
+      { isActive: true, newBroadcastSession: true }
     );
+    expect(shouldShowAnnouncementToUser(activeAlways)).toBe(true);
+
+    // Dismissing in current session prevents re-open on focus/polling during same session
+    markBroadcastDismissedForSession(activeAlways.broadcastId);
+    expect(shouldShowAnnouncementToUser(activeAlways)).toBe(false);
+
+    // Simulated new session in always_while_active would show again unless muted
+    sessionStorage.clear();
+    expect(shouldShowAnnouncementToUser(activeAlways)).toBe(true);
+
+    // Muting permanently hides even across sessions
+    muteBroadcastPermanently(activeAlways.broadcastId);
+    sessionStorage.clear();
+    expect(shouldShowAnnouncementToUser(activeAlways)).toBe(false);
+
+    // Once per broadcast hides permanently after seen
+    const onceConfig = await saveAndBroadcastAnnouncement(
+      { ...base, displayMode: 'once_per_broadcast' },
+      { isActive: true, newBroadcastSession: true }
+    );
+    expect(shouldShowAnnouncementToUser(onceConfig)).toBe(true);
+    markBroadcastSeen(onceConfig.broadcastId);
+    sessionStorage.clear();
     expect(shouldShowAnnouncementToUser(onceConfig)).toBe(false);
 
     // Stopping broadcast stops display for all users
-    const stopped = await saveAndBroadcastAnnouncement(active, { isActive: false });
+    const stopped = await saveAndBroadcastAnnouncement(onceConfig, { isActive: false });
     expect(stopped.isActive).toBe(false);
     expect(shouldShowAnnouncementToUser(stopped)).toBe(false);
   });
