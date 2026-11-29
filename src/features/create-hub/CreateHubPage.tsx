@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -528,7 +529,10 @@ export default function CreateHubPage() {
   const themeGalleryRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const hasPositionedInitialChatRef = useRef(false);
+  const lastScrolledSessionIdRef = useRef<string | null>(null);
+  const lastScrolledMsgCountRef = useRef(0);
   const previewTrackRef = useRef<HTMLDivElement | null>(null);
   const prevButtonRef = useRef<HTMLButtonElement | null>(null);
   const nextButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -1018,9 +1022,35 @@ export default function CreateHubPage() {
     aspectRatio,
   ]);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-  }, [messages.length]);
+  useLayoutEffect(() => {
+    const container = chatScrollContainerRef.current;
+    if (!container) return;
+    if (messages.length === 0) {
+      lastScrolledMsgCountRef.current = 0;
+      return;
+    }
+
+    const isInitialOrSessionSwitch =
+      !hasPositionedInitialChatRef.current ||
+      lastScrolledSessionIdRef.current !== activeSessionId;
+
+    if (isInitialOrSessionSwitch) {
+      container.scrollTop = container.scrollHeight;
+      hasPositionedInitialChatRef.current = true;
+      lastScrolledSessionIdRef.current = activeSessionId;
+      lastScrolledMsgCountRef.current = messages.length;
+      return;
+    }
+
+    if (messages.length > lastScrolledMsgCountRef.current) {
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+      } else {
+        container.scrollTop = container.scrollHeight;
+      }
+      lastScrolledMsgCountRef.current = messages.length;
+    }
+  }, [messages.length, activeSessionId, historyHydrated]);
 
   const selectedTemplate = useMemo(
     () => BUILT_IN_TEMPLATES.find((t) => t.id === selectedTemplateId) || BUILT_IN_TEMPLATES[0],
@@ -3295,7 +3325,10 @@ export default function CreateHubPage() {
           </header>
 
           {/* Scrollable Chat / Batch / Onboarding Stream */}
-          <div className="cs-scroller flex-1 overflow-y-auto px-3.5 py-4 sm:px-5">
+          <div
+            ref={chatScrollContainerRef}
+            className="cs-scroller flex-1 overflow-y-auto px-3.5 py-4 sm:px-5"
+          >
             {batchMode ? (
               <div className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4009,7 +4042,6 @@ export default function CreateHubPage() {
                     </div>
                   );
                 })}
-                <div ref={messagesEndRef} />
               </div>
             )}
           </div>
