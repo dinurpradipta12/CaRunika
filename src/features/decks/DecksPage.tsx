@@ -204,12 +204,12 @@ export default function DecksPage() {
         </div>
       </div>
 
-      {/* Full-Width 3 Channel Sections, each 4-Column Grid */}
-      <div className="space-y-4">
-        {/* SECTION 1: CAROUSEL (4 Kolom) */}
+      {/* 3-Column Board (Carousel [4-col inner grid] | Threads | LinkedIn) */}
+      <div className="grid grid-cols-1 items-start gap-2.5 lg:grid-cols-12">
+        {/* KOLOM 1: CAROUSEL (50% lebar, isi 4 kolom) */}
         <section
           aria-label="Kolom Carousel"
-          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5"
+          className="flex flex-col gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2 lg:col-span-6"
         >
           <div className="flex items-center justify-between gap-2 px-1 py-0.5">
             <div className="flex items-center gap-2">
@@ -238,57 +238,64 @@ export default function DecksPage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {carouselDecks.map((deck) => {
                 const thumb = deck.thumbnailDataUrl || generateProjectThumbnail(deck);
                 return (
                   <article
                     key={deck.id}
-                    className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] transition-shadow hover:shadow-md"
+                    className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] transition-shadow hover:shadow-md"
                   >
                     <button
                       type="button"
                       onClick={() => navigate(`/deck/${deck.id}`)}
-                      className="flex h-44 w-full items-center justify-center overflow-hidden bg-[var(--surface-secondary)] p-2 cursor-pointer"
+                      className="flex h-28 w-full items-center justify-center overflow-hidden bg-[var(--surface-secondary)] p-1.5 cursor-pointer"
                     >
                       {thumb ? (
                         <img
                           src={thumb}
                           alt={deck.title}
-                          className="max-h-full rounded-xl border border-[var(--border-color)] shadow-xs transition-transform group-hover:scale-[1.02]"
+                          className="max-h-full rounded-lg border border-[var(--border-color)] shadow-xs transition-transform group-hover:scale-[1.03]"
                         />
                       ) : null}
                     </button>
 
-                    <div className="flex flex-1 flex-col justify-between space-y-2 border-t border-[var(--border-color)] p-2.5">
+                    <div className="flex flex-1 flex-col justify-between space-y-1.5 border-t border-[var(--border-color)] p-2">
                       <div>
-                        <div className="flex items-center justify-between gap-1.5">
-                          <h3 className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                        <div className="flex items-center justify-between gap-1">
+                          <h3 className="truncate text-[11.5px] font-semibold text-[var(--text-primary)]">
                             {deck.title}
                           </h3>
-                          <Badge tone="neutral">{deck.aspectRatio}</Badge>
+                          <span className="shrink-0 rounded bg-[var(--surface-secondary)] px-1 py-0.5 text-[9.5px] font-medium text-[var(--text-muted)]">
+                            {deck.aspectRatio}
+                          </span>
                         </div>
-                        <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
-                          {deck.slides.length} slides • {deck.platform} • {formatRelativeDate(deck.updatedAt)}
+                        <p className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
+                          {deck.slides.length}s • {formatRelativeDate(deck.updatedAt)}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <div className="flex items-center gap-1">
-                          <Button size="xs" onClick={() => navigate(`/deck/${deck.id}`)}>
+                      <div className="space-y-1">
+                        <div className="grid grid-cols-2 gap-1">
+                          <Button
+                            size="xs"
+                            className="w-full justify-center px-1.5 py-1 text-[10.5px]"
+                            onClick={() => navigate(`/deck/${deck.id}`)}
+                          >
                             Open
                           </Button>
                           <Button
                             size="xs"
                             variant="outline"
+                            className="w-full justify-center px-1.5 py-1 text-[10.5px]"
                             onClick={() => navigate(`/editor/${deck.id}`)}
                           >
-                            <Paintbrush className="h-3 w-3" />
+                            <Paintbrush className="h-2.5 w-2.5" />
                             Edit
                           </Button>
                         </div>
 
-                        <div className="flex items-center gap-0.5">
+                        <div className="flex items-center justify-between border-t border-[var(--border-color)]/50 pt-1">
                           <button
                             type="button"
                             aria-label={`Export ZIP ${deck.title}`}
@@ -310,7 +317,7 @@ export default function DecksPage() {
                             }
                             className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                           >
-                            <Download className="h-3.5 w-3.5" />
+                            <Download className="h-3 w-3" />
                           </button>
                           {renderSharedIconActions(deck)}
                         </div>
@@ -323,10 +330,10 @@ export default function DecksPage() {
           )}
         </section>
 
-        {/* SECTION 2: THREADS (4 Kolom) */}
+        {/* KOLOM 2: THREADS (25% lebar) */}
         <section
           aria-label="Kolom Threads"
-          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5"
+          className="flex flex-col gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2 lg:col-span-3"
         >
           <div className="flex items-center justify-between gap-2 px-1 py-0.5">
             <div className="flex items-center gap-2">
@@ -355,7 +362,7 @@ export default function DecksPage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            <div className="space-y-2">
               {threadsDecks.map((deck) => {
                 const posts = payloadToThreadsPosts(projectToCanonicalPayload(deck));
                 const firstSnippet = posts[0]?.text || '';
@@ -363,7 +370,7 @@ export default function DecksPage() {
                 return (
                   <article
                     key={deck.id}
-                    className="flex flex-col justify-between space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 transition-shadow hover:shadow-md"
+                    className="flex flex-col justify-between space-y-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 transition-shadow hover:shadow-md"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-1.5">
@@ -373,7 +380,7 @@ export default function DecksPage() {
                         <Badge tone="accent">{posts.length} cabang</Badge>
                       </div>
 
-                      <div className="rounded-xl border border-[var(--border-color)]/70 bg-[var(--app-background)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      <div className="rounded-lg border border-[var(--border-color)]/70 bg-[var(--app-background)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
                         <p className="line-clamp-3 whitespace-pre-wrap">{firstSnippet}</p>
                       </div>
 
@@ -413,10 +420,10 @@ export default function DecksPage() {
           )}
         </section>
 
-        {/* SECTION 3: LINKEDIN (4 Kolom) */}
+        {/* KOLOM 3: LINKEDIN (25% lebar) */}
         <section
           aria-label="Kolom LinkedIn"
-          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5"
+          className="flex flex-col gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2 lg:col-span-3"
         >
           <div className="flex items-center justify-between gap-2 px-1 py-0.5">
             <div className="flex items-center gap-2">
@@ -445,7 +452,7 @@ export default function DecksPage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            <div className="space-y-2">
               {linkedinDecks.map((deck) => {
                 const summary = payloadToLinkedInText(projectToCanonicalPayload(deck));
                 const isCopied = copiedDeckId === deck.id;
