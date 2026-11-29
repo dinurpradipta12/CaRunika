@@ -297,3 +297,53 @@ export function formatAllThreadsForCopy(
     .filter(Boolean)
     .join('\n\n---\n\n');
 }
+
+/**
+ * Build a channel-native repurpose instruction prompt from an existing Carousel/Threads/LinkedIn payload.
+ */
+export function buildRepurposePromptForPlatform(
+  source: CanonicalCarouselPayload,
+  targetPlatform: 'Threads' | 'LinkedIn' | 'Instagram'
+): string {
+  const pointsSummary = source.slides
+    .map((slide, idx) => `${idx + 1}. ${slideToNaturalText(slide).replace(/\n+/g, ' ')}`)
+    .filter(Boolean)
+    .join('\n');
+
+  if (targetPlatform === 'Threads') {
+    return [
+      `Ubah materi "${source.project.title}" di bawah menjadi konten **Threads** yang natural (BUKAN format judul slide carousel):`,
+      ``,
+      pointsSummary,
+      ``,
+      `ATURAN FORMAT THREADS:`,
+      `- Pecah menjadi 3–5 cabang post berantai (masing-masing MAKSIMAL 450 karakter).`,
+      `- Tulis dengan gaya obrolan conversational Indonesia (aku/kamu), hangat, lugas, langsung ke tension/akar masalah, tanpa label "Slide 1:" atau ajakan klise "setuju nggak?".`,
+      `- Keluarkan di blok \`\`\`csv\`\`\` dengan kolom platform="Threads" (1 baris CSV = 1 post cabang, headline = pembuka post, subheadline="", body = lanjutan teks post).`,
+    ].join('\n');
+  }
+
+  if (targetPlatform === 'LinkedIn') {
+    return [
+      `Ubah materi "${source.project.title}" di bawah menjadi SATU post **LinkedIn Perspective** yang matang dan natural (BUKAN format slide carousel):`,
+      ``,
+      pointsSummary,
+      ``,
+      `ATURAN FORMAT LINKEDIN:`,
+      `- Susun alur Perspective praktisi: observasi/keyakinan umum -> konteks yang sering diabaikan -> argumen & contoh konkret -> 1 langkah/alat pikir yang bisa dicoba besok -> penutup diskusi substantif.`,
+      `- Total panjang 180–300 kata, dibuka 1–2 kalimat tajam sebelum lipatan "...selengkapnya", paragraf pendek utuh, tanpa nada motivator klise atau klaim pengalaman fiktif.`,
+      `- Keluarkan di blok \`\`\`csv\`\`\` dengan kolom platform="LinkedIn" agar tiap baris membentuk paragraf post LinkedIn utuh.`,
+    ].join('\n');
+  }
+
+  return [
+    `Adaptasikan materi "${source.project.title}" di bawah menjadi script **Carousel Instagram** 6–7 slide editorial yang rapi:`,
+    ``,
+    pointsSummary,
+    ``,
+    `ATURAN FORMAT CAROUSEL:`,
+    `- Slide 1 = Hook tajam 4–10 kata + Subheadline singkat (body kosong "").`,
+    `- Slide isi = 1 ide inti per slide dengan headline kuat + body 45–85 kata yang kontekstual.`,
+    `- Keluarkan di blok \`\`\`csv\`\`\` dengan kolom platform="Instagram".`,
+  ].join('\n');
+}

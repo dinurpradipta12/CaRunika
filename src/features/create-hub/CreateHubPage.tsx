@@ -161,8 +161,12 @@ import { createId } from '@/utils/id';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
 import { getTimeGreeting } from '@/utils/time';
 import {
+  buildRepurposePromptForPlatform,
   detectPreviewModeFromPlatform,
+  formatAllThreadsForCopy,
   payloadToLinkedInText,
+  payloadToThreadsPosts,
+  slideToNaturalText,
   type LivePreviewMode,
 } from '@/utils/socialTextFormatter';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
@@ -1801,6 +1805,7 @@ export default function CreateHubPage() {
       localAngleLineage?: IdeationLineage;
       localDirectScriptLineage?: IdeationLineage;
       localAnglePlatform?: string;
+      localRepurposeSource?: CanonicalCarouselPayload;
     }
   ) => {
     const cleanText = userMessage.trim();
@@ -2008,6 +2013,15 @@ export default function CreateHubPage() {
           const ctx = activeLocalAngleCtxRef.current;
           activeLocalAngleCtxRef.current = null;
           localInputText = `Topik baru: ${ctx.topic}. ${ctx.summary}. Platform: ${ctx.platform}. ${cleanText}. Langsung buatkan script sekarang`;
+        } else if (opts?.localRepurposeSource && opts?.localAnglePlatform) {
+          const src = opts.localRepurposeSource;
+          const summaryPoints = src.slides
+            .map((s) => slideToNaturalText(s).replace(/\n+/g, ' '))
+            .filter(Boolean)
+            .slice(0, 3)
+            .join(' | ')
+            .slice(0, 260);
+          localInputText = `Topik baru: ${src.project.title}. Platform: ${opts.localAnglePlatform}. Fokus: ${summaryPoints}. Langsung buatkan sekarang`;
         }
 
         const localRes = await runLocalConversationalTurn({
@@ -2044,10 +2058,7 @@ export default function CreateHubPage() {
         preparedPptProjectRef.current = null;
         setEmbeddedEditorProjectId(null);
         setActivePreviewIndex(0);
-        const detectedMode = detectPreviewModeFromPlatform(finalPayload.project.platform);
-        if (detectedMode !== 'carousel') {
-          setLivePreviewMode(detectedMode);
-        }
+        setLivePreviewMode(detectPreviewModeFromPlatform(finalPayload.project.platform));
         setRightView('carousel');
         payload = finalPayload;
         clarifyQuestions = undefined;
@@ -2101,6 +2112,22 @@ export default function CreateHubPage() {
       forceScriptMode: true,
       localDirectScriptLineage: lineage,
       localAnglePlatform: platform,
+    });
+  };
+
+  const handleRepurposePayload = (
+    sourcePayload: CanonicalCarouselPayload,
+    targetPlatform: 'Threads' | 'LinkedIn' | 'Instagram'
+  ) => {
+    if (generating) return;
+    setIdeationMode(false);
+    activeLocalAngleCtxRef.current = null;
+    setLivePreviewMode(detectPreviewModeFromPlatform(targetPlatform));
+    const prompt = buildRepurposePromptForPlatform(sourcePayload, targetPlatform);
+    void handleConversationalChatTurn(prompt, {
+      forceScriptMode: true,
+      localAnglePlatform: targetPlatform,
+      localRepurposeSource: sourcePayload,
     });
   };
 
@@ -3078,133 +3105,249 @@ export default function CreateHubPage() {
                           />
                         ) : null}
 
-                        {msg.payload ? (
-                          <div className="space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 text-xs shadow-xs">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-[var(--text-primary)]">
-                                  Script Carousel • {msg.payload.slides.length} Slide
-                                </span>
-                                <Badge tone="success">Live Preview aktif</Badge>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <Button
-                                  size="xs"
-                                  variant={isScriptCopied ? 'primary' : 'outline'}
-                                  onClick={() =>
-                                    void handleCopyText(
-                                      scriptKey,
-                                      formatCarouselScriptText(msg.payload!),
-                                      'Script Copy disalin',
-                                      `${msg.payload!.slides.length} slide siap direview atau diedit.`
-                                    )
-                                  }
-                                >
-                                  {isScriptCopied ? (
-                                    <Check className="h-3 w-3" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                  <span>{isScriptCopied ? 'Script Tersalin!' : 'Salin Script'}</span>
-                                </Button>
-                                <Button
-                                  size="xs"
-                                  variant={isCsvCopied ? 'primary' : 'outline'}
-                                  onClick={() =>
-                                    void handleCopyText(
-                                      csvKey,
-                                      buildCsvFromCanonical(msg.payload!),
-                                      'CSV Script disalin',
-                                      `${msg.payload!.slides.length} slide siap diimpor.`
-                                    )
-                                  }
-                                >
-                                  {isCsvCopied ? (
-                                    <Check className="h-3 w-3" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                  <span>{isCsvCopied ? 'CSV Tersalin!' : 'Salin CSV'}</span>
-                                </Button>
-                              </div>
-                            </div>
+                        {msg.payload ? (() => {
+                          const cardPayload = msg.payload!;
+                          const cardMode = detectPreviewModeFromPlatform(cardPayload.project.platform);
+                          const threadPosts = cardMode === 'threads' ? payloadToThreadsPosts(cardPayload) : [];
+                          const linkedInSummary = cardMode === 'linkedin' ? payloadToLinkedInText(cardPayload) : null;
+                          const copyableScript =
+                            cardMode === 'threads'
+                              ? formatAllThreadsForCopy(threadPosts, true)
+                              : cardMode === 'linkedin'
+                                ? linkedInSummary?.fullText || ''
+                                : formatCarouselScriptText(cardPayload);
+                          const cardTitle =
+                            cardMode === 'threads'
+                              ? `Script Threads • ${threadPosts.length} Cabang`
+                              : cardMode === 'linkedin'
+                                ? `Post LinkedIn • ${linkedInSummary?.wordCount || 0} Kata`
+                                : `Script Carousel • ${cardPayload.slides.length} Slide`;
 
-                            <div className="cs-scroller max-h-64 space-y-2.5 overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--app-background)] p-3 text-[11px] leading-relaxed">
-                              {msg.payload.slides.map((slide, idx) => {
-                                const beat = getCopywriterSlideBeat(slide, idx, msg.payload!.slides.length);
-                                const sub = slide.supportingText.trim();
-                                const body = slide.body.trim();
-                                const isKickerAbove = idx > 0 && sub.length > 0 && sub.length <= 44;
-                                return (
-                                  <div
-                                    key={slide.id || idx}
-                                    className="space-y-1 border-b border-[var(--border-color)]/60 pb-2.5 last:border-b-0 last:pb-0"
-                                  >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="font-semibold text-[var(--editorial-highlight)]">
-                                        Slide {idx + 1}
+                          return (
+                            <>
+                              <div className="space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 text-xs shadow-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-[var(--text-primary)]">
+                                      {cardTitle}
+                                    </span>
+                                    <Badge tone="success">Live Preview aktif</Badge>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Button
+                                      size="xs"
+                                      variant={isScriptCopied ? 'primary' : 'outline'}
+                                      onClick={() =>
+                                        void handleCopyText(
+                                          scriptKey,
+                                          copyableScript,
+                                          cardMode === 'threads'
+                                            ? 'Thread disalin'
+                                            : cardMode === 'linkedin'
+                                              ? 'Post LinkedIn disalin'
+                                              : 'Script Copy disalin',
+                                          cardMode === 'threads'
+                                            ? `${threadPosts.length} cabang siap ditempel ke Threads.`
+                                            : cardMode === 'linkedin'
+                                              ? 'Post LinkedIn siap ditempel.'
+                                              : `${cardPayload.slides.length} slide siap direview atau diedit.`
+                                        )
+                                      }
+                                    >
+                                      {isScriptCopied ? (
+                                        <Check className="h-3 w-3" />
+                                      ) : (
+                                        <Copy className="h-3 w-3" />
+                                      )}
+                                      <span>
+                                        {isScriptCopied
+                                          ? 'Tersalin!'
+                                          : cardMode === 'carousel'
+                                            ? 'Salin Script'
+                                            : 'Salin Semua'}
                                       </span>
-                                      <span className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-                                        {beat}
-                                      </span>
-                                    </div>
-
-                                    {isKickerAbove ? (
-                                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                                        {sub}
-                                      </p>
-                                    ) : null}
-
-                                    <p className="text-xs font-semibold leading-snug text-[var(--text-primary)]">
-                                      {slide.headline}
-                                    </p>
-
-                                    {!isKickerAbove && sub ? (
-                                      <p className="text-[11px] text-[var(--text-secondary)]">{sub}</p>
-                                    ) : null}
-
-                                    {body ? (
-                                      <p className="whitespace-pre-line text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                                        {body}
-                                      </p>
+                                    </Button>
+                                    {cardMode === 'carousel' ? (
+                                      <Button
+                                        size="xs"
+                                        variant={isCsvCopied ? 'primary' : 'outline'}
+                                        onClick={() =>
+                                          void handleCopyText(
+                                            csvKey,
+                                            buildCsvFromCanonical(cardPayload),
+                                            'CSV Script disalin',
+                                            `${cardPayload.slides.length} slide siap diimpor.`
+                                          )
+                                        }
+                                      >
+                                        {isCsvCopied ? (
+                                          <Check className="h-3 w-3" />
+                                        ) : (
+                                          <Copy className="h-3 w-3" />
+                                        )}
+                                        <span>{isCsvCopied ? 'CSV Tersalin!' : 'Salin CSV'}</span>
+                                      </Button>
                                     ) : null}
                                   </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ) : null}
+                                </div>
 
-                        {msg.payload ? (
-                          <div className="rounded-2xl rounded-tl-sm border border-[var(--border-color)] bg-[var(--surface-primary)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] shadow-xs space-y-2">
-                            <p>
-                              Draft ini sudah tampil di <strong>Live Preview</strong> sebelah kanan. Kalau mau
-                              dibuatkan versi <strong>Canva (PPT editable)</strong> atau mau{' '}
-                              <strong>edit ulang</strong> desainnya, tinggal tekan tombol di panel samping ya —
-                              atau beri tahu slide mana yang ingin kita poles lagi di sini.
-                            </p>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Button
-                                size="xs"
-                                variant="outline"
-                                disabled={generating || preparingCanvaPpt}
-                                onClick={() => void handleGenerateAndEditInline()}
-                              >
-                                <Pencil className="h-3 w-3" />
-                                <span>Edit di Studio</span>
-                              </Button>
-                              <Button
-                                size="xs"
-                                variant="secondary"
-                                disabled={generating || preparingCanvaPpt}
-                                onClick={() => handlePrepareCanvaPptProduction()}
-                              >
-                                <Presentation className="h-3 w-3 text-[var(--editorial-highlight)]" />
-                                <span>Proses ke Canva (PPT)</span>
-                              </Button>
-                            </div>
-                          </div>
-                        ) : null}
+                                <div className="cs-scroller max-h-64 space-y-2.5 overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--app-background)] p-3 text-[11px] leading-relaxed">
+                                  {cardMode === 'threads' ? (
+                                    threadPosts.map((post, idx) => (
+                                      <div
+                                        key={post.id || idx}
+                                        className="space-y-1 border-b border-[var(--border-color)]/60 pb-2.5 last:border-b-0 last:pb-0"
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-semibold text-[var(--editorial-highlight)]">
+                                            Post #{idx + 1}
+                                          </span>
+                                          <span
+                                            className={cn(
+                                              'rounded-md border px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
+                                              post.isOverLimit
+                                                ? 'border-red-400/50 bg-red-500/10 text-red-500'
+                                                : 'border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-muted)]'
+                                            )}
+                                          >
+                                            {post.charCount}/500 karakter
+                                          </span>
+                                        </div>
+                                        <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-primary)]">
+                                          {post.text}
+                                        </p>
+                                      </div>
+                                    ))
+                                  ) : cardMode === 'linkedin' && linkedInSummary ? (
+                                    <div className="space-y-1.5">
+                                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--text-primary)]">
+                                        {linkedInSummary.fullText}
+                                      </p>
+                                      <p className="text-[10px] text-[var(--text-muted)]">
+                                        {linkedInSummary.wordCount} kata • {linkedInSummary.charCount}/3.000 karakter
+                                      </p>
+                                    </div>
+                                  ) : (
+                                    cardPayload.slides.map((slide, idx) => {
+                                      const beat = getCopywriterSlideBeat(slide, idx, cardPayload.slides.length);
+                                      const sub = slide.supportingText.trim();
+                                      const body = slide.body.trim();
+                                      const isKickerAbove = idx > 0 && sub.length > 0 && sub.length <= 44;
+                                      return (
+                                        <div
+                                          key={slide.id || idx}
+                                          className="space-y-1 border-b border-[var(--border-color)]/60 pb-2.5 last:border-b-0 last:pb-0"
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-[var(--editorial-highlight)]">
+                                              Slide {idx + 1}
+                                            </span>
+                                            <span className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                                              {beat}
+                                            </span>
+                                          </div>
+
+                                          {isKickerAbove ? (
+                                            <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                                              {sub}
+                                            </p>
+                                          ) : null}
+
+                                          <p className="text-xs font-semibold leading-snug text-[var(--text-primary)]">
+                                            {slide.headline}
+                                          </p>
+
+                                          {!isKickerAbove && sub ? (
+                                            <p className="text-[11px] text-[var(--text-secondary)]">{sub}</p>
+                                          ) : null}
+
+                                          {body ? (
+                                            <p className="whitespace-pre-line text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                                              {body}
+                                            </p>
+                                          ) : null}
+                                        </div>
+                                      );
+                                    })
+                                  )}
+                                </div>
+
+                                {/* One-click Repurpose to Threads / LinkedIn / Carousel */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)]/60 pt-2">
+                                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                                    Ubah ke format lain:
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {cardMode !== 'threads' ? (
+                                      <Button
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={generating}
+                                        onClick={() => handleRepurposePayload(cardPayload, 'Threads')}
+                                      >
+                                        <GitBranch className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                        <span>Generate ke Threads</span>
+                                      </Button>
+                                    ) : null}
+                                    {cardMode !== 'linkedin' ? (
+                                      <Button
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={generating}
+                                        onClick={() => handleRepurposePayload(cardPayload, 'LinkedIn')}
+                                      >
+                                        <Briefcase className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                        <span>Generate ke LinkedIn</span>
+                                      </Button>
+                                    ) : null}
+                                    {cardMode !== 'carousel' ? (
+                                      <Button
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={generating}
+                                        onClick={() => handleRepurposePayload(cardPayload, 'Instagram')}
+                                      >
+                                        <Layers className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                        <span>Generate ke Carousel</span>
+                                      </Button>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {cardMode === 'carousel' ? (
+                                <div className="rounded-2xl rounded-tl-sm border border-[var(--border-color)] bg-[var(--surface-primary)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)] shadow-xs space-y-2">
+                                  <p>
+                                    Draft ini sudah tampil di <strong>Live Preview</strong> sebelah kanan. Kalau mau
+                                    dibuatkan versi <strong>Canva (PPT editable)</strong> atau mau{' '}
+                                    <strong>edit ulang</strong> desainnya, tinggal tekan tombol di panel samping ya —
+                                    atau beri tahu slide mana yang ingin kita poles lagi di sini.
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      disabled={generating || preparingCanvaPpt}
+                                      onClick={() => void handleGenerateAndEditInline()}
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                      <span>Edit di Studio</span>
+                                    </Button>
+                                    <Button
+                                      size="xs"
+                                      variant="secondary"
+                                      disabled={generating || preparingCanvaPpt}
+                                      onClick={() => handlePrepareCanvaPptProduction()}
+                                    >
+                                      <Presentation className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                                      <span>Proses ke Canva (PPT)</span>
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : null}
+                            </>
+                          );
+                        })() : null}
                       </div>
                     </div>
                   );

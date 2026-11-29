@@ -7,6 +7,7 @@ import {
 import { buildLineagePromptForScript } from '@/services/ai/ideationEngine';
 import {
   appendEmptyThreadPost,
+  buildRepurposePromptForPlatform,
   detectPreviewModeFromPlatform,
   formatAllThreadsForCopy,
   payloadToLinkedInText,
@@ -133,6 +134,23 @@ describe('socialTextFormatter', () => {
     expect(afterSummary.fullText).toBe(
       'Paragraf satu tentang strategi.\n\nParagraf dua tentang contoh nyata.'
     );
+  });
+
+  it('builds channel-native repurpose prompts for Threads, LinkedIn, and Carousel without personal handles', () => {
+    const payload = makeSamplePayload('Instagram');
+
+    const threadsPrompt = buildRepurposePromptForPlatform(payload, 'Threads');
+    expect(threadsPrompt).toContain('platform="Threads"');
+    expect(threadsPrompt).toContain('450 karakter');
+    expect(threadsPrompt).not.toMatch(/dinur/i);
+
+    const linkedInPrompt = buildRepurposePromptForPlatform(payload, 'LinkedIn');
+    expect(linkedInPrompt).toContain('platform="LinkedIn"');
+    expect(linkedInPrompt).toContain('180–300 kata');
+    expect(linkedInPrompt).not.toMatch(/dinur/i);
+
+    const igPrompt = buildRepurposePromptForPlatform(payload, 'Instagram');
+    expect(igPrompt).toContain('platform="Instagram"');
   });
 });
 
