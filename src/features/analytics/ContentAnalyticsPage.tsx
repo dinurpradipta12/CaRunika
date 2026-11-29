@@ -359,7 +359,7 @@ export default function ContentAnalyticsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+    <div className="w-full space-y-5 px-2 py-4 sm:px-3">
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>

@@ -565,7 +565,7 @@ export default function DeckStagePage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 pb-28 sm:px-6">
+    <div className="w-full space-y-5 px-2 py-4 pb-28 sm:px-3">
       {/* Studio Sub-Header */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">

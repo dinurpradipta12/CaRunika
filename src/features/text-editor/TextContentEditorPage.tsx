@@ -178,7 +178,7 @@ export default function TextContentEditorPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-3 px-3 py-3 sm:px-4">
+    <div className="flex w-full flex-col gap-3 px-2 py-3 sm:px-3">
       {/* Dedicated Text Content Editor Top Header */}
       <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-2.5 shadow-2xs">
         <div className="flex min-w-0 flex-1 items-center gap-2">

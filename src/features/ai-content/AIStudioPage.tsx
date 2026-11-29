@@ -293,7 +293,7 @@ export default function AIStudioPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6 md:p-8">
+    <div className="w-full space-y-5 px-2 py-4 sm:px-3">
       {/* Header + Provider Switcher */}
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5">
         <div>

@@ -48,7 +48,7 @@ export default function DashboardPage() {
   const greeting = `${getTimeGreeting()}, ${displayName || 'Creator'}!`;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 p-6 md:p-8">
+    <div className="w-full space-y-6 px-2 py-4 sm:px-3">
       {/* Greeting Header & Primary Actions */}
       <section className="flex flex-col justify-between gap-5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-6 md:flex-row md:items-center">
         <div>

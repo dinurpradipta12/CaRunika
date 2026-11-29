@@ -87,7 +87,7 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-color)] bg-[var(--surface-primary)]/90 backdrop-blur-md">
-      <div className="flex w-full flex-wrap items-center justify-between gap-3 px-3 py-2 sm:px-4">
+      <div className="flex w-full flex-wrap items-center justify-between gap-3 px-2 py-2 sm:px-3">
         {/* Left: Monogram + Brand + Greeting */}
         <div className="flex items-center gap-3 min-w-0">
           <Link

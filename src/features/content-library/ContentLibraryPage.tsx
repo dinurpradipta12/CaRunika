@@ -72,7 +72,7 @@ export default function ContentLibraryPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6 md:p-8">
+    <div className="w-full space-y-5 px-2 py-4 sm:px-3">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[var(--text-primary)]">Content Library</h1>
