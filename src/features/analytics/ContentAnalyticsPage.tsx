@@ -225,8 +225,13 @@ export default function ContentAnalyticsPage() {
       diag.aiNarrative = res.aiNarrative;
       setAiNarrative(res.aiNarrative || '');
       setPostDiagnostic(diag);
+      // Immediately release transient screenshot from memory; never persist images to DB
+      setScreenshotDataUrl('');
+      if (screenshotInputRef.current) {
+        screenshotInputRef.current.value = '';
+      }
       setVisionStatusNote(
-        `Berhasil diekstrak oleh ${res.providerUsed || 'AI Vision'}. Periksa angka jika ada penyesuaian.`
+        `Berhasil diekstrak oleh ${res.providerUsed || 'AI Vision'}. Foto otomatis dihapus dari memori & tidak disimpan ke database.`
       );
       pushToast({
         title: 'Metrik screenshot berhasil dibaca',
@@ -459,6 +464,7 @@ export default function ContentAnalyticsPage() {
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) handleReadScreenshotFile(file);
+                    e.target.value = '';
                   }}
                 />
                 <Button size="xs" variant="outline" onClick={() => screenshotInputRef.current?.click()}>
@@ -467,7 +473,7 @@ export default function ContentAnalyticsPage() {
                 </Button>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Upload atau tempel (<strong>Cmd/Ctrl+V</strong>) screenshot halaman Insights dari HP agar AI Vision membaca angkanya otomatis.
+                Upload atau tempel (<strong>Cmd/Ctrl+V</strong>) screenshot halaman Insights dari HP agar AI Vision membaca angkanya otomatis. Foto hanya diproses sementara di memori &amp; tidak disimpan ke database.
               </p>
 
               {screenshotDataUrl ? (
