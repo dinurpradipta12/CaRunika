@@ -8,6 +8,7 @@ const DeckStagePage = lazy(() => import('@/features/deck-stage/DeckStagePage'));
 const DecksPage = lazy(() => import('@/features/decks/DecksPage'));
 const IdeationLibraryPage = lazy(() => import('@/features/ideation/IdeationLibraryPage'));
 const ContentAnalyticsPage = lazy(() => import('@/features/analytics/ContentAnalyticsPage'));
+const BrandWorkspacePage = lazy(() => import('@/features/brands/BrandWorkspacePage'));
 const StyleStudioPage = lazy(() => import('@/features/style-studio/StyleStudioPage'));
 const CarouselEditorPage = lazy(() => import('@/features/carousel-editor/CarouselEditorPage'));
 const TextContentEditorPage = lazy(() => import('@/features/text-editor/TextContentEditorPage'));
@@ -61,6 +62,14 @@ export function AppRouter() {
         element={
           <WithShell>
             <ContentAnalyticsPage />
+          </WithShell>
+        }
+      />
+      <Route
+        path="/brands"
+        element={
+          <WithShell>
+            <BrandWorkspacePage />
           </WithShell>
         }
       />

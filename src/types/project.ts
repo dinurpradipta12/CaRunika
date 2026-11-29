@@ -151,7 +151,10 @@ export interface Slide {
 
 export interface BrandSnapshot {
   id: string;
+  ownerId?: string;
   name: string;
+  handle?: string;
+  niche?: string;
   logoDataUrl?: string;
   primaryColor: string;
   secondaryColor: string;
@@ -162,6 +165,11 @@ export interface BrandSnapshot {
   targetAudience: string;
   description: string;
   visualGuidelines: string;
+  products?: string[];
+  forbiddenWords?: string[];
+  contentPillars?: string[];
+  defaultTemplateId?: string;
+  footerText?: string;
 }
 
 export interface ProjectExportPreferences {

@@ -21,6 +21,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { executeExport } from '@/services/export/exportEngine';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { Project } from '@/types/project';
@@ -37,6 +38,8 @@ import { formatRelativeDate } from '@/utils/time';
 export default function DecksPage() {
   const navigate = useNavigate();
   const projects = useProjectsStore((s) => s.projects);
+  const brands = useBrandsStore((s) => s.brands);
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const duplicateProject = useProjectsStore((s) => s.duplicateProject);
   const archiveProject = useProjectsStore((s) => s.archiveProject);
   const restoreProject = useProjectsStore((s) => s.restoreProject);
@@ -44,16 +47,20 @@ export default function DecksPage() {
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [tab, setTab] = useState<'active' | 'archived'>('active');
+  const [brandOnlyFilter, setBrandOnlyFilter] = useState(false);
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [copiedDeckId, setCopiedDeckId] = useState<string | null>(null);
+
+  const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return projects
       .filter((p) => (tab === 'archived' ? p.status === 'archived' : p.status !== 'archived'))
+      .filter((p) => (brandOnlyFilter && activeBrand ? p.brandId === activeBrand.id : true))
       .filter((p) => (q ? p.title.toLowerCase().includes(q) : true));
-  }, [projects, tab, search]);
+  }, [projects, tab, search, brandOnlyFilter, activeBrand]);
 
   const { carouselDecks, threadsDecks, linkedinDecks } = useMemo(() => {
     const carousel: Project[] = [];
@@ -171,6 +178,23 @@ export default function DecksPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {activeBrand ? (
+            <button
+              type="button"
+              onClick={() => setBrandOnlyFilter((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer transition-colors ${
+                brandOnlyFilter
+                  ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
+                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: activeBrand.accentColor }}
+              />
+              <span>{brandOnlyFilter ? `Brand: ${activeBrand.name}` : 'Semua Brand'}</span>
+            </button>
+          ) : null}
           <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-xs">
             {(['active', 'archived'] as const).map((t) => (
               <button

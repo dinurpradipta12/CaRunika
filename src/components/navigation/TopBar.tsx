@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { ChevronDown, Copy, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Building2, Check, ChevronDown, Copy, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { applyAppUpdate, subscribeToAppUpdates } from '@/services/app/updateChecker';
@@ -8,6 +8,7 @@ import {
   buildInteractivePromptText,
   type PromptOutputFormat,
 } from '@/services/ai/prompts/promptBuilder';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { cn } from '@/utils/cn';
@@ -27,14 +28,27 @@ export function TopBar({
   settingsOpen: boolean;
   onOpenSettings: () => void;
 }) {
+  const navigate = useNavigate();
   const displayName = useSettingsStore((s) => s.settings.displayName);
+  const brands = useBrandsStore((s) => s.brands);
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
+  const loadBrands = useBrandsStore((s) => s.loadBrands);
+  const setActiveBrandId = useBrandsStore((s) => s.setActiveBrandId);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => isAdminAuthenticated());
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updatingApp, setUpdatingApp] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const brandWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
+
+  useEffect(() => {
+    void loadBrands();
+  }, [loadBrands]);
 
   useEffect(() => {
     return subscribeToAppUpdates(() => {
@@ -49,14 +63,20 @@ export function TopBar({
   }, []);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !brandMenuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
+      if (brandWrapRef.current && !brandWrapRef.current.contains(e.target as Node)) {
+        setBrandMenuOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setBrandMenuOpen(false);
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -64,7 +84,7 @@ export function TopBar({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [menuOpen]);
+  }, [menuOpen, brandMenuOpen]);
 
   const handleCopyPrompt = async (fmt: PromptOutputFormat) => {
     const prompt = buildInteractivePromptText(fmt, 'id');
@@ -151,6 +171,118 @@ export function TopBar({
               <span>{updatingApp ? 'Memperbarui...' : 'Update Tersedia'}</span>
             </button>
           ) : null}
+
+          <div ref={brandWrapRef} className="relative flex items-center">
+            <button
+              type="button"
+              aria-label="Pilih Brand Workspace"
+              aria-expanded={brandMenuOpen}
+              onClick={() => {
+                setMenuOpen(false);
+                setBrandMenuOpen((v) => !v);
+              }}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                style={{ backgroundColor: activeBrand?.accentColor || 'var(--text-muted)' }}
+              />
+              <span className="max-w-[96px] truncate">
+                {activeBrand ? activeBrand.name : 'Personal'}
+              </span>
+              <ChevronDown className="h-3 w-3 text-[var(--text-muted)]" />
+            </button>
+
+            {brandMenuOpen ? (
+              <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 shadow-lg">
+                <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Multi-Brand Switcher
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveBrandId(null);
+                    setBrandMenuOpen(false);
+                    pushToast({
+                      title: 'Mode Personal Workspace aktif',
+                      description: 'Assistant & ide kembali ke pengaturan personal umum.',
+                      variant: 'info',
+                    });
+                  }}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-secondary)] cursor-pointer',
+                    !activeBrandId && 'bg-[var(--accent-soft)] font-semibold'
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[var(--text-primary)]">Personal (Default)</p>
+                    <p className="text-[10.5px] text-[var(--text-muted)]">Tanpa kunci brand tertentu</p>
+                  </div>
+                  {!activeBrandId ? <Check className="h-3.5 w-3.5 shrink-0 text-[var(--editorial-highlight)]" /> : null}
+                </button>
+
+                <div className="my-1 border-t border-[var(--border-color)]/70" />
+
+                <div className="max-h-56 space-y-0.5 overflow-y-auto">
+                  {brands.map((b) => {
+                    const selected = b.id === activeBrandId;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveBrandId(b.id);
+                          setBrandMenuOpen(false);
+                          pushToast({
+                            title: `Brand aktif: ${b.name}`,
+                            description: 'Suara AI, produk, & tema bawaan langsung menyesuaikan brand ini.',
+                            variant: 'success',
+                          });
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-secondary)] cursor-pointer',
+                          selected && 'bg-[var(--accent-soft)] font-semibold'
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                            style={{ backgroundColor: b.accentColor }}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-[var(--text-primary)]">{b.name}</p>
+                            <p className="truncate text-[10.5px] text-[var(--text-muted)]">
+                              {b.handle || b.niche || b.targetAudience}
+                            </p>
+                          </div>
+                        </div>
+                        {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-[var(--editorial-highlight)]" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-1 border-t border-[var(--border-color)]/70 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrandMenuOpen(false);
+                      navigate('/brands');
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[var(--editorial-highlight)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Building2 className="h-3.5 w-3.5" />
+                      <span>Kelola Brand Voice Vault</span>
+                    </span>
+                    <span>&rarr;</span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
 
           <div ref={menuWrapRef} className="relative flex items-center">
             <div className="inline-flex items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5">

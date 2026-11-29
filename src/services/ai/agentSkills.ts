@@ -1,5 +1,6 @@
 import { validateCanonicalCarousel } from '@/schemas/carouselSchema';
 import { getPromptOnlyProvider } from '@/services/ai/aiService';
+import { buildBrandVoiceSystemDirective } from '@/services/brands/brandVoiceService';
 import { importCsvText } from '@/services/import/csvImporter';
 import { extractJsonFromInput } from '@/services/import/jsonImporter';
 import { importTxtScript } from '@/services/import/txtImporter';
@@ -10,6 +11,7 @@ import {
   isSupabaseConfigured,
 } from '@/services/supabase/client';
 import type { AIProjectMetaInput, CanonicalCarouselPayload } from '@/types/ai';
+import type { BrandSnapshot } from '@/types/project';
 import type { LivePreviewMode } from '@/utils/socialTextFormatter';
 
 export interface AgentSkill {
@@ -441,6 +443,7 @@ export function buildCarouselAgentSystemPrompt(options: {
     jobRole?: string;
     goals?: string[];
   };
+  activeBrand?: BrandSnapshot | null;
 }): string {
   const activeRole =
     BUILTIN_AGENT_ROLES.find((r) => r.id === options.roleId) || BUILTIN_AGENT_ROLES[0];
@@ -452,6 +455,7 @@ export function buildCarouselAgentSystemPrompt(options: {
   const styleBlock = options.customWritingStyle.trim()
     ? `\nATURAN KEPENULISAN KHUSUS DARI USER:\n${options.customWritingStyle.trim()}\n(Patuhi penuh gaya bahasa, sapaan, pantangan kata, atau pencantuman credit/nama di atas pada setiap script.)`
     : '';
+  const brandDirective = buildBrandVoiceSystemDirective(options.activeBrand);
 
   const previewMode: LivePreviewMode = options.targetPreviewMode || 'carousel';
 
@@ -537,6 +541,7 @@ export function buildCarouselAgentSystemPrompt(options: {
     `<clarify_form>[{"id":"objective","label":"Tujuan Utama","question":"Fokus utama kontennya mau diarahkan ke mana?","options":["Banyak Save (edukasi teknis siap simpan)","Banyak Share (sudut pandang baru yang relate)","Leads / DM / Komentar"],"recommendedOption":"Banyak Save (edukasi teknis siap simpan)","placeholder":"Atau tulis target spesifikmu..."}]</clarify_form>`,
     `- Tiap item di <clarify_form> wajib memiliki key: id, label, question, options (2-4 opsi strategis + rekomendasi), recommendedOption, dan placeholder.`,
     `- Selama masih tahap bertanya klarifikasi, JANGAN mengeluarkan blok CSV atau JSON carousel dulu.`,
+    brandDirective ? `\n${brandDirective}` : '',
     skillsBlock ? `\nAI SKILLS YANG AKTIF:\n${skillsBlock}` : '',
     styleBlock,
     ``,

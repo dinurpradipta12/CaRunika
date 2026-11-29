@@ -144,6 +144,8 @@ import {
   saveIdeationBoard,
 } from '@/services/ideation/ideationLibraryService';
 import type { ChatSessionRecord, StoredChatMessage } from '@/services/storage/db';
+import { buildDeckBrandingFromBrand } from '@/services/brands/brandVoiceService';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
@@ -437,11 +439,22 @@ export default function CreateHubPage() {
   const displayName = useSettingsStore((s) => s.settings.displayName);
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const brands = useBrandsStore((s) => s.brands);
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const createFromCanonical = useProjectsStore((s) => s.createFromCanonical);
   const createBlankProject = useProjectsStore((s) => s.createBlankProject);
   const getProjectById = useProjectsStore((s) => s.getProjectById);
   const saveProject = useProjectsStore((s) => s.saveProject);
   const pushToast = useToastStore((s) => s.pushToast);
+
+  const activeBrand = useMemo(
+    () => brands.find((b) => b.id === activeBrandId) || null,
+    [brands, activeBrandId]
+  );
+  const activeDeckBranding = useMemo(
+    () => buildDeckBrandingFromBrand(activeBrand),
+    [activeBrand]
+  );
 
   // Conversational Agent + AI Skills + Content Ideation + 24h Session Memory state
   const [activeSessionId, setActiveSessionId] = useState<string>(() => createId('chat'));
@@ -1014,6 +1027,15 @@ export default function CreateHubPage() {
     [selectedTemplateId]
   );
 
+  useEffect(() => {
+    if (
+      activeBrand?.defaultTemplateId &&
+      BUILT_IN_TEMPLATES.some((t) => t.id === activeBrand.defaultTemplateId)
+    ) {
+      setSelectedTemplateId(activeBrand.defaultTemplateId);
+    }
+  }, [activeBrand?.id, activeBrand?.defaultTemplateId]);
+
   const resolvedFonts = useMemo(() => {
     if (selectedFontPreset === 'default') return undefined;
     const preset = FONT_PAIRING_PRESETS.find((p) => p.id === selectedFontPreset);
@@ -1055,8 +1077,10 @@ export default function CreateHubPage() {
       headingFont,
       bodyFont,
       themeStyle: selectedTemplate.themeStyle,
+      brandName: activeBrand?.name,
       authorName: displayName || 'Creator',
       projectTitle: previewData.project.title,
+      deckBranding: activeDeckBranding,
     });
 
     return builtSlides.map((slide, idx) => ({
@@ -1065,6 +1089,8 @@ export default function CreateHubPage() {
       index: idx,
     }));
   }, [
+    activeBrand?.name,
+    activeDeckBranding,
     aspectRatio,
     displayName,
     previewData,
@@ -1336,9 +1362,11 @@ export default function CreateHubPage() {
       },
     };
     const created = await createFromCanonical(payload, {
+      brand: activeBrand,
       template: selectedTemplate,
       fonts: resolvedFonts,
       applyThemePalette,
+      deckBranding: activeDeckBranding,
     });
     if (localDraft.topic) {
       const caption = await getPromptOnlyProvider().generateCaption(payload);
@@ -1377,9 +1405,11 @@ export default function CreateHubPage() {
         );
       } else {
         savedProject = await createFromCanonical(normalizedPayload, {
+          brand: activeBrand,
           template: selectedTemplate,
           fonts: resolvedFonts,
           applyThemePalette,
+          deckBranding: activeDeckBranding,
         });
       }
 
@@ -1977,6 +2007,7 @@ export default function CreateHubPage() {
                 customWritingStyle: skillsState.customWritingStyle,
                 creatorName: displayName,
                 roleId: activeRoleId,
+                activeBrand,
               });
               const rawReply = await provider.chat(fullTurns, ideationPrompt, activeModelOption.model);
               if (activeTurnTokenRef.current !== turnToken) return;
@@ -2105,6 +2136,7 @@ export default function CreateHubPage() {
                 ? detectPreviewModeFromPlatform(opts.localAnglePlatform)
                 : livePreviewMode,
               userProfile: settings.userProfile,
+              activeBrand,
             });
             const rawReply = await provider.chat(fullTurns, systemPrompt, activeModelOption.model);
             if (activeTurnTokenRef.current !== turnToken) return;
@@ -2587,6 +2619,7 @@ export default function CreateHubPage() {
               customWritingStyle: skillsState.customWritingStyle,
               creatorName: displayName,
               roleId: activeRoleId,
+              activeBrand,
             });
             const drillPrompt = buildDrillDownSpecificPrompt(lineage, 4);
             const rawReply = await provider.chat(
@@ -3068,6 +3101,20 @@ export default function CreateHubPage() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">Cozel Assistant</span>
+                  {activeBrand ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/brands')}
+                      title="Ganti atau edit Brand Voice Vault"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--editorial-highlight)] cursor-pointer"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: activeBrand.accentColor }}
+                      />
+                      <span className="max-w-[90px] truncate">{activeBrand.name}</span>
+                    </button>
+                  ) : null}
                   {messages.length > 0 ? (
                     <h1 className="sr-only">
                       {getTimeGreeting()}, {displayName || 'Creator'}!

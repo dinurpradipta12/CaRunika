@@ -5,6 +5,8 @@ import {
   type AgentSkill,
   type ClarifyQuestionItem,
 } from '@/services/ai/agentSkills';
+import { buildBrandVoiceSystemDirective } from '@/services/brands/brandVoiceService';
+import type { BrandSnapshot } from '@/types/project';
 import type {
   ContentIdeationTree,
   IdeationContentValue,
@@ -38,6 +40,7 @@ export function buildIdeationSystemPrompt(options: {
   customWritingStyle: string;
   creatorName?: string;
   roleId?: AgentRoleId;
+  activeBrand?: BrandSnapshot | null;
 }): string {
   const activeRole =
     BUILTIN_AGENT_ROLES.find((r) => r.id === options.roleId) || BUILTIN_AGENT_ROLES[0];
@@ -49,6 +52,7 @@ export function buildIdeationSystemPrompt(options: {
   const styleBlock = options.customWritingStyle.trim()
     ? `\nATURAN KEPENULISAN USER:\n${options.customWritingStyle.trim()}`
     : '';
+  const brandDirective = buildBrandVoiceSystemDirective(options.activeBrand);
 
   return [
     `PERAN AKTIF (${activeRole.name}): ${activeRole.systemDirective}`,
@@ -69,6 +73,7 @@ export function buildIdeationSystemPrompt(options: {
     `  Ajukan pertanyaan singkat & hangat (maksimal 3-4 pertanyaan paling penting saja), lalu WAJIB akhiri dengan blok <clarify_form>[...]</clarify_form> agar user tinggal memilih atau mengisi di form cepat.`,
     `- Format item <clarify_form>: [{"id":"...","label":"...","question":"...","options":["..."],"recommendedOption":"...","placeholder":"..."}]`,
     `- Saat bertanya brief, JANGAN keluarkan <ideation_json> dulu.`,
+    brandDirective ? `\n${brandDirective}` : '',
     activeSkills ? `\nAI SKILLS AKTIF:\n${activeSkills}` : '',
     styleBlock,
     ``,
