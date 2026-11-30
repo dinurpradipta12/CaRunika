@@ -88,11 +88,14 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
   const ungroupSelectedElements = useEditorStore((s) => s.ungroupSelectedElements);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const artboardRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const fabricRef = useRef<Canvas | null>(null);
   const isSyncingSelectionRef = useRef(false);
   const isRenderingCanvasRef = useRef(false);
   const panStateRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const animatedScaleRef = useRef<number | null>(null);
+  const zoomRafRef = useRef<number | null>(null);
 
   const [containerSize, setContainerSize] = useState({ width: 720, height: 640 });
   const [snapGuide, setSnapGuide] = useState<{ vertical?: number; horizontal?: number }>({});
@@ -121,32 +124,8 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       });
     });
     observer.observe(el);
-    const selectedEls = slide
-    ? slide.elements.filter((el) => selectedElementIds.includes(el.id) && !el.hidden)
-    : [];
-  const primarySelectedEl = selectedEls[0];
-  const hasGroupedSelection = selectedEls.some((el) => Boolean(el.groupId));
-  const distinctGroupIds = new Set(selectedEls.map((el) => el.groupId).filter(Boolean));
-  const canGroupSelection =
-    selectedEls.length >= 2 && !(distinctGroupIds.size === 1 && selectedEls.every((el) => Boolean(el.groupId)));
 
-  let popupLeft = 0;
-  let popupTop = 8;
-  if (selectedEls.length > 0) {
-    const minX = Math.min(...selectedEls.map((e) => e.x));
-    const maxX = Math.max(...selectedEls.map((e) => e.x + e.width));
-    const minY = Math.min(...selectedEls.map((e) => e.y));
-    const maxY = Math.max(...selectedEls.map((e) => e.y + e.height));
-    const centerX = ((minX + maxX) / 2) * renderScale;
-    popupLeft = Math.max(88, Math.min(Math.max(88, displayW - 88), centerX));
-    const preferredBottom = maxY * renderScale + 14;
-    popupTop =
-      preferredBottom <= displayH - 36
-        ? preferredBottom
-        : Math.max(8, minY * renderScale - 76);
-  }
-
-  return () => {
+    return () => {
       observer.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
@@ -164,8 +143,8 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const base = typeof zoom === 'number' ? zoom : renderScale;
-    const delta = e.deltaY < 0 ? 0.08 : -0.08;
-    const next = Math.min(1.5, Math.max(0.2, Math.round((base + delta) * 100) / 100));
+    const zoomFactor = Math.exp(-e.deltaY * 0.0022);
+    const next = Math.min(2.0, Math.max(0.2, Math.round(base * zoomFactor * 1000) / 1000));
     setZoom(next);
   };
 
@@ -302,18 +281,23 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     };
   }, [setSelectedElementIds, updateElementsBatch]);
 
-  // Render current slide & dimensions whenever slide or zoom changes
+  // Render current slide contents when slide or logical dimensions change
   useEffect(() => {
     const canvas = fabricRef.current;
     if (!canvas || !slide) return;
 
     let cancelled = false;
     isRenderingCanvasRef.current = true;
-    canvas.setDimensions({ width: displayW, height: displayH });
+    const initialScale = animatedScaleRef.current ?? renderScale;
+    animatedScaleRef.current = initialScale;
+    canvas.setDimensions({
+      width: Math.round(logicalW * initialScale),
+      height: Math.round(logicalH * initialScale),
+    });
 
     void renderSlideToFabricCanvas(canvas, slide, logicalW, logicalH, {
       interactive: true,
-      renderScale,
+      renderScale: initialScale,
       shouldAbort: () => cancelled,
     }).then(() => {
       if (cancelled) return;
@@ -334,7 +318,61 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       cancelled = true;
       isRenderingCanvasRef.current = false;
     };
-  }, [slide, logicalW, logicalH, displayW, displayH, renderScale]);
+  }, [slide, logicalW, logicalH]);
+
+  // Smoothly animate zoom & canvas dimensions via requestAnimationFrame without re-rendering slide objects
+  useEffect(() => {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+
+    if (animatedScaleRef.current === null) {
+      animatedScaleRef.current = renderScale;
+      canvas.setDimensions({ width: displayW, height: displayH });
+      canvas.setZoom(renderScale);
+      canvas.requestRenderAll();
+      return;
+    }
+
+    if (zoomRafRef.current !== null) {
+      cancelAnimationFrame(zoomRafRef.current);
+      zoomRafRef.current = null;
+    }
+
+    const applyScale = (scale: number) => {
+      const w = Math.round(logicalW * scale);
+      const h = Math.round(logicalH * scale);
+      if (artboardRef.current) {
+        artboardRef.current.style.width = `${w}px`;
+        artboardRef.current.style.height = `${h}px`;
+      }
+      canvas.setDimensions({ width: w, height: h });
+      canvas.setZoom(scale);
+      canvas.requestRenderAll();
+    };
+
+    const step = () => {
+      const current = animatedScaleRef.current ?? renderScale;
+      const diff = renderScale - current;
+      if (Math.abs(diff) < 0.002) {
+        animatedScaleRef.current = renderScale;
+        applyScale(renderScale);
+        zoomRafRef.current = null;
+        return;
+      }
+      const next = current + diff * 0.28;
+      animatedScaleRef.current = next;
+      applyScale(next);
+      zoomRafRef.current = requestAnimationFrame(step);
+    };
+
+    zoomRafRef.current = requestAnimationFrame(step);
+    return () => {
+      if (zoomRafRef.current !== null) {
+        cancelAnimationFrame(zoomRafRef.current);
+        zoomRafRef.current = null;
+      }
+    };
+  }, [renderScale, displayW, displayH, logicalW, logicalH]);
 
   // Reflect external selection changes (e.g. clicking a layer in LayersPanel or Quality issue)
   useEffect(() => {
@@ -422,7 +460,8 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       }`}
     >
       <div
-        className="relative m-auto shrink-0 rounded-lg shadow-xl ring-1 ring-black/10 transition-[width,height] duration-150"
+        ref={artboardRef}
+        className="relative m-auto shrink-0 rounded-lg shadow-xl ring-1 ring-black/10"
         style={{ width: displayW, height: displayH }}
       >
         <div
