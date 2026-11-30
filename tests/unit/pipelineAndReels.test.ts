@@ -219,7 +219,13 @@ describe('Client Review Link, Content Pipeline & Mode Script Reels/TikTok', () =
     });
     const saved = await saveVideoScript(draft);
 
-    const shortPdf = exportVideoScriptToPdf(saved, { save: false });
+    const samplePngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    const shortPdf = exportVideoScriptToPdf(saved, {
+      save: false,
+      logoDataUrl: samplePngDataUrl,
+    });
     expect(shortPdf.getNumberOfPages()).toBeGreaterThanOrEqual(1);
 
     // Long multi-scene script triggers clean multi-page pagination
@@ -235,7 +241,10 @@ describe('Client Review Link, Content Pipeline & Mode Script Reels/TikTok', () =
         sfxNote: 'Soft whoosh',
       })),
     };
-    const longPdf = exportVideoScriptToPdf(longScript, { save: false });
+    const longPdf = exportVideoScriptToPdf(longScript, {
+      save: false,
+      logoDataUrl: samplePngDataUrl,
+    });
     expect(longPdf.getNumberOfPages()).toBeGreaterThanOrEqual(2);
 
     // Teleprompter uses wider horizontal bounds & reduced padding

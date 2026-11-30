@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { drawCozelPdfLogo } from '@/services/export/pdfBrandLogo';
 import { VIDEO_STYLE_LABELS } from '@/services/video/videoScriptEngine';
 import { PIPELINE_STAGES } from '@/types/pipeline';
 import type { VideoPlatform, VideoScenePhase, VideoScriptRecord } from '@/types/videoScript';
@@ -61,7 +62,7 @@ function buildMetaLine(doc: jsPDF, label: string, value: string, maxWidth: numbe
  */
 export function exportVideoScriptToPdf(
   script: VideoScriptRecord,
-  options?: { save?: boolean }
+  options?: { save?: boolean; logoDataUrl?: string | null }
 ): jsPDF {
   const pageWidth = 595.28; // A4 portrait width (pt)
   const pageHeight = 841.89; // A4 portrait height (pt)
@@ -85,6 +86,7 @@ export function exportVideoScriptToPdf(
     PIPELINE_STAGES.find((st) => st.id === script.pipelineStage)?.label || script.pipelineStage;
   const platformLabel = PLATFORM_LABELS[script.platform] || script.platform.toUpperCase();
   const styleLabel = VIDEO_STYLE_LABELS[script.style] || script.style;
+  const shortHeaderTitle = sanitizePdfText(script.title || 'Script Video').slice(0, 56);
 
   let y = margin;
 
@@ -93,7 +95,7 @@ export function exportVideoScriptToPdf(
   doc.setFontSize(15);
   const titleLines = doc.splitTextToSize(
     sanitizePdfText(script.title || 'Script Video Pendek'),
-    contentWidth - 32
+    contentWidth - 82
   ) as string[];
   const titleBlockH = titleLines.length * 19;
 
@@ -157,6 +159,14 @@ export function exportVideoScriptToPdf(
   doc.setTextColor(24, 36, 33);
   doc.text(titleLines, margin + 16, y + 40);
 
+  // Cozel Brand Logo at top-right of Header Card
+  drawCozelPdfLogo(doc, {
+    x: margin + contentWidth - 16 - 32,
+    y: y + 12,
+    size: 32,
+    logoDataUrl: options?.logoDataUrl,
+  });
+
   // Subtle gray-mint metadata box inside header
   const metaBoxY = y + headerTopH;
   doc.setFillColor(246, 248, 247);
@@ -214,6 +224,20 @@ export function exportVideoScriptToPdf(
   doc.text(`Naskah & Keterangan Produksi (${script.scenes.length} Scene)`, margin, y);
   y += 8;
 
+  const drawContinuationHeader = (startY: number): number => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(79, 123, 112);
+    doc.text(`COZEL VIDEO SCRIPT  |  ${shortHeaderTitle}`, margin, startY + 9);
+    drawCozelPdfLogo(doc, {
+      x: margin + contentWidth - 16,
+      y: startY - 2,
+      size: 16,
+      logoDataUrl: options?.logoDataUrl,
+    });
+    return startY + 20;
+  };
+
   const drawTableHeader = (startY: number): number => {
     const th = 24;
     doc.setFillColor(79, 123, 112);
@@ -223,7 +247,7 @@ export function exportVideoScriptToPdf(
     doc.setTextColor(255, 255, 255);
     doc.text('SCENE & WAKTU', margin + 8, startY + 15);
     doc.text('NASKAH SPOKEN AUDIO / VOICE OVER', margin + col1Width + 10, startY + 15);
-    doc.text('KETERANGAN PRODUKSI (VISUAL / TEKS / SFX)', margin + col1Width + col2Width + 10, startY + 15);
+    doc.text('KETERANGAN PRODUKSI', margin + col1Width + col2Width + 10, startY + 15);
     return startY + th;
   };
 
@@ -281,7 +305,7 @@ export function exportVideoScriptToPdf(
     // Page break if row won't fit comfortably
     if (y + rowHeight > footerLimitY) {
       doc.addPage();
-      y = margin;
+      y = drawContinuationHeader(margin);
       y = drawTableHeader(y);
     }
 
@@ -340,7 +364,7 @@ export function exportVideoScriptToPdf(
     noteItems.forEach((note) => {
       note.lines.forEach((lineStr, lIdx) => {
         if (lIdx === 0 && lineStr.startsWith(note.label)) {
-          const rest = lineStr.slice(note.label.length);
+          const rest = lineStr.slice(note.label.length).trimStart();
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(7.5);
           doc.setTextColor(79, 123, 112);
@@ -348,7 +372,7 @@ export function exportVideoScriptToPdf(
           const labelW = doc.getTextWidth(note.label);
           doc.setFont('helvetica', 'normal');
           doc.setTextColor(75, 85, 99);
-          doc.text(rest, margin + col1Width + col2Width + cellPadX + labelW, ny);
+          doc.text(rest, margin + col1Width + col2Width + cellPadX + labelW + 2.5, ny);
         } else {
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(7.5);
@@ -395,7 +419,7 @@ export function exportVideoScriptToPdf(
     const neededFooterSectionH = brollBoxH + captionBoxH + (brollBoxH > 0 && captionBoxH > 0 ? 10 : 0);
     if (y + neededFooterSectionH > footerLimitY) {
       doc.addPage();
-      y = margin;
+      y = drawContinuationHeader(margin);
     }
 
     if (brollItems.length > 0) {

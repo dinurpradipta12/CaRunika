@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { drawCozelPdfLogo } from '@/services/export/pdfBrandLogo';
 import { DAY_SHORT_LABELS_ID } from '@/services/ideation/phasingEngine';
 import type { ContentPhasingTimelinePlan, ScheduledContentItem } from '@/types/phasing';
 
@@ -33,7 +34,7 @@ function truncateToLines(
  */
 export function exportPhasingTimelineToPdf(
   plan: ContentPhasingTimelinePlan,
-  options?: { save?: boolean }
+  options?: { save?: boolean; logoDataUrl?: string | null }
 ): jsPDF {
   const pageWidth = 1280;
   const margin = 36;
@@ -117,6 +118,25 @@ export function exportPhasingTimelineToPdf(
     doc.text(label, pillX + 8, pillY + 13);
     pillX += w + 8;
   });
+
+  // Cozel Brand Logo & wordmark at top-right of Header Banner
+  const logoSize = 42;
+  const logoX = margin + contentWidth - 18 - logoSize;
+  const logoY = y + 18;
+  drawCozelPdfLogo(doc, {
+    x: logoX,
+    y: logoY,
+    size: logoSize,
+    logoDataUrl: options?.logoDataUrl,
+  });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(34, 32, 58);
+  doc.text('Cozel', logoX - 10, logoY + 19, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(90, 86, 75);
+  doc.text('Content System', logoX - 10, logoY + 31, { align: 'right' });
 
   y += headerHeight + 16;
 

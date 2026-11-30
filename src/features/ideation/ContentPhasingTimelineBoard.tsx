@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { exportPhasingTimelineToPdf } from '@/services/export/phasingPdfExporter';
 import { DAY_SHORT_LABELS_ID, PHASING_STRATEGY_META } from '@/services/ideation/phasingEngine';
 import { useToastStore } from '@/stores/useToastStore';
@@ -119,10 +120,11 @@ export function ContentPhasingTimelineBoard({
 
   const monthInputValue = `${plan.year}-${String(plan.month).padStart(2, '0')}`;
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     setExportingPdf(true);
     try {
-      exportPhasingTimelineToPdf(plan, { save: true });
+      const logoDataUrl = await loadCozelPdfLogoDataUrl();
+      exportPhasingTimelineToPdf(plan, { save: true, logoDataUrl });
       pushToast({
         title: 'PDF HD (1 Halaman) berhasil diunduh',
         description: `${plan.monthLabel} • ${plan.items.length} konten terjadwal`,
@@ -203,7 +205,7 @@ export function ContentPhasingTimelineBoard({
             ))}
           </div>
 
-          <Button size="xs" variant="primary" disabled={exportingPdf} onClick={handleExportPdf}>
+          <Button size="xs" variant="primary" disabled={exportingPdf} onClick={() => void handleExportPdf()}>
             <Download className="h-3.5 w-3.5" />
             <span>{exportingPdf ? 'Membuat PDF...' : 'Export PDF HD (1 Hal)'}</span>
           </Button>

@@ -71,7 +71,12 @@ describe('phasingEngine & PDF export', () => {
       preferredDays: [0, 2, 4],
     });
 
-    const doc = exportPhasingTimelineToPdf(plan, { save: false });
+    const samplePngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const doc = exportPhasingTimelineToPdf(plan, {
+      save: false,
+      logoDataUrl: samplePngDataUrl,
+    });
     expect(doc.getNumberOfPages()).toBe(1);
     const out = doc.output('arraybuffer');
     expect(out.byteLength).toBeGreaterThan(2000);
