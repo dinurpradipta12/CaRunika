@@ -95,6 +95,7 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
   const isRenderingCanvasRef = useRef(false);
   const panStateRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const animatedScaleRef = useRef<number | null>(null);
+  const renderedCanvasScaleRef = useRef<number | null>(null);
   const zoomRafRef = useRef<number | null>(null);
 
   const [containerSize, setContainerSize] = useState({ width: 720, height: 640 });
@@ -290,6 +291,12 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     isRenderingCanvasRef.current = true;
     const initialScale = animatedScaleRef.current ?? renderScale;
     animatedScaleRef.current = initialScale;
+    renderedCanvasScaleRef.current = initialScale;
+    if (canvasHostRef.current) {
+      canvasHostRef.current.style.transform = '';
+      canvasHostRef.current.style.width = `${Math.round(logicalW * initialScale)}px`;
+      canvasHostRef.current.style.height = `${Math.round(logicalH * initialScale)}px`;
+    }
     canvas.setDimensions({
       width: Math.round(logicalW * initialScale),
       height: Math.round(logicalH * initialScale),
@@ -320,16 +327,32 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     };
   }, [slide, logicalW, logicalH]);
 
-  // Smoothly animate zoom & canvas dimensions via requestAnimationFrame without re-rendering slide objects
+  // Smoothly animate zoom via GPU CSS transform during motion, then commit crisp synchronous Fabric renderAll at rest
   useEffect(() => {
     const canvas = fabricRef.current;
     if (!canvas) return;
 
-    if (animatedScaleRef.current === null) {
+    const commitCrispScale = (scale: number) => {
+      const w = Math.round(logicalW * scale);
+      const h = Math.round(logicalH * scale);
+      renderedCanvasScaleRef.current = scale;
+      if (artboardRef.current) {
+        artboardRef.current.style.width = `${w}px`;
+        artboardRef.current.style.height = `${h}px`;
+      }
+      if (canvasHostRef.current) {
+        canvasHostRef.current.style.transform = '';
+        canvasHostRef.current.style.width = `${w}px`;
+        canvasHostRef.current.style.height = `${h}px`;
+      }
+      canvas.setDimensions({ width: w, height: h });
+      canvas.setZoom(scale);
+      canvas.renderAll();
+    };
+
+    if (animatedScaleRef.current === null || renderedCanvasScaleRef.current === null) {
       animatedScaleRef.current = renderScale;
-      canvas.setDimensions({ width: displayW, height: displayH });
-      canvas.setZoom(renderScale);
-      canvas.requestRenderAll();
+      commitCrispScale(renderScale);
       return;
     }
 
@@ -338,16 +361,19 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       zoomRafRef.current = null;
     }
 
-    const applyScale = (scale: number) => {
+    const previewScale = (scale: number) => {
       const w = Math.round(logicalW * scale);
       const h = Math.round(logicalH * scale);
+      const baseScale = renderedCanvasScaleRef.current || scale;
       if (artboardRef.current) {
         artboardRef.current.style.width = `${w}px`;
         artboardRef.current.style.height = `${h}px`;
       }
-      canvas.setDimensions({ width: w, height: h });
-      canvas.setZoom(scale);
-      canvas.requestRenderAll();
+      if (canvasHostRef.current) {
+        const cssRatio = scale / baseScale;
+        canvasHostRef.current.style.transformOrigin = 'top left';
+        canvasHostRef.current.style.transform = `scale(${cssRatio})`;
+      }
     };
 
     const step = () => {
@@ -355,13 +381,13 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       const diff = renderScale - current;
       if (Math.abs(diff) < 0.002) {
         animatedScaleRef.current = renderScale;
-        applyScale(renderScale);
+        commitCrispScale(renderScale);
         zoomRafRef.current = null;
         return;
       }
       const next = current + diff * 0.28;
       animatedScaleRef.current = next;
-      applyScale(next);
+      previewScale(next);
       zoomRafRef.current = requestAnimationFrame(step);
     };
 
@@ -464,10 +490,12 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
         className="relative m-auto shrink-0 rounded-lg shadow-xl ring-1 ring-black/10"
         style={{ width: displayW, height: displayH }}
       >
-        <div
-          ref={canvasHostRef}
-          className={`h-full w-full overflow-hidden rounded-lg ${toolMode === 'hand' ? 'pointer-events-none' : ''}`}
-        />
+        <div className="h-full w-full overflow-hidden rounded-lg">
+          <div
+            ref={canvasHostRef}
+            className={toolMode === 'hand' ? 'pointer-events-none' : ''}
+          />
+        </div>
 
         {showSafeZone ? (
           <div
