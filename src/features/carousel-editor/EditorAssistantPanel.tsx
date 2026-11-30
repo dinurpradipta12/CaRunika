@@ -11,7 +11,8 @@ import {
 import { FormattedChatText } from '@/components/chat/ChatMessageContent';
 import { Button } from '@/components/common/Button';
 import {
-  executeEditorAssistantAction,
+  areActionsMutuallyExclusiveChoices,
+  executeEditorAssistantActionWithStatus,
   runEditorAssistantTurn,
   type EditorAssistantAction,
   type EditorAssistantMessage,
@@ -145,15 +146,48 @@ export function EditorAssistantPanel() {
         brand: project.brandSnapshot,
       });
 
+      const shouldAutoApply =
+        result.actions.length > 0 && !areActionsMutuallyExclusiveChoices(result.actions);
+      const autoAppliedKeys: string[] = [];
+      let lastSuccessMessage = '';
+      let firstFailureMessage = '';
+
+      if (shouldAutoApply) {
+        result.actions.forEach((act, idx) => {
+          const res = executeEditorAssistantActionWithStatus(act);
+          if (res.ok) {
+            autoAppliedKeys.push(`${idx}`);
+            lastSuccessMessage = res.message;
+          } else if (!firstFailureMessage) {
+            firstFailureMessage = res.message;
+          }
+        });
+      }
+
       const assistantMsg: EditorAssistantMessage = {
         id: createId('msg'),
         role: 'assistant',
         text: result.reply,
         actions: result.actions,
-        appliedActionKeys: [],
+        appliedActionKeys: autoAppliedKeys,
         createdAt: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, assistantMsg]);
+
+      if (autoAppliedKeys.length > 0) {
+        pushToast({
+          title:
+            autoAppliedKeys.length > 1
+              ? `${autoAppliedKeys.length} perubahan otomatis diterapkan`
+              : lastSuccessMessage || 'Perubahan otomatis diterapkan',
+          variant: 'success',
+        });
+      } else if (firstFailureMessage) {
+        pushToast({
+          title: firstFailureMessage,
+          variant: 'warning',
+        });
+      }
     } catch (err) {
       pushToast({
         title: 'Cozel Assistant gagal merespons',
@@ -166,7 +200,11 @@ export function EditorAssistantPanel() {
   };
 
   const handleApplyAction = (msgId: string, actionIdx: number, action: EditorAssistantAction) => {
-    const feedback = executeEditorAssistantAction(action);
+    const res = executeEditorAssistantActionWithStatus(action);
+    if (!res.ok) {
+      pushToast({ title: res.message, variant: 'warning' });
+      return;
+    }
     setMessages((prev) =>
       prev.map((m) =>
         m.id === msgId
@@ -179,7 +217,7 @@ export function EditorAssistantPanel() {
           : m
       )
     );
-    pushToast({ title: feedback, variant: 'success' });
+    pushToast({ title: res.message, variant: 'success' });
   };
 
   return (

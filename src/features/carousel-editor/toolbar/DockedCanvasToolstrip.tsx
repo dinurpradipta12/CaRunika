@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
   Blend,
   BookmarkCheck,
-  Copy,
   Hand,
   ImagePlus,
-  Lock,
   Magnet,
   MousePointer2,
   Palette,
@@ -15,10 +11,8 @@ import {
   Scaling,
   Shapes,
   Sparkles,
-  Trash2,
   Type,
   Undo2,
-  Unlock,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -85,10 +79,6 @@ export function DockedCanvasToolstrip({
   const updateSlideProperties = useEditorStore((s) => s.updateSlideProperties);
   const applyTemplateStyleToDeck = useEditorStore((s) => s.applyTemplateStyleToDeck);
   const changeDeckAspectRatio = useEditorStore((s) => s.changeDeckAspectRatio);
-  const duplicateSelectedElements = useEditorStore((s) => s.duplicateSelectedElements);
-  const toggleLockElement = useEditorStore((s) => s.toggleLockElement);
-  const reorderElementLayer = useEditorStore((s) => s.reorderElementLayer);
-  const deleteSelectedElements = useEditorStore((s) => s.deleteSelectedElements);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [flyout, setFlyout] = useState<FlyoutId>(null);
@@ -634,52 +624,6 @@ export function DockedCanvasToolstrip({
           </button>
         ) : null}
       </div>
-
-      {/* Right: Contextual Quick Actions when Element Selected */}
-      {selectedEl ? (
-        <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-1 py-0.5">
-          <button
-            type="button"
-            onClick={duplicateSelectedElements}
-            title="Duplikat (Cmd/Ctrl+D)"
-            className={toolBtn(false)}
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => reorderElementLayer(selectedEl.id, 'up')}
-            title="Maju 1 Layer"
-            className={toolBtn(false)}
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => reorderElementLayer(selectedEl.id, 'down')}
-            title="Mundur 1 Layer"
-            className={toolBtn(false)}
-          >
-            <ArrowDown className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => toggleLockElement(selectedEl.id)}
-            title={selectedEl.locked ? 'Buka Kunci' : 'Kunci Elemen'}
-            className={toolBtn(selectedEl.locked)}
-          >
-            {selectedEl.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={deleteSelectedElements}
-            title="Hapus Elemen"
-            className="inline-flex h-7 items-center rounded-lg px-2 text-[var(--danger-color)] hover:bg-[var(--danger-soft)] cursor-pointer"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : null}
     </div>
   );
 }

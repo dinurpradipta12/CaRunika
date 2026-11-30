@@ -154,7 +154,7 @@ export function buildEditorAssistantSystemPrompt(params: {
     '- {"type":"apply_deck_revisions","label":"Terapkan ke Semua Slide","revisions":[{"slideIndex":0,"headline":"...","body":"..."}]}',
     '- {"type":"apply_font_pairing","label":"Ganti Font Deck","headingFont":"Playfair Display","bodyFont":"Plus Jakarta Sans"}',
     '4. Gunakan `slideIndex` berbasis 0 (Slide 1 = 0, Slide 2 = 1, dst).',
-    '5. Jika user hanya bertanya atau meminta 3 opsi ide, boleh sertakan beberapa action terpisah agar user tinggal klik opsi favoritnya.',
+    '5. Perubahan langsung (1 aksi atau beberapa aksi untuk elemen/slide yang berbeda) akan **otomatis diterapkan** ke canvas. Hanya sertakan beberapa opsi dengan label "Opsi 1: ...", "Opsi 2: ..." jika user memang meminta beberapa pilihan ide atau ada keputusan yang perlu dipilih user terlebih dahulu.',
   ].join('\n');
 }
 
@@ -177,13 +177,29 @@ export function parseEditorAssistantResponse(
         for (const item of parsed.actions) {
           if (!item || typeof item !== 'object') continue;
           const act = item as Record<string, unknown>;
-          if (act.type === 'update_element' && typeof act.elementId === 'string' && act.patch && typeof act.patch === 'object') {
-            actions.push({
-              type: 'update_element',
-              label: typeof act.label === 'string' && act.label.trim() ? act.label.trim() : 'Terapkan ke Elemen',
-              elementId: act.elementId,
-              patch: act.patch as EditorAssistantAction extends { type: 'update_element'; patch: infer P } ? P : never,
-            });
+          if (act.type === 'update_element') {
+            const rawElId =
+              typeof act.elementId === 'string'
+                ? act.elementId
+                : typeof act.id === 'string'
+                  ? act.id
+                  : typeof act.targetId === 'string'
+                    ? act.targetId
+                    : '';
+            const rawPatch =
+              act.patch && typeof act.patch === 'object'
+                ? act.patch
+                : typeof act.text === 'string'
+                  ? { text: act.text }
+                  : null;
+            if (rawElId && rawPatch) {
+              actions.push({
+                type: 'update_element',
+                label: typeof act.label === 'string' && act.label.trim() ? act.label.trim() : 'Terapkan ke Elemen',
+                elementId: rawElId,
+                patch: rawPatch as EditorAssistantAction extends { type: 'update_element'; patch: infer P } ? P : never,
+              });
+            }
           } else if (act.type === 'update_slide_copy') {
             const idx =
               typeof act.slideIndex === 'number' && Number.isInteger(act.slideIndex)
@@ -375,16 +391,81 @@ export async function runEditorAssistantTurn(params: {
   }
 }
 
-export function executeEditorAssistantAction(action: EditorAssistantAction): string {
+export function areActionsMutuallyExclusiveChoices(actions: EditorAssistantAction[]): boolean {
+  if (actions.length <= 1) return false;
+  const choiceLabelCount = actions.filter((a) =>
+    /\b(opsi|pilihan|option|alternatif|varian)\b/i.test(a.label)
+  ).length;
+  if (choiceLabelCount >= 2) return true;
+
+  const elementTargets = actions
+    .filter((a): a is Extract<EditorAssistantAction, { type: 'update_element' }> => a.type === 'update_element')
+    .map((a) => a.elementId);
+  if (new Set(elementTargets).size < elementTargets.length) return true;
+
+  const slideTargets = actions
+    .filter((a): a is Extract<EditorAssistantAction, { type: 'update_slide_copy' }> => a.type === 'update_slide_copy')
+    .map((a) => a.slideIndex);
+  if (new Set(slideTargets).size < slideTargets.length) return true;
+
+  return false;
+}
+
+export function executeEditorAssistantActionWithStatus(
+  action: EditorAssistantAction
+): { ok: boolean; message: string } {
   const store = useEditorStore.getState();
-  if (!store.project) return 'Tidak ada project aktif.';
+  if (!store.project) return { ok: false, message: 'Tidak ada project aktif.' };
 
   if (action.type === 'update_element') {
-    store.updateElement(action.elementId, action.patch);
-    return 'Perubahan elemen diterapkan.';
+    const activeSlide = store.project.slides[store.activeSlideIndex];
+    let targetEl = activeSlide?.elements.find((el) => el.id === action.elementId);
+
+    if (!targetEl && activeSlide) {
+      const normalized = action.elementId.trim().toLowerCase();
+      targetEl = activeSlide.elements.find(
+        (el) =>
+          (el.role && el.role.toLowerCase() === normalized) ||
+          el.name.toLowerCase() === normalized
+      );
+    }
+
+    if (!targetEl) {
+      const otherSlideIndex = store.project.slides.findIndex((s) =>
+        s.elements.some((el) => el.id === action.elementId)
+      );
+      if (otherSlideIndex !== -1) {
+        store.setActiveSlideIndex(otherSlideIndex);
+        targetEl = store.project.slides[otherSlideIndex].elements.find(
+          (el) => el.id === action.elementId
+        );
+      }
+    }
+
+    if (!targetEl && activeSlide) {
+      const hint = `${action.elementId} ${action.label}`.toLowerCase();
+      if (/headline|hook|judul/.test(hint)) {
+        targetEl = activeSlide.elements.find((el) => el.role === 'headline');
+      } else if (/body|isi|copy|teks|paragraf/.test(hint)) {
+        targetEl = activeSlide.elements.find((el) => el.role === 'body');
+      }
+    }
+
+    if (!targetEl) {
+      return {
+        ok: false,
+        message: 'Elemen target tidak ditemukan di slide aktif. Coba pilih elemennya dulu.',
+      };
+    }
+
+    store.updateElement(targetEl.id, action.patch);
+    return { ok: true, message: 'Perubahan elemen diterapkan.' };
   }
 
   if (action.type === 'update_slide_copy') {
+    if (!store.project.slides[action.slideIndex]) {
+      return { ok: false, message: `Slide ${action.slideIndex + 1} tidak ditemukan.` };
+    }
     store.updateSlideCopyAndRelayout(action.slideIndex, {
       headline: action.headline,
       body: action.body,
@@ -393,7 +474,7 @@ export function executeEditorAssistantAction(action: EditorAssistantAction): str
       background: action.background,
     });
     store.setActiveSlideIndex(action.slideIndex);
-    return `Slide ${action.slideIndex + 1} diperbarui.`;
+    return { ok: true, message: `Slide ${action.slideIndex + 1} diperbarui.` };
   }
 
   if (action.type === 'apply_deck_revisions') {
@@ -405,13 +486,17 @@ export function executeEditorAssistantAction(action: EditorAssistantAction): str
         layout: rev.layout,
       });
     }
-    return `${action.revisions.length} slide dalam deck diperbarui.`;
+    return { ok: true, message: `${action.revisions.length} slide dalam deck diperbarui.` };
   }
 
   if (action.type === 'apply_font_pairing') {
     store.applyFontPairingToDeck(action.headingFont, action.bodyFont);
-    return `Font deck diubah ke ${action.headingFont} + ${action.bodyFont}.`;
+    return { ok: true, message: `Font deck diubah ke ${action.headingFont} + ${action.bodyFont}.` };
   }
 
-  return 'Aksi selesai.';
+  return { ok: true, message: 'Aksi selesai.' };
+}
+
+export function executeEditorAssistantAction(action: EditorAssistantAction): string {
+  return executeEditorAssistantActionWithStatus(action).message;
 }

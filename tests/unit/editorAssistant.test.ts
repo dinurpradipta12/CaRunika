@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import {
+  areActionsMutuallyExclusiveChoices,
   buildEditorAssistantSystemPrompt,
   executeEditorAssistantAction,
+  executeEditorAssistantActionWithStatus,
   parseEditorAssistantResponse,
 } from '@/services/ai/editorAssistantService';
 import { useEditorStore } from '@/stores/useEditorStore';
@@ -72,5 +74,47 @@ describe('Cozel Editor Assistant Service', () => {
     // Undo restores previous slide 3 headline cleanly
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().project?.slides[2].headline).not.toBe('Slide 3 Diselaraskan');
+  });
+
+  it('resolves role/label fallback elementIds, reports failure on unknown targets, and detects mutually exclusive choices', async () => {
+    const template = BUILT_IN_TEMPLATES[0];
+    const project = await useProjectsStore.getState().createFromTemplate(template, null, 'Editor AI Fallback Test');
+    useEditorStore.getState().setProjectSession(project);
+
+    const resHeadline = executeEditorAssistantActionWithStatus({
+      type: 'update_element',
+      label: 'Pertajam Hook Headline',
+      elementId: 'hook-headline-id',
+      patch: { text: 'Hook Diperbarui Otomatis' },
+    });
+    expect(resHeadline.ok).toBe(true);
+    const updatedHeadline = useEditorStore
+      .getState()
+      .project?.slides[0].elements.find((e) => e.role === 'headline');
+    expect(updatedHeadline?.type === 'heading' || updatedHeadline?.type === 'text' ? updatedHeadline.text : '').toBe(
+      'Hook Diperbarui Otomatis'
+    );
+
+    const resUnknown = executeEditorAssistantActionWithStatus({
+      type: 'update_element',
+      label: 'Ubah Elemen Misterius',
+      elementId: 'non-existent-widget-999',
+      patch: { text: 'Test' },
+    });
+    expect(resUnknown.ok).toBe(false);
+
+    expect(
+      areActionsMutuallyExclusiveChoices([
+        { type: 'update_element', label: 'Pertajam Hook', elementId: 'el-1', patch: { text: 'A' } },
+        { type: 'update_element', label: 'Ringkas Body', elementId: 'el-2', patch: { text: 'B' } },
+      ])
+    ).toBe(false);
+
+    expect(
+      areActionsMutuallyExclusiveChoices([
+        { type: 'update_element', label: 'Opsi 1', elementId: 'el-1', patch: { text: 'A' } },
+        { type: 'update_element', label: 'Opsi 2', elementId: 'el-1', patch: { text: 'B' } },
+      ])
+    ).toBe(true);
   });
 });

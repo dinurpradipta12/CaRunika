@@ -13,7 +13,7 @@ interface State {
 }
 
 function isChunkLoadError(message: string): boolean {
-  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk/i.test(
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk|Expected a JavaScript|MIME type of "text\/html"|Unable to preload CSS/i.test(
     message
   );
 }
