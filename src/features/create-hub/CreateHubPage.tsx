@@ -54,6 +54,7 @@ import { Badge } from '@/components/common/Badge';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { Button } from '@/components/common/Button';
 import { PageSkeleton } from '@/components/common/Skeleton';
+import { SlideCanvasPreviewImg } from '@/components/common/SlideCanvasPreviewImg';
 import { ThemeGalleryCard } from '@/components/common/ThemeSwatch';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { FONT_PAIRING_PRESETS } from '@/constants/fonts';
@@ -1169,10 +1170,19 @@ export default function CreateHubPage() {
       applyThemePalette,
     });
 
+    const previewPalette =
+      applyThemePalette || !activeBrand
+        ? selectedTemplate.palette
+        : {
+            ...selectedTemplate.palette,
+            accent: activeBrand.accentColor || selectedTemplate.palette.accent,
+            textPrimary: activeBrand.primaryColor || selectedTemplate.palette.textPrimary,
+          };
+
     const builtSlides = buildSlidesFromCanonical(themedInputs, {
       width: dims.width,
       height: dims.height,
-      palette: selectedTemplate.palette,
+      palette: previewPalette,
       headingFont,
       bodyFont,
       themeStyle: selectedTemplate.themeStyle,
@@ -1184,11 +1194,13 @@ export default function CreateHubPage() {
 
     return builtSlides.map((slide, idx) => ({
       slide,
+      width: dims.width,
+      height: dims.height,
       svgUrl: generateSlideThumbnailSvg(slide, dims.width, dims.height, 640),
       index: idx,
     }));
   }, [
-    activeBrand?.name,
+    activeBrand,
     activeDeckBranding,
     aspectRatio,
     displayName,
@@ -5112,7 +5124,7 @@ export default function CreateHubPage() {
                           aria-label="Preview slides"
                           className="cs-preview-track cs-scroller flex-1 min-h-0 items-stretch"
                         >
-                          {renderedPreviewSlides.map(({ slide, svgUrl, index }) => (
+                          {renderedPreviewSlides.map(({ slide, width, height, svgUrl, index }) => (
                             <div
                               key={slide.id}
                               role="group"
@@ -5120,8 +5132,13 @@ export default function CreateHubPage() {
                               aria-label={`${index + 1} of ${renderedPreviewSlides.length}`}
                               className="flex h-full w-full min-h-0 items-center justify-center overflow-hidden p-1.5"
                             >
-                              <img
-                                src={svgUrl}
+                              <SlideCanvasPreviewImg
+                                slide={slide}
+                                logicalWidth={width}
+                                logicalHeight={height}
+                                fallbackSvgUrl={svgUrl}
+                                previewWidth={640}
+                                eager={Math.abs(index - activePreviewIndex) <= 1}
                                 alt={`Preview slide ${index + 1}: ${slide.headline}`}
                                 className="max-h-full max-w-full h-auto w-auto rounded-xl border border-black/15 shadow-sm object-contain"
                               />

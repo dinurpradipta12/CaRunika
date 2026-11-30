@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyTemplateToCanonicalSlides, BUILT_IN_TEMPLATES } from '@/constants/templates';
+import {
+  computeFabricLineGeometry,
+  resolveFabricFontWeight,
+} from '@/features/carousel-editor/canvas/fabricRenderer';
 import { runQualityCheck } from '@/features/quality-checker/qualityEngine';
 import { buildLayoutElements, LAYOUT_DEFINITIONS } from '@/features/templates/layoutEngine';
 import { inferSmartSlideTypeAndLayout } from '@/schemas/carouselSchema';
@@ -509,5 +513,86 @@ Branding Test,Instagram,3,cta,Share This Framework,Save this deck for your next 
       applyThemePalette: true,
     });
     expect(previewLocked[1].layout).toBe('statistics');
+  });
+
+  it('preserves template fonts & palette during createFromCanonical when brand is active and normalizes display weights/vertical dividers in Fabric', async () => {
+    const sampleCsv = `project_title,platform,slide_number,slide_type,headline,body,supporting_text,visual_direction,image_prompt,layout,background
+Font Parity Test,Instagram,1,cover,HOOK UTAMA BERAT,Penjelasan singkat di sini.,Slide 1,,,editorial-cover,#FFFFFF
+Font Parity Test,Instagram,2,content,Langkah Praktis,Isi konten slide kedua.,Subtext,,,editorial-content,#FFFFFF
+Font Parity Test,Instagram,3,cta,Simpan & Bagikan,Coba sekarang juga.,Follow,,,cta-closing,#111111`;
+
+    const parsed = importCsvText(sampleCsv);
+    const midnightNeon = BUILT_IN_TEMPLATES.find((t) => t.id === 'tpl-midnight-neon')!;
+
+    const customBrand = {
+      id: 'brand_test_1',
+      ownerId: 'owner_test',
+      name: 'Brand Override Test',
+      primaryColor: '#223344',
+      secondaryColor: '#FFEEAA',
+      accentColor: '#FF0066',
+      headingFont: 'Playfair Display',
+      bodyFont: 'DM Sans',
+      defaultAspectRatio: '4:5' as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const projectWithTheme = await useProjectsStore.getState().createFromCanonical(parsed.projects[0], {
+      brand: customBrand,
+      template: midnightNeon,
+      applyThemePalette: true,
+    });
+
+    const headlineEl = projectWithTheme.slides[0].elements.find((e) => e.role === 'headline');
+    const bodyEl = projectWithTheme.slides[0].elements.find((e) => e.role === 'body');
+    expect(headlineEl?.type === 'heading' || headlineEl?.type === 'text' ? headlineEl.fontFamily : '').toBe(
+      midnightNeon.fonts.heading
+    );
+    expect(bodyEl?.type === 'paragraph' || bodyEl?.type === 'text' ? bodyEl.fontFamily : '').toBe(
+      midnightNeon.fonts.body
+    );
+    expect(projectWithTheme.slides[0].background).toBe(midnightNeon.palette.background);
+
+    // Explicit opt-out of theme palette allows brand palette while retaining template fonts
+    const projectWithBrandPalette = await useProjectsStore.getState().createFromCanonical(parsed.projects[0], {
+      brand: customBrand,
+      template: midnightNeon,
+      applyThemePalette: false,
+    });
+    const headBrandPal = projectWithBrandPalette.slides[0].elements.find((e) => e.role === 'headline');
+    expect(headBrandPal?.type === 'heading' || headBrandPal?.type === 'text' ? headBrandPal.fontFamily : '').toBe(
+      midnightNeon.fonts.heading
+    );
+
+    // Single-weight display fonts clamp to '400' so Canvas 2D never synthesizes faux-bold distortion
+    expect(resolveFabricFontWeight('Bebas Neue', 800)).toBe('400');
+    expect(resolveFabricFontWeight('Abril Fatface', '700')).toBe('400');
+    expect(resolveFabricFontWeight('Instrument Serif', 700)).toBe('400');
+    expect(resolveFabricFontWeight('Montserrat', 800)).toBe('800');
+    expect(resolveFabricFontWeight('Plus Jakarta Sans', 600)).toBe('600');
+
+    // Vertical divider shapes map to vertical Fabric Line geometry [0, 0, 0, height]
+    const verticalGeom = computeFabricLineGeometry({
+      x: 540,
+      y: 220,
+      width: 1.5,
+      height: 400,
+      fill: '#111111',
+      strokeWidth: 0,
+    });
+    expect(verticalGeom.coords).toEqual([0, 0, 0, 400]);
+    expect(verticalGeom.strokeWidth).toBe(1.5);
+
+    const horizontalGeom = computeFabricLineGeometry({
+      x: 84,
+      y: 300,
+      width: 912,
+      height: 2,
+      fill: '#111111',
+      strokeWidth: 0,
+    });
+    expect(horizontalGeom.coords).toEqual([0, 0, 912, 0]);
+    expect(horizontalGeom.strokeWidth).toBe(2);
   });
 });

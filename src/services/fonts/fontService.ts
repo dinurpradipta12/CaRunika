@@ -24,8 +24,8 @@ const CANDIDATE_SYSTEM_FONTS = [
   'Courier New',
 ];
 
-export function injectCustomFontStyle(record: FontRecord): void {
-  if (typeof document === 'undefined' || !record.dataUrl) return;
+export function injectCustomFontStyle(record: FontRecord): Promise<void> {
+  if (typeof document === 'undefined' || !record.dataUrl) return Promise.resolve();
   const key = record.family.toLowerCase();
   const styleId = `cs-font-${key.replace(/[^a-z0-9]+/g, '-')}`;
 
@@ -60,7 +60,7 @@ export function injectCustomFontStyle(record: FontRecord): void {
       const face = new FontFace(record.family, `url(${record.dataUrl})`, {
         weight: '100 900',
       });
-      void face
+      return face
         .load()
         .then((loaded) => {
           document.fonts.add(loaded);
@@ -72,6 +72,7 @@ export function injectCustomFontStyle(record: FontRecord): void {
       // ignore invalid FontFace environments like jsdom
     }
   }
+  return Promise.resolve();
 }
 
 export function isSystemFontAvailable(fontFamily: string): boolean {
@@ -131,11 +132,12 @@ export async function detectLocalComputerFonts(): Promise<FontRecord[]> {
 
 export async function hydrateUploadedFonts(): Promise<FontRecord[]> {
   const records = await db.fonts.toArray();
-  records.forEach((rec) => {
-    if (rec.dataUrl) {
-      injectCustomFontStyle(rec);
-    }
-  });
+  const loadPromises = records
+    .filter((rec) => Boolean(rec.dataUrl))
+    .map((rec) => injectCustomFontStyle(rec));
+  if (loadPromises.length > 0) {
+    await Promise.allSettled(loadPromises);
+  }
   return records;
 }
 
@@ -193,7 +195,7 @@ export async function uploadCustomFontFile(
   };
 
   await db.fonts.put(record);
-  injectCustomFontStyle(record);
+  await injectCustomFontStyle(record);
   return record;
 }
 
@@ -208,7 +210,7 @@ export async function renameCustomFont(id: string, nextName: string): Promise<Fo
     family: clean,
   };
   await db.fonts.put(updated);
-  injectCustomFontStyle(updated);
+  await injectCustomFontStyle(updated);
   return updated;
 }
 

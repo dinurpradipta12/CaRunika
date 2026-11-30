@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { PageSkeleton } from '@/components/common/Skeleton';
+import { SlideCanvasPreviewImg } from '@/components/common/SlideCanvasPreviewImg';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
 import { ModalDialog } from '@/components/modals/ModalDialog';
 import { FONT_PAIRING_PRESETS } from '@/constants/fonts';
@@ -422,8 +423,13 @@ export default function DeckStagePage() {
       >
         {/* Crisp Slide Canvas Preview */}
         <div className="relative overflow-hidden rounded-2xl border border-[var(--border-color)] bg-white">
-          <img
-            src={previewUrl}
+          <SlideCanvasPreviewImg
+            slide={slide}
+            logicalWidth={project.width}
+            logicalHeight={project.height}
+            fallbackSvgUrl={previewUrl}
+            previewWidth={540}
+            eager={!inFilmstrip || Math.abs(idx - activeSlideIndex) <= 2}
             alt={`Slide ${idx + 1}: ${slide.headline}`}
             className="block h-auto w-full select-none"
             draggable={false}

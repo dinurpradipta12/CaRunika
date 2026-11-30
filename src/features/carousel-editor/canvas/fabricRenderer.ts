@@ -5,11 +5,12 @@ import {
   Line,
   Rect,
   Shadow,
+  StaticCanvas,
   Textbox,
+  cache,
   loadSVGFromString,
   util,
   type FabricObject,
-  type StaticCanvas,
 } from 'fabric';
 import type {
   ImageSlideElement,
@@ -19,6 +20,108 @@ import type {
   SvgSlideElement,
   TextSlideElement,
 } from '@/types/project';
+
+const SINGLE_WEIGHT_DISPLAY_FONTS = new Set([
+  'bebas neue',
+  'abril fatface',
+  'instrument serif',
+]);
+
+export function resolveFabricFontWeight(
+  fontFamily: string,
+  fontWeight?: number | string
+): string {
+  const clean = (fontFamily || '').replace(/['"]/g, '').split(',')[0].trim().toLowerCase();
+  if (SINGLE_WEIGHT_DISPLAY_FONTS.has(clean)) {
+    return '400';
+  }
+  return String(fontWeight || 400);
+}
+
+export async function ensureSlideFontsLoaded(
+  slide: Slide,
+  timeoutMs = 2500
+): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+
+  const uniqueSpecs = new Map<string, { family: string; weight: string; style: string }>();
+  const families = new Set<string>();
+
+  for (const el of slide.elements) {
+    if (el.hidden) continue;
+    if (el.type !== 'text' && el.type !== 'heading' && el.type !== 'paragraph') continue;
+    const txt = el as TextSlideElement;
+    const family =
+      (txt.fontFamily || 'Plus Jakarta Sans').replace(/['"]/g, '').split(',')[0].trim() ||
+      'Plus Jakarta Sans';
+    const weight = resolveFabricFontWeight(family, txt.fontWeight);
+    const style = txt.italic ? 'italic' : 'normal';
+    families.add(family);
+    const key = `${style}:${weight}:${family.toLowerCase()}`;
+    if (!uniqueSpecs.has(key)) {
+      uniqueSpecs.set(key, { family, weight, style });
+    }
+  }
+
+  const loadPromises: Array<Promise<unknown>> = [];
+  if (typeof document.fonts.load === 'function') {
+    for (const spec of uniqueSpecs.values()) {
+      loadPromises.push(
+        document.fonts
+          .load(`${spec.style} ${spec.weight} 48px "${spec.family}"`)
+          .catch(() => undefined)
+      );
+      if (spec.weight !== '400') {
+        loadPromises.push(
+          document.fonts
+            .load(`${spec.style} 400 48px "${spec.family}"`)
+            .catch(() => undefined)
+        );
+      }
+    }
+  }
+  if (document.fonts.ready) {
+    loadPromises.push(document.fonts.ready.catch(() => undefined));
+  }
+
+  if (loadPromises.length > 0) {
+    await Promise.race([
+      Promise.allSettled(loadPromises).then(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  for (const family of families) {
+    try {
+      cache.clearFontCache(family);
+    } catch {
+      // ignore in non-browser/jsdom environments
+    }
+  }
+}
+
+export function computeFabricLineGeometry(
+  sh: Pick<ShapeSlideElement, 'x' | 'y' | 'width' | 'height' | 'fill' | 'strokeWidth' | 'dashArray'>
+): {
+  coords: [number, number, number, number];
+  left: number;
+  top: number;
+  stroke: string;
+  strokeWidth: number;
+  strokeDashArray?: number[];
+} {
+  const isVertical = sh.height > sh.width;
+  return {
+    coords: isVertical ? [0, 0, 0, Math.max(4, sh.height)] : [0, 0, Math.max(4, sh.width), 0],
+    left: sh.x,
+    top: sh.y,
+    stroke: sh.fill || '#CBD5E1',
+    strokeWidth: isVertical
+      ? Math.max(1, sh.width || sh.strokeWidth || 2)
+      : Math.max(1, sh.height || sh.strokeWidth || 2),
+    strokeDashArray: sh.dashArray,
+  };
+}
 
 export type TaggedFabricObject = FabricObject & {
   elementId?: string;
@@ -79,25 +182,30 @@ async function createFabricObjectForElement(
 
   if (el.type === 'text' || el.type === 'heading' || el.type === 'paragraph') {
     const txt = el as TextSlideElement;
+    const family = txt.fontFamily || 'Plus Jakarta Sans';
+    const resolvedWeight = resolveFabricFontWeight(family, txt.fontWeight);
     const displayText = transformTextDisplay(txt.text || '', txt.textTransform);
     const textbox = new Textbox(displayText, {
       left: txt.x,
       top: txt.y,
       width: Math.max(40, txt.width),
-      fontFamily: txt.fontFamily || 'Plus Jakarta Sans',
+      fontFamily: family,
       fontSize: Math.max(8, txt.fontSize || 24),
-      fontWeight: String(txt.fontWeight || 400),
+      fontWeight: resolvedWeight,
       fontStyle: txt.italic ? 'italic' : 'normal',
       underline: Boolean(txt.underline),
       textAlign: txt.textAlign || 'left',
       lineHeight: txt.lineHeight || 1.35,
       charSpacing: txt.letterSpacing || 0,
-      fill: txt.color || '#1F2933',
+      fill: txt.color === 'transparent' ? 'transparent' : (txt.color || '#1F2933'),
       backgroundColor: txt.backgroundColor || '',
       stroke: txt.strokeWidth && txt.strokeWidth > 0 ? txt.strokeColor || '#000000' : undefined,
       strokeWidth: txt.strokeWidth || 0,
+      paintFirst: txt.strokeWidth && txt.strokeWidth > 0 ? 'stroke' : 'fill',
       editable: interactive && !txt.locked,
       splitByGrapheme: false,
+      objectCaching: false,
+      noScaleCache: true,
     }) as TaggedFabricObject;
     applyCommonProps(textbox, txt, interactive);
     return textbox;
@@ -139,12 +247,13 @@ async function createFabricObjectForElement(
 
   if (el.type === 'line' || el.type === 'divider') {
     const sh = el as ShapeSlideElement;
-    const line = new Line([0, 0, Math.max(10, sh.width), 0], {
-      left: sh.x,
-      top: sh.y,
-      stroke: sh.fill || '#CBD5E1',
-      strokeWidth: Math.max(1, sh.height || sh.strokeWidth || 3),
-      strokeDashArray: sh.dashArray,
+    const geom = computeFabricLineGeometry(sh);
+    const line = new Line(geom.coords, {
+      left: geom.left,
+      top: geom.top,
+      stroke: geom.stroke,
+      strokeWidth: geom.strokeWidth,
+      strokeDashArray: geom.strokeDashArray,
     }) as TaggedFabricObject;
     applyCommonProps(line, sh, interactive);
     return line;
@@ -248,13 +357,8 @@ export async function renderSlideToFabricCanvas(
 ): Promise<void> {
   const { interactive = false, renderScale = 1, shouldAbort } = options;
 
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    await Promise.race([
-      document.fonts.ready.catch(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, 250)),
-    ]);
-    if (shouldAbort?.()) return;
-  }
+  await ensureSlideFontsLoaded(slide);
+  if (shouldAbort?.()) return;
 
   canvas.clear();
 
@@ -302,8 +406,18 @@ export function extractElementUpdateFromFabricObject(
 
   if (existing.type === 'text' || existing.type === 'heading' || existing.type === 'paragraph') {
     const tb = obj as unknown as Textbox;
+    const scaleY = tb.scaleY ?? 1;
     const width = Math.max(40, Math.round((tb.width ?? existing.width) * (tb.scaleX ?? 1)));
-    const height = Math.max(24, Math.round((tb.height ?? existing.height) * (tb.scaleY ?? 1)));
+    const height = Math.max(24, Math.round((tb.height ?? existing.height) * scaleY));
+    const fontSizePatch =
+      Math.abs(scaleY - 1) > 0.01
+        ? {
+            fontSize: Math.max(
+              8,
+              Math.round(((existing as TextSlideElement).fontSize || 24) * scaleY)
+            ),
+          }
+        : {};
     return {
       x: left,
       y: top,
@@ -311,16 +425,54 @@ export function extractElementUpdateFromFabricObject(
       height,
       rotation,
       text: tb.text ?? (existing as TextSlideElement).text,
+      ...fontSizePatch,
     } as Partial<TextSlideElement>;
   }
 
   const scaledW = Math.max(4, Math.round((obj.width ?? existing.width) * (obj.scaleX ?? 1)));
   const scaledH = Math.max(4, Math.round((obj.height ?? existing.height) * (obj.scaleY ?? 1)));
+  const isLine = existing.type === 'line' || existing.type === 'divider';
+  const isVerticalLine = isLine && existing.height > existing.width;
   return {
     x: left,
     y: top,
-    width: scaledW,
-    height: existing.type === 'line' || existing.type === 'divider' ? existing.height : scaledH,
+    width: isLine ? (isVerticalLine ? existing.width : scaledW) : scaledW,
+    height: isLine ? (isVerticalLine ? scaledH : existing.height) : scaledH,
     rotation,
   };
+}
+
+export async function renderSlidePreviewDataUrl(
+  slide: Slide,
+  logicalWidth: number,
+  logicalHeight: number,
+  previewWidth = 540
+): Promise<string> {
+  const targetW = Math.max(240, Math.round(previewWidth));
+  const targetH = Math.max(240, Math.round((logicalHeight / Math.max(logicalWidth, 1)) * targetW));
+  const renderScale = targetW / Math.max(logicalWidth, 1);
+
+  const canvasEl = document.createElement('canvas');
+  canvasEl.width = targetW;
+  canvasEl.height = targetH;
+
+  const staticCanvas = new StaticCanvas(canvasEl, {
+    width: targetW,
+    height: targetH,
+    enableRetinaScaling: false,
+  });
+
+  try {
+    await renderSlideToFabricCanvas(staticCanvas, slide, logicalWidth, logicalHeight, {
+      interactive: false,
+      renderScale,
+    });
+    return staticCanvas.toDataURL({
+      format: 'png',
+      quality: 1,
+      multiplier: 1,
+    });
+  } finally {
+    void staticCanvas.dispose();
+  }
 }

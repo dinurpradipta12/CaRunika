@@ -506,15 +506,6 @@ export function ContentIdeationBoard({
   }, [tree, filteredValues, collapsedPillars, collapsedGenerics, selectedIdeaId, zoom, activeLineage, valuePaletteMap]);
 
   if (!tree || !audit) {
-    const previewSteps = [
-      'Niche Utama',
-      'Produk 1–3',
-      'Niche Spesifik ↔ Brand Objective',
-      'Content Value ↔ Objective Funnel',
-      'Content Pillar (3–5)',
-      'Generic Content (3–5)',
-      'Specific Content (100+ Ide)',
-    ];
     return (
       <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-4 overflow-y-auto rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-6 text-center">
         <div
@@ -531,26 +522,6 @@ export function ContentIdeationBoard({
             Petakan strategi dari Niche Utama, minimal 3 Produk nyata, Niche Spesifik, Brand Objective,
             Content Value × Funnel hingga 100+ ide spesifik siap klik jadi script.
           </p>
-        </div>
-
-        <div className="flex max-w-xl flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3">
-          {previewSteps.map((step, idx) => (
-            <div key={step} className="flex items-center gap-1.5">
-              <span
-                style={{
-                  backgroundColor: '#EAEAF6',
-                  borderColor: '#C4C3E3',
-                  color: '#22203A',
-                }}
-                className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
-              >
-                {step}
-              </span>
-              {idx < previewSteps.length - 1 ? (
-                <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-              ) : null}
-            </div>
-          ))}
         </div>
 
         <Button size="md" onClick={onStartIdeationInChat}>

@@ -238,16 +238,10 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
   createFromTemplate: async (template, brand, customTitle) => {
     const dims = resolveCanvasDimensions(template.aspectRatio);
-    const palette = brand
-      ? {
-          ...template.palette,
-          accent: brand.accentColor || template.palette.accent,
-          textPrimary: brand.primaryColor || template.palette.textPrimary,
-        }
-      : template.palette;
+    const palette = { ...template.palette };
 
-    const headingFont = brand?.headingFont || template.fonts.heading;
-    const bodyFont = brand?.bodyFont || template.fonts.body;
+    const headingFont = template.fonts.heading || brand?.headingFont || 'Montserrat';
+    const bodyFont = template.fonts.body || brand?.bodyFont || 'Plus Jakarta Sans';
     const authorName = useSettingsStore.getState().settings.displayName || 'Creator';
     const projectTitle = customTitle?.trim() || `${template.name}`;
 
@@ -331,30 +325,33 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
   createFromCanonical: async (payload, options = {}) => {
     const dims = resolveCanvasDimensions(payload.project.aspectRatio, options.width, options.height);
+    const useThemePalette = options.applyThemePalette !== false;
     const palette = options.template
-      ? {
-          ...options.template.palette,
-          ...(options.brand
-            ? {
-                accent: options.brand.accentColor,
-                textPrimary: options.brand.primaryColor,
-              }
-            : {}),
-        }
+      ? useThemePalette
+        ? { ...options.template.palette }
+        : {
+            ...options.template.palette,
+            ...(options.brand
+              ? {
+                  accent: options.brand.accentColor || options.template.palette.accent,
+                  textPrimary: options.brand.primaryColor || options.template.palette.textPrimary,
+                }
+              : {}),
+          }
       : buildPaletteFromBrand(options.brand);
 
     const settings = useSettingsStore.getState().settings;
     const typographyDefaults = settings.typography;
     const headingFont =
       options.fonts?.heading ||
-      options.brand?.headingFont ||
       options.template?.fonts.heading ||
+      options.brand?.headingFont ||
       typographyDefaults.defaultHeadingFont ||
       'Montserrat';
     const bodyFont =
       options.fonts?.body ||
-      options.brand?.bodyFont ||
       options.template?.fonts.body ||
+      options.brand?.bodyFont ||
       typographyDefaults.defaultBodyFont ||
       'Plus Jakarta Sans';
     const themeStyle: CarouselThemeStyle = options.template?.themeStyle || 'monochrome-ink';
@@ -362,7 +359,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
     const inputSlides = options.template
       ? applyTemplateToCanonicalSlides(payload.slides, options.template, {
-          applyThemePalette: Boolean(options.applyThemePalette),
+          applyThemePalette: useThemePalette,
         })
       : payload.slides;
 
