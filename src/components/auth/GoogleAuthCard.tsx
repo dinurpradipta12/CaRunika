@@ -24,7 +24,7 @@ interface GoogleAuthCardProps {
 
 export function GoogleAuthCard({
   title = 'Selamat datang di Cozel',
-  reason,
+  reason: _reason,
   redirectPath,
   onClose,
   onBackToCreate,
@@ -124,9 +124,12 @@ export function GoogleAuthCard({
             </div>
           )}
 
-          {/* Top Left Brand Pill */}
+          {/* Top Left Brand Pill — stealth click opens Admin Login */}
           <div className="relative z-10 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div
+              onClick={() => setAdminLoginOpen(true)}
+              className="flex items-center gap-2 select-none"
+            >
               <BrandLogo className="h-7 w-7" />
               <span
                 className={cn(
@@ -227,14 +230,9 @@ export function GoogleAuthCard({
           ) : null}
 
           <div className="w-full max-w-xs space-y-5">
-            {/* Large Cozel Logo (pure PNG) — silent click opens Admin Login */}
+            {/* Large Cozel Logo (pure transparent PNG) */}
             <div className="flex justify-center">
-              <div
-                onClick={() => setAdminLoginOpen(true)}
-                className="inline-flex items-center justify-center p-1"
-              >
-                <BrandLogo className="h-16 w-16 sm:h-[76px] sm:w-[76px]" />
-              </div>
+              <BrandLogo className="h-16 w-16 sm:h-[76px] sm:w-[76px]" />
             </div>
 
             <div className="space-y-1.5">
@@ -243,12 +241,6 @@ export function GoogleAuthCard({
                 Masuk dengan akun Google untuk menyimpan deck, brand, dan sinkron lintas browser.
               </p>
             </div>
-
-            {reason ? (
-              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-left text-[11.5px] leading-relaxed text-[var(--text-primary)]">
-                {reason}
-              </div>
-            ) : null}
 
             {authError ? (
               <div
@@ -264,7 +256,7 @@ export function GoogleAuthCard({
                 type="button"
                 onClick={() => void handleLogin()}
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[var(--accent-color)] px-4 py-3 text-sm font-semibold text-[var(--accent-foreground)] shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] px-4 py-3 text-sm font-semibold text-[var(--text-primary)] shadow-xs transition hover:bg-[var(--surface-elevated)] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
               >
                 <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path

@@ -451,10 +451,8 @@ export default function CreateHubPage() {
   const getProjectById = useProjectsStore((s) => s.getProjectById);
   const saveProject = useProjectsStore((s) => s.saveProject);
   const pushToast = useToastStore((s) => s.pushToast);
-  const authStatus = useAuthStore((s) => s.status);
-  const forceGateForTest = useAuthStore((s) => s.forceGateForTest);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
-  const isGuestMode = isGuestRestricted({ status: authStatus, forceGateForTest });
+  const isGuestMode = useAuthStore(isGuestRestricted);
 
   const activeBrand = useMemo(
     () => brands.find((b) => b.id === activeBrandId) || null,

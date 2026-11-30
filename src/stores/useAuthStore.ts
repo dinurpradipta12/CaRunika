@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import { create } from 'zustand';
+import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { localPrefs } from '@/services/storage/localPrefs';
 import {
   getCurrentPermanentUser,
@@ -38,6 +39,7 @@ export interface AuthState {
   authModalReason: string | null;
   authError: string | null;
   forceGateForTest: boolean;
+  isAdminBypass: boolean;
 
   initAuth: () => Promise<void>;
   openAuthModal: (reason?: string) => void;
@@ -110,11 +112,13 @@ function mapSupabaseUserProfile(user: User): AuthUserProfile {
 
 /**
  * Returns true whenever the Google login gate should restrict persistence and non-Create routes.
- * Preserves local-first test/offline mode when Supabase is not configured (unless `forceGateForTest` is set).
+ * Preserves local-first test/offline mode when Supabase is not configured (unless `forceGateForTest` is set),
+ * and unlocks the full workspace whenever Administrator Mode is active.
  */
 export function isGuestRestricted(
-  state: Pick<AuthState, 'status' | 'forceGateForTest'>
+  state: Pick<AuthState, 'status' | 'forceGateForTest'> & { isAdminBypass?: boolean }
 ): boolean {
+  if (state.isAdminBypass || isAdminAuthenticated()) return false;
   const gateActive = isSupabaseConfigured() || Boolean(state.forceGateForTest);
   if (!gateActive) return false;
   return state.status !== 'authenticated';
@@ -203,6 +207,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   authModalReason: null,
   authError: null,
   forceGateForTest: false,
+  isAdminBypass: isAdminAuthenticated(),
 
   initAuth: async () => {
     if (!isSupabaseConfigured()) {
@@ -364,3 +369,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
   },
 }));
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('carousel:admin-updated', () => {
+    useAuthStore.setState({ isAdminBypass: isAdminAuthenticated() });
+  });
+}

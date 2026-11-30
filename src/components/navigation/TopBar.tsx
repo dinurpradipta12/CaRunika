@@ -45,11 +45,10 @@ export function TopBar({
   const authStatus = useAuthStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
   const syncingCloud = useAuthStore((s) => s.syncingCloud);
-  const forceGateForTest = useAuthStore((s) => s.forceGateForTest);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
   const syncNow = useAuthStore((s) => s.syncNow);
   const logout = useAuthStore((s) => s.logout);
-  const isGuestMode = isGuestRestricted({ status: authStatus, forceGateForTest });
+  const isGuestMode = useAuthStore(isGuestRestricted);
 
   const brands = useBrandsStore((s) => s.brands);
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);

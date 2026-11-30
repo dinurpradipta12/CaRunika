@@ -10,6 +10,7 @@ import {
   loadLocalLoginModalConfig,
   saveLoginModalConfig,
 } from '@/services/admin/loginModalConfigService';
+import { loginAdmin, logoutAdmin } from '@/services/admin/adminService';
 import { clearAllLocalData, db } from '@/services/storage/db';
 import { migrateLegacyLocalDataToAccount } from '@/services/sync/syncEngine';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
@@ -44,25 +45,31 @@ describe('Google Auth, Guest Sandbox Gate, and Legacy Migration', () => {
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
+    logoutAdmin();
     await clearAllLocalData();
     useAuthStore.setState({
       status: 'guest',
       user: null,
       initialized: true,
       syncingCloud: false,
+      splashPhase: 'idle',
       authModalOpen: false,
       authModalReason: null,
       authError: null,
       forceGateForTest: false,
+      isAdminBypass: false,
     });
   });
 
   afterEach(() => {
     cleanup();
+    logoutAdmin();
     useAuthStore.setState({
       status: 'guest',
       user: null,
+      splashPhase: 'idle',
       forceGateForTest: false,
+      isAdminBypass: false,
     });
   });
 
@@ -210,14 +217,47 @@ describe('Google Auth, Guest Sandbox Gate, and Legacy Migration', () => {
     expect(screen.queryByRole('button', { name: /Workspace Settings/i })).toBeNull();
   });
 
-  it('opens hidden AdminLoginModal when clicking the large Cozel logo on GoogleAuthCard', async () => {
+  it('opens hidden AdminLoginModal only when clicking the top-left Cozel logo on GoogleAuthCard', async () => {
     const { container } = render(createElement(GoogleAuthCard));
     const imgs = container.querySelectorAll('img');
     expect(imgs.length).toBeGreaterThanOrEqual(2);
 
-    // Click the large Cozel logo in the right-hand login column
+    // Large centered logo in right panel must NOT trigger Admin login
     fireEvent.click(imgs[1]);
+    expect(screen.queryByText('Administrator Access')).toBeNull();
+
+    // Stealth click on top-left Cozel logo in showcase panel opens Admin login
+    fireEvent.click(imgs[0]);
     expect(await screen.findByText('Administrator Access')).toBeTruthy();
+  });
+
+  it('unlocks full workspace and navigation bar when Admin logs in, without staying in guest mode', () => {
+    useAuthStore.setState({
+      status: 'guest',
+      user: null,
+      forceGateForTest: true,
+      isAdminBypass: false,
+    });
+
+    const loginRes = loginAdmin('arunika', 'Ar4925');
+    expect(loginRes.ok).toBe(true);
+    expect(isGuestRestricted(useAuthStore.getState())).toBe(false);
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/'] },
+        createElement(TopBar, { settingsOpen: false, onOpenSettings: () => {} })
+      )
+    );
+
+    expect(screen.getByText('Decks')).toBeTruthy();
+    expect(screen.getByText('Copy Prompt')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Workspace Settings/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Masuk \/ Login/i })).toBeNull();
+
+    logoutAdmin();
+    expect(isGuestRestricted(useAuthStore.getState())).toBe(true);
   });
 
   it('renders AuthSplashOverlay only during redirecting/authenticating phases with required message', () => {
