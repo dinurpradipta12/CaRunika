@@ -151,13 +151,13 @@ export function TeleprompterModal({
       {/* Scrolling Script Body */}
       <div
         ref={scrollRef}
-        className={`flex-1 overflow-y-auto px-6 py-24 sm:px-16 lg:px-32 ${
+        className={`flex-1 overflow-y-auto px-3 py-20 sm:px-6 lg:px-8 ${
           mirrored ? '-scale-x-100' : ''
         }`}
       >
-        <div className="mx-auto max-w-3xl space-y-10 pb-64">
+        <div className="mx-auto w-full max-w-[1440px] space-y-10 pb-64">
           {script.scenes.map((scene) => (
-            <div key={scene.id} className="space-y-2 border-l-2 border-white/15 pl-5">
+            <div key={scene.id} className="space-y-2 border-l-2 border-white/15 pl-4">
               <p className="text-xs font-mono uppercase tracking-widest text-emerald-400">
                 Scene {scene.sceneNumber} • {scene.timeRange} • {scene.phase}
               </p>

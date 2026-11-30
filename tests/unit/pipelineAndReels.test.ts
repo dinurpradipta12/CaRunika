@@ -3,6 +3,11 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import ClientReviewPage from '@/features/pipeline/ClientReviewPage';
+import { TeleprompterModal } from '@/features/reels/TeleprompterModal';
+import {
+  exportVideoScriptToPdf,
+  sanitizePdfText,
+} from '@/services/export/videoScriptPdfExporter';
 import {
   buildSlideSnapshotsFromProject,
   createOrRefreshReviewLink,
@@ -199,5 +204,51 @@ describe('Client Review Link, Content Pipeline & Mode Script Reels/TikTok', () =
     expect(previewImg.tagName).toBe('IMG');
     expect(previewImg.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
     expect(screen.queryByText(/data:image\/svg\+xml;charset=utf-8/i)).not.toBeInTheDocument();
+  });
+
+  it('exports Reels/TikTok scripts to multi-page structured PDF tables and widens Teleprompter container', async () => {
+    expect(sanitizePdfText('A → B — "Kutipan" …')).toBe('A -> B - "Kutipan" ...');
+
+    const { draft } = await generateVideoScript({
+      topic: 'Cara membuat hook Reels UMKM yang bikin berhenti scroll',
+      platform: 'reels',
+      durationTarget: '60s',
+      style: 'talking-head',
+      objective: 'Save & Konsultasi DM',
+      ctaGoal: 'Komen MAU untuk template lengkap.',
+    });
+    const saved = await saveVideoScript(draft);
+
+    const shortPdf = exportVideoScriptToPdf(saved, { save: false });
+    expect(shortPdf.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+
+    // Long multi-scene script triggers clean multi-page pagination
+    const longScript = {
+      ...saved,
+      scenes: Array.from({ length: 16 }, (_, idx) => ({
+        ...saved.scenes[idx % saved.scenes.length],
+        id: `scn-long-${idx}`,
+        sceneNumber: idx + 1,
+        spokenAudio: `Bagian naskah panjang ke-${idx + 1}: jelaskan langkah praktis secara detail agar penonton langsung paham poin utamanya saat menonton dari awal hingga akhir video.`,
+        visualShot: 'Medium close-up dengan cutaway produk & gesture tangan',
+        onScreenText: `Poin Penting #${idx + 1}`,
+        sfxNote: 'Soft whoosh',
+      })),
+    };
+    const longPdf = exportVideoScriptToPdf(longScript, { save: false });
+    expect(longPdf.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+
+    // Teleprompter uses wider horizontal bounds & reduced padding
+    render(
+      createElement(TeleprompterModal, {
+        script: saved,
+        open: true,
+        onClose: () => {},
+      })
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Teleprompter Mode' });
+    expect(dialog.innerHTML).toContain('max-w-[1440px]');
+    expect(dialog.innerHTML).not.toContain('max-w-3xl');
+    expect(dialog.innerHTML).toContain('lg:px-8');
   });
 });

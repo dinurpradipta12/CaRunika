@@ -7,6 +7,7 @@ import {
   Clapperboard,
   Copy,
   Download,
+  FileText,
   MonitorPlay,
   Plus,
   Save,
@@ -17,6 +18,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { TeleprompterModal } from '@/features/reels/TeleprompterModal';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
+import { exportVideoScriptToPdf } from '@/services/export/videoScriptPdfExporter';
 import {
   convertProjectToVideoScript,
   estimateSpeechMetrics,
@@ -200,6 +202,16 @@ export default function ReelsScriptStudioPage() {
     a.download = `${activeScript.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-shotlist.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = () => {
+    if (!activeScript) return;
+    exportVideoScriptToPdf(activeScript);
+    pushToast({
+      title: 'PDF Script berhasil diekspor',
+      description: 'Format tabel & keterangan produksi siap dibagikan.',
+      variant: 'success',
+    });
   };
 
   return (
@@ -472,6 +484,10 @@ export default function ReelsScriptStudioPage() {
                     <Button size="sm" variant="secondary" onClick={handleExportCsv}>
                       <Download className="h-3.5 w-3.5" />
                       CSV Shotlist
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={handleExportPdf}>
+                      <FileText className="h-3.5 w-3.5" />
+                      Export PDF
                     </Button>
                     <Button size="sm" onClick={() => void handleSaveCurrent()}>
                       <Save className="h-3.5 w-3.5" />
