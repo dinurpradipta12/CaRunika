@@ -4809,6 +4809,9 @@ export default function CreateHubPage() {
                 </div>
               </div>
             </form>
+            <p className="mt-2 px-2 text-center text-[10.5px] leading-snug text-[var(--text-muted)]/85">
+              Jawaban Cozel adalah draf awal — tetap review dan sesuaikan lagi dengan pemikiran serta karaktermu sebelum digunakan.
+            </p>
           </div>
         </section>
 
