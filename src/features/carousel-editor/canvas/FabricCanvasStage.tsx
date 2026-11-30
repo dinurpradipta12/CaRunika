@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActiveSelection, Canvas, type FabricObject } from 'fabric';
+import { ActiveSelection, Canvas, Point, util, type FabricObject } from 'fabric';
 import {
   ArrowDown,
   ArrowUp,
@@ -45,22 +45,27 @@ function expandGroupElementIds(
 }
 
 function applySelectionToCanvas(canvas: Canvas, wantedIds: string[]): void {
+  const currentIds = readSelectedElementIds(canvas);
+  const same =
+    currentIds.length === wantedIds.length &&
+    wantedIds.every((id) => currentIds.includes(id));
+  if (same) return;
+
+  canvas.discardActiveObject();
+
   if (wantedIds.length === 0) {
-    canvas.discardActiveObject();
     canvas.requestRenderAll();
     return;
   }
   const targets = canvas.getObjects().filter((obj) => {
     const id = (obj as TaggedFabricObject).elementId;
-    return Boolean(id && wantedIds.includes(id) && obj.selectable);
+    return Boolean(id && wantedIds.includes(id) && obj.selectable && !obj.group);
   });
   if (targets.length === 1) {
     canvas.setActiveObject(targets[0]);
   } else if (targets.length > 1) {
     const activeSel = new ActiveSelection(targets, { canvas });
     canvas.setActiveObject(activeSel);
-  } else {
-    canvas.discardActiveObject();
   }
   canvas.requestRenderAll();
 }
@@ -86,6 +91,7 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const fabricRef = useRef<Canvas | null>(null);
   const isSyncingSelectionRef = useRef(false);
+  const isRenderingCanvasRef = useRef(false);
   const panStateRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   const [containerSize, setContainerSize] = useState({ width: 720, height: 640 });
@@ -132,9 +138,9 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     const minY = Math.min(...selectedEls.map((e) => e.y));
     const maxY = Math.max(...selectedEls.map((e) => e.y + e.height));
     const centerX = ((minX + maxX) / 2) * renderScale;
-    popupLeft = Math.max(96, Math.min(Math.max(96, displayW - 96), centerX));
-    const preferredTop = minY * renderScale - 44;
-    popupTop = preferredTop >= 6 ? preferredTop : Math.min(displayH - 40, maxY * renderScale + 10);
+    popupLeft = Math.max(108, Math.min(Math.max(108, displayW - 108), centerX));
+    const preferredTop = minY * renderScale - 82;
+    popupTop = preferredTop >= 8 ? preferredTop : Math.min(displayH - 44, maxY * renderScale + 14);
   }
 
   return () => {
@@ -188,9 +194,15 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       setSelectedElementIds(expandedIds);
 
       if (expandedIds.length > rawIds.length) {
-        isSyncingSelectionRef.current = true;
-        applySelectionToCanvas(canvas, expandedIds);
-        isSyncingSelectionRef.current = false;
+        queueMicrotask(() => {
+          if (fabricRef.current !== canvas) return;
+          isSyncingSelectionRef.current = true;
+          try {
+            applySelectionToCanvas(canvas, expandedIds);
+          } finally {
+            isSyncingSelectionRef.current = false;
+          }
+        });
       }
     };
 
@@ -221,7 +233,7 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       setSnapGuide(guide);
     };
 
-    const commitObjectsToStore = (objs: FabricObject[]) => {
+    const commitObjectsToStore = (objs: FabricObject[], fromActiveSelection = false) => {
       setSnapGuide({});
       const state = useEditorStore.getState();
       const activeSlide = state.project?.slides[state.activeSlideIndex];
@@ -233,9 +245,26 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
         if (!tagged.elementId) continue;
         const existing = activeSlide.elements.find((el) => el.id === tagged.elementId);
         if (!existing) continue;
+
+        let targetForExtract: TaggedFabricObject = tagged;
+        if (fromActiveSelection && obj.group) {
+          const matrix = obj.calcTransformMatrix();
+          const decomposed = util.qrDecompose(matrix);
+          const halfW = (obj.width || 0) / 2;
+          const halfH = (obj.height || 0) / 2;
+          const topLeft = util.transformPoint(new Point(-halfW, -halfH), matrix);
+          targetForExtract = Object.assign(Object.create(Object.getPrototypeOf(obj)), obj, {
+            left: topLeft.x,
+            top: topLeft.y,
+            angle: decomposed.angle,
+            scaleX: decomposed.scaleX,
+            scaleY: decomposed.scaleY,
+          }) as TaggedFabricObject;
+        }
+
         updates.push({
           id: existing.id,
-          patch: extractElementUpdateFromFabricObject(tagged, existing),
+          patch: extractElementUpdateFromFabricObject(targetForExtract, existing),
         });
       }
       if (updates.length > 0) {
@@ -253,11 +282,7 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       if (!e.target) return;
       const activeObj = canvas.getActiveObject();
       if (activeObj instanceof ActiveSelection) {
-        const children = activeObj.getObjects();
-        isSyncingSelectionRef.current = true;
-        canvas.discardActiveObject();
-        isSyncingSelectionRef.current = false;
-        commitObjectsToStore(children);
+        commitObjectsToStore(activeObj.getObjects(), true);
       } else {
         const active = canvas.getActiveObjects();
         commitObjectsToStore(active.length > 0 ? active : [e.target]);
@@ -280,6 +305,7 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     if (!canvas || !slide) return;
 
     let cancelled = false;
+    isRenderingCanvasRef.current = true;
     canvas.setDimensions({ width: displayW, height: displayH });
 
     void renderSlideToFabricCanvas(canvas, slide, logicalW, logicalH, {
@@ -288,24 +314,29 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
       shouldAbort: () => cancelled,
     }).then(() => {
       if (cancelled) return;
+      isRenderingCanvasRef.current = false;
       // Restore active selection cleanly (single or multi/group ActiveSelection)
       const wanted = useEditorStore.getState().selectedElementIds;
       if (wanted.length > 0) {
         isSyncingSelectionRef.current = true;
-        applySelectionToCanvas(canvas, wanted);
-        isSyncingSelectionRef.current = false;
+        try {
+          applySelectionToCanvas(canvas, wanted);
+        } finally {
+          isSyncingSelectionRef.current = false;
+        }
       }
     });
 
     return () => {
       cancelled = true;
+      isRenderingCanvasRef.current = false;
     };
   }, [slide, logicalW, logicalH, displayW, displayH, renderScale]);
 
   // Reflect external selection changes (e.g. clicking a layer in LayersPanel or Quality issue)
   useEffect(() => {
     const canvas = fabricRef.current;
-    if (!canvas) return;
+    if (!canvas || isRenderingCanvasRef.current) return;
     const currentlySelected = readSelectedElementIds(canvas);
     const same =
       currentlySelected.length === selectedElementIds.length &&
@@ -313,8 +344,11 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     if (same) return;
 
     isSyncingSelectionRef.current = true;
-    applySelectionToCanvas(canvas, selectedElementIds);
-    isSyncingSelectionRef.current = false;
+    try {
+      applySelectionToCanvas(canvas, selectedElementIds);
+    } finally {
+      isSyncingSelectionRef.current = false;
+    }
   }, [selectedElementIds]);
 
   const aspectRatio = project?.aspectRatio || '4:5';
@@ -364,9 +398,9 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     const minY = Math.min(...selectedEls.map((e) => e.y));
     const maxY = Math.max(...selectedEls.map((e) => e.y + e.height));
     const centerX = ((minX + maxX) / 2) * renderScale;
-    popupLeft = Math.max(96, Math.min(Math.max(96, displayW - 96), centerX));
-    const preferredTop = minY * renderScale - 44;
-    popupTop = preferredTop >= 6 ? preferredTop : Math.min(displayH - 40, maxY * renderScale + 10);
+    popupLeft = Math.max(108, Math.min(Math.max(108, displayW - 108), centerX));
+    const preferredTop = minY * renderScale - 82;
+    popupTop = preferredTop >= 8 ? preferredTop : Math.min(displayH - 44, maxY * renderScale + 14);
   }
 
   return (
