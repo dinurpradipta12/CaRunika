@@ -43,7 +43,7 @@ export type ProjectStatus = 'draft' | 'in-progress' | 'ready' | 'archived';
 
 export type SyncStatus = 'local-only' | 'pending' | 'syncing' | 'synced' | 'conflict' | 'failed';
 
-export type ElementType = 'text' | 'heading' | 'paragraph' | 'rect' | 'circle' | 'line' | 'divider' | 'image' | 'logo' | 'svg';
+export type ElementType = 'text' | 'heading' | 'paragraph' | 'rect' | 'circle' | 'line' | 'divider' | 'image' | 'logo' | 'svg' | 'adjustment';
 
 export interface ElementShadow {
   enabled: boolean;
@@ -52,6 +52,24 @@ export interface ElementShadow {
   offsetX: number;
   offsetY: number;
 }
+
+export interface ElementFilters {
+  brightness?: number; // -1 to 1
+  contrast?: number; // -1 to 1
+  saturation?: number; // -1 to 1
+  blur?: number; // 0 to 1
+  grayscale?: boolean;
+  sepia?: boolean;
+  tintColor?: string;
+  tintOpacity?: number; // 0 to 1
+}
+
+export type AdjustmentKind =
+  | 'brightness-contrast'
+  | 'hue-saturation'
+  | 'color-tint'
+  | 'vignette'
+  | 'blur-grain';
 
 export interface BaseSlideElement {
   id: string;
@@ -68,7 +86,11 @@ export interface BaseSlideElement {
   locked: boolean;
   hidden: boolean;
   groupId?: string;
+  groupName?: string;
+  clipToElementId?: string;
+  blendMode?: GlobalCompositeOperation;
   shadow?: ElementShadow;
+  filters?: ElementFilters;
 }
 
 export interface TextSlideElement extends BaseSlideElement {
@@ -117,11 +139,19 @@ export interface SvgSlideElement extends BaseSlideElement {
   stroke?: string;
 }
 
+export interface AdjustmentSlideElement extends BaseSlideElement {
+  type: 'adjustment';
+  adjustmentKind: AdjustmentKind;
+  intensity: number; // -1 to 1 or 0 to 1
+  tintColor?: string;
+}
+
 export type SlideElement =
   | TextSlideElement
   | ShapeSlideElement
   | ImageSlideElement
-  | SvgSlideElement;
+  | SvgSlideElement
+  | AdjustmentSlideElement;
 
 export interface SlideBackground {
   type: 'solid' | 'gradient';

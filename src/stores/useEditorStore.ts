@@ -17,6 +17,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import type { Brand, CarouselTemplate } from '@/types/domain';
 import type {
+  AdjustmentSlideElement,
   AspectRatioKey,
   BrandSnapshot,
   CarouselThemeStyle,
@@ -38,6 +39,7 @@ export type NewSlideElementInput = (
   | Omit<ShapeSlideElement, 'id' | 'zIndex'>
   | Omit<ImageSlideElement, 'id' | 'zIndex'>
   | Omit<SvgSlideElement, 'id' | 'zIndex'>
+  | Omit<AdjustmentSlideElement, 'id' | 'zIndex'>
 ) & { id?: string; zIndex?: number };
 
 export type LeftEditorTab = 'slides' | 'elements' | 'fonts' | 'layers' | 'templates' | 'uploads' | 'brand' | 'library' | 'ai';
@@ -102,8 +104,13 @@ interface EditorState {
   toggleHideElement: (id: string) => void;
   renameElement: (id: string, name: string) => void;
   reorderElementLayer: (id: string, direction: 'up' | 'down' | 'front' | 'back') => void;
+  moveElementToIndex: (id: string, targetVisualIndex: number, targetGroupId?: string | null) => void;
+  toggleClippingMask: (id: string) => void;
   groupSelectedElements: () => void;
   ungroupSelectedElements: () => void;
+  renameGroup: (groupId: string, name: string) => void;
+  toggleHideGroup: (groupId: string) => void;
+  toggleLockGroup: (groupId: string) => void;
   alignSelectedElements: (alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   distributeSelectedElements: (axis: 'horizontal' | 'vertical') => void;
 
@@ -604,8 +611,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const groupId = createId('grp');
       commitMutation((proj) => {
         const slide = proj.slides[state.activeSlideIndex];
+        const existingGroupCount = new Set(slide.elements.map((e) => e.groupId).filter(Boolean)).size;
+        const groupName = `Group ${existingGroupCount + 1}`;
         slide.elements = slide.elements.map((el) =>
-          state.selectedElementIds.includes(el.id) ? { ...el, groupId } : el
+          state.selectedElementIds.includes(el.id) ? { ...el, groupId, groupName } : el
         );
         return proj;
       });
@@ -622,7 +631,107 @@ export const useEditorStore = create<EditorState>((set, get) => {
             .map((el) => el.groupId as string)
         );
         slide.elements = slide.elements.map((el) =>
-          el.groupId && groupIds.has(el.groupId) ? { ...el, groupId: undefined } : el
+          el.groupId && groupIds.has(el.groupId)
+            ? { ...el, groupId: undefined, groupName: undefined }
+            : el
+        );
+        return proj;
+      });
+    },
+
+    moveElementToIndex: (id, targetVisualIndex, targetGroupId) => {
+      commitMutation((proj) => {
+        const slide = proj.slides[get().activeSlideIndex];
+        if (!slide) return proj;
+        // Visual list is sorted top-to-bottom (highest zIndex first)
+        const visual = [...slide.elements].sort((a, b) => b.zIndex - a.zIndex);
+        const fromIdx = visual.findIndex((el) => el.id === id);
+        if (fromIdx === -1) return proj;
+
+        const [moved] = visual.splice(fromIdx, 1);
+        if (targetGroupId !== undefined) {
+          if (targetGroupId === null) {
+            moved.groupId = undefined;
+            moved.groupName = undefined;
+          } else {
+            const sibling = visual.find((el) => el.groupId === targetGroupId);
+            moved.groupId = targetGroupId;
+            moved.groupName = sibling?.groupName || 'Group';
+          }
+        }
+        const clampedIdx = Math.max(0, Math.min(visual.length, targetVisualIndex));
+        visual.splice(clampedIdx, 0, moved);
+
+        const total = visual.length;
+        slide.elements = visual.map((el, i) => ({ ...el, zIndex: total - i }));
+        return proj;
+      });
+    },
+
+    toggleClippingMask: (id) => {
+      commitMutation((proj) => {
+        const slide = proj.slides[get().activeSlideIndex];
+        if (!slide) return proj;
+        const target = slide.elements.find((el) => el.id === id);
+        if (!target) return proj;
+
+        if (target.clipToElementId) {
+          slide.elements = slide.elements.map((el) =>
+            el.id === id ? { ...el, clipToElementId: undefined } : el
+          );
+          return proj;
+        }
+
+        const sortedAsc = [...slide.elements].sort((a, b) => a.zIndex - b.zIndex);
+        const idx = sortedAsc.findIndex((el) => el.id === id);
+        if (idx <= 0) return proj;
+        // Find nearest non-clipped layer directly below (or the base mask if stacked)
+        let baseEl = sortedAsc[idx - 1];
+        if (baseEl.clipToElementId) {
+          const root = sortedAsc.find((e) => e.id === baseEl.clipToElementId);
+          if (root) baseEl = root;
+        }
+        slide.elements = slide.elements.map((el) =>
+          el.id === id ? { ...el, clipToElementId: baseEl.id } : el
+        );
+        return proj;
+      });
+    },
+
+    renameGroup: (groupId, name) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      commitMutation((proj) => {
+        const slide = proj.slides[get().activeSlideIndex];
+        if (!slide) return proj;
+        slide.elements = slide.elements.map((el) =>
+          el.groupId === groupId ? { ...el, groupName: trimmed } : el
+        );
+        return proj;
+      });
+    },
+
+    toggleHideGroup: (groupId) => {
+      commitMutation((proj) => {
+        const slide = proj.slides[get().activeSlideIndex];
+        if (!slide) return proj;
+        const groupEls = slide.elements.filter((el) => el.groupId === groupId);
+        const shouldHide = groupEls.some((el) => !el.hidden);
+        slide.elements = slide.elements.map((el) =>
+          el.groupId === groupId ? { ...el, hidden: shouldHide } : el
+        );
+        return proj;
+      });
+    },
+
+    toggleLockGroup: (groupId) => {
+      commitMutation((proj) => {
+        const slide = proj.slides[get().activeSlideIndex];
+        if (!slide) return proj;
+        const groupEls = slide.elements.filter((el) => el.groupId === groupId);
+        const shouldLock = groupEls.some((el) => !el.locked);
+        slide.elements = slide.elements.map((el) =>
+          el.groupId === groupId ? { ...el, locked: shouldLock } : el
         );
         return proj;
       });

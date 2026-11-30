@@ -8,11 +8,13 @@ import {
   StaticCanvas,
   Textbox,
   cache,
+  filters as fabricFilters,
   loadSVGFromString,
   util,
   type FabricObject,
 } from 'fabric';
 import type {
+  AdjustmentSlideElement,
   ImageSlideElement,
   ShapeSlideElement,
   Slide,
@@ -166,6 +168,7 @@ function applyCommonProps(obj: TaggedFabricObject, el: SlideElement, interactive
     lockScalingY: el.locked,
     lockRotation: el.locked,
     shadow: buildShadow(el),
+    globalCompositeOperation: el.blendMode || 'source-over',
     // objectCaching: ON (default) — Fabric caches each object to an offscreen
     // canvas, dramatically cutting repaint cost per frame.
     // noScaleCache: false — regenerate cache on scale so HiDPI stays sharp.
@@ -300,6 +303,40 @@ async function createFabricObjectForElement(
           originY: 'center',
         });
       }
+      if (im.filters) {
+        const applied: FabricImage['filters'] = [];
+        if (typeof im.filters.brightness === 'number' && im.filters.brightness !== 0) {
+          applied.push(new fabricFilters.Brightness({ brightness: im.filters.brightness }));
+        }
+        if (typeof im.filters.contrast === 'number' && im.filters.contrast !== 0) {
+          applied.push(new fabricFilters.Contrast({ contrast: im.filters.contrast }));
+        }
+        if (typeof im.filters.saturation === 'number' && im.filters.saturation !== 0) {
+          applied.push(new fabricFilters.Saturation({ saturation: im.filters.saturation }));
+        }
+        if (typeof im.filters.blur === 'number' && im.filters.blur > 0) {
+          applied.push(new fabricFilters.Blur({ blur: im.filters.blur }));
+        }
+        if (im.filters.grayscale) {
+          applied.push(new fabricFilters.Grayscale());
+        }
+        if (im.filters.sepia) {
+          applied.push(new fabricFilters.Sepia());
+        }
+        if (im.filters.tintColor && (im.filters.tintOpacity ?? 0) > 0) {
+          applied.push(
+            new fabricFilters.BlendColor({
+              color: im.filters.tintColor,
+              mode: 'tint',
+              alpha: im.filters.tintOpacity ?? 0.35,
+            })
+          );
+        }
+        if (applied.length > 0) {
+          img.filters = applied;
+          img.applyFilters();
+        }
+      }
       applyCommonProps(img, im, interactive);
       return img;
     } catch {
@@ -341,7 +378,84 @@ async function createFabricObjectForElement(
     }
   }
 
+  if (el.type === 'adjustment') {
+    const adj = el as AdjustmentSlideElement;
+    const w = Math.max(20, adj.width);
+    const h = Math.max(20, adj.height);
+    const intensity = Math.max(-1, Math.min(1, adj.intensity ?? 0.35));
+
+    let fill: string | Gradient<'radial'> = adj.tintColor || '#2F5D50';
+    let resolvedBlend: GlobalCompositeOperation = adj.blendMode || 'soft-light';
+    let resolvedOpacity = adj.opacity ?? Math.min(1, Math.max(0.08, Math.abs(intensity)));
+
+    if (adj.adjustmentKind === 'vignette') {
+      fill = new Gradient({
+        type: 'radial',
+        coords: { x1: w / 2, y1: h / 2, r1: Math.min(w, h) * 0.22, x2: w / 2, y2: h / 2, r2: Math.max(w, h) * 0.7 },
+        colorStops: [
+          { offset: 0, color: 'rgba(0,0,0,0)' },
+          { offset: 1, color: adj.tintColor || 'rgba(0,0,0,0.72)' },
+        ],
+      });
+      resolvedBlend = adj.blendMode || 'multiply';
+    } else if (adj.adjustmentKind === 'brightness-contrast') {
+      fill = intensity >= 0 ? '#FFFFFF' : '#000000';
+      resolvedBlend = adj.blendMode || (intensity >= 0 ? 'soft-light' : 'multiply');
+    } else if (adj.adjustmentKind === 'hue-saturation') {
+      fill = adj.tintColor || '#808080';
+      resolvedBlend = adj.blendMode || (intensity < 0 ? 'saturation' : 'color');
+    } else if (adj.adjustmentKind === 'blur-grain') {
+      fill = adj.tintColor || 'rgba(255,255,255,0.28)';
+      resolvedBlend = adj.blendMode || 'screen';
+    } else {
+      // color-tint
+      fill = adj.tintColor || '#2F5D50';
+      resolvedBlend = adj.blendMode || 'multiply';
+    }
+
+    const adjRect = new Rect({
+      left: adj.x,
+      top: adj.y,
+      width: w,
+      height: h,
+      fill,
+    }) as TaggedFabricObject;
+    applyCommonProps(adjRect, { ...adj, opacity: resolvedOpacity, blendMode: resolvedBlend }, interactive);
+    return adjRect;
+  }
+
   return null;
+}
+
+function buildClipMaskFromElement(maskEl: SlideElement): FabricObject {
+  if (maskEl.type === 'circle') {
+    const radius = Math.max(4, Math.min(maskEl.width, maskEl.height) / 2);
+    return new Circle({
+      left: maskEl.x,
+      top: maskEl.y,
+      radius,
+      scaleX: maskEl.width / (radius * 2),
+      scaleY: maskEl.height / (radius * 2),
+      angle: maskEl.rotation || 0,
+      originX: 'left',
+      originY: 'top',
+      absolutePositioned: true,
+    });
+  }
+  const borderRadius =
+    'borderRadius' in maskEl && typeof maskEl.borderRadius === 'number' ? maskEl.borderRadius : 0;
+  return new Rect({
+    left: maskEl.x,
+    top: maskEl.y,
+    width: Math.max(4, maskEl.width),
+    height: Math.max(4, maskEl.height),
+    rx: borderRadius,
+    ry: borderRadius,
+    angle: maskEl.rotation || 0,
+    originX: 'left',
+    originY: 'top',
+    absolutePositioned: true,
+  });
 }
 
 export async function renderSlideToFabricCanvas(
@@ -384,11 +498,18 @@ export async function renderSlideToFabricCanvas(
   canvas.setZoom(renderScale);
 
   const sorted = [...slide.elements].sort((a, b) => a.zIndex - b.zIndex);
+  const byId = new Map(slide.elements.map((el) => [el.id, el]));
   for (const el of sorted) {
     if (shouldAbort?.()) return;
     const obj = await createFabricObjectForElement(el, interactive);
     if (shouldAbort?.()) return;
     if (obj) {
+      if (el.clipToElementId) {
+        const maskEl = byId.get(el.clipToElementId);
+        if (maskEl && !maskEl.hidden) {
+          obj.clipPath = buildClipMaskFromElement(maskEl);
+        }
+      }
       canvas.add(obj);
     }
   }
