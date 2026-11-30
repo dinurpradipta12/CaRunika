@@ -161,38 +161,55 @@ export function TopBar({
           </span>
         </div>
 
-        {/* Center: Primary Pill Navigation */}
-        <nav
-          aria-label="Primary"
-          className="order-3 flex w-full max-w-full items-center justify-center overflow-x-auto sm:order-none sm:w-auto"
-        >
-          <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1">
-            <NavLink to="/" end className={navLinkClass}>
-              Create
-            </NavLink>
-            <NavLink to="/decks" className={navLinkClass}>
-              Decks
-            </NavLink>
-            <NavLink to="/pipeline" className={navLinkClass}>
-              Pipeline
-            </NavLink>
-            <NavLink to="/reels" className={navLinkClass}>
-              Reels
-            </NavLink>
-            <NavLink to="/ideation" className={navLinkClass}>
-              Ideation
-            </NavLink>
-            <NavLink to="/analytics" className={navLinkClass}>
-              Analytics
-            </NavLink>
-            <NavLink to="/style" className={navLinkClass}>
-              Templates &amp; Fonts
-            </NavLink>
-          </div>
-        </nav>
+        {/* Center: Primary Pill Navigation (hidden in Guest Mode) */}
+        {!isGuestMode ? (
+          <nav
+            aria-label="Primary"
+            className="order-3 flex w-full max-w-full items-center justify-center overflow-x-auto sm:order-none sm:w-auto"
+          >
+            <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1">
+              <NavLink to="/" end className={navLinkClass}>
+                Create
+              </NavLink>
+              <NavLink to="/decks" className={navLinkClass}>
+                Decks
+              </NavLink>
+              <NavLink to="/pipeline" className={navLinkClass}>
+                Pipeline
+              </NavLink>
+              <NavLink to="/reels" className={navLinkClass}>
+                Reels
+              </NavLink>
+              <NavLink to="/ideation" className={navLinkClass}>
+                Ideation
+              </NavLink>
+              <NavLink to="/analytics" className={navLinkClass}>
+                Analytics
+              </NavLink>
+              <NavLink to="/style" className={navLinkClass}>
+                Templates &amp; Fonts
+              </NavLink>
+            </div>
+          </nav>
+        ) : null}
 
-        {/* Right: Realtime App Update Trigger + Quick Copy Prompt + Settings Drawer Trigger */}
+        {/* Right: Guest Login-only CTA OR Authenticated Workspace Controls */}
         <div className="flex items-center gap-2">
+          {isGuestMode ? (
+            <button
+              type="button"
+              onClick={() =>
+                openAuthModal(
+                  'Masuk dengan Google untuk membuka semua menu Cozel dan menyimpan project Anda antar browser.'
+                )
+              }
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--accent-color)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] shadow-xs transition hover:opacity-90 cs-focus cursor-pointer"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>Masuk / Login</span>
+            </button>
+          ) : (
+            <>
           {updateAvailable ? (
             <button
               type="button"
@@ -480,20 +497,9 @@ export function TopBar({
                 </div>
               ) : null}
             </div>
-          ) : isGuestMode ? (
-            <button
-              type="button"
-              onClick={() =>
-                openAuthModal(
-                  'Masuk dengan Google untuk membuka semua menu Cozel dan menyimpan project Anda antar browser.'
-                )
-              }
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--accent-color)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] shadow-xs transition hover:opacity-90 cs-focus cursor-pointer"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>Masuk Google</span>
-            </button>
           ) : null}
+            </>
+          )}
         </div>
       </div>
     </header>

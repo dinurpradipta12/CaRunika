@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RequireAuth } from '@/components/auth/RequireAuth';
+import { TopBar } from '@/components/navigation/TopBar';
 import { clearAllLocalData, db } from '@/services/storage/db';
 import { migrateLegacyLocalDataToAccount } from '@/services/sync/syncEngine';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
@@ -179,5 +180,27 @@ describe('Google Auth, Guest Sandbox Gate, and Legacy Migration', () => {
     expect(legacyChat?.ownerId).toBe('sb_user_google_1');
     expect(legacyChat?.syncStatus).toBe('pending');
     expect(otherChat?.ownerId).toBe('sb_other_user');
+  });
+
+  it('shows only the top-right Masuk / Login button in TopBar for guest mode', () => {
+    useAuthStore.setState({
+      status: 'guest',
+      user: null,
+      forceGateForTest: true,
+    });
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/'] },
+        createElement(TopBar, { settingsOpen: false, onOpenSettings: () => {} })
+      )
+    );
+
+    expect(screen.getByRole('button', { name: /Masuk \/ Login/i })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: /Primary/i })).toBeNull();
+    expect(screen.queryByText('Decks')).toBeNull();
+    expect(screen.queryByText('Copy Prompt')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Workspace Settings/i })).toBeNull();
   });
 });

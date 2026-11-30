@@ -3200,26 +3200,6 @@ export default function CreateHubPage() {
 
   return (
     <div className="w-full px-1.5 py-1.5 sm:px-2 sm:py-2">
-      {isGuestMode ? (
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-[var(--text-primary)]">
-          <p className="leading-relaxed">
-            <strong>Mode Tamu (Sementara):</strong> Anda bebas mencoba AI di halaman Create, namun chat
-            dan hasil tidak disimpan. Masuk dengan Google untuk menyimpan deck, mengakses
-            Decks/Pipeline/Reels/Analytics, dan sinkron lintas browser.
-          </p>
-          <button
-            type="button"
-            onClick={() =>
-              openAuthModal(
-                'Masuk dengan Google untuk menyimpan semua project dan membuka seluruh fitur Cozel.'
-              )
-            }
-            className="shrink-0 rounded-full bg-[var(--accent-color)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] transition hover:opacity-90 cursor-pointer"
-          >
-            Masuk dengan Google
-          </button>
-        </div>
-      ) : null}
       <div
         ref={splitContainerRef}
         style={{ '--cozel-left-pane': `${splitRatio}%` } as CSSProperties}
@@ -5230,8 +5210,8 @@ export default function CreateHubPage() {
             ) : null}
           </div>
 
-          {/* Horizontal Theme Gallery + Bottom Fonts/Ratio + Generate CTA (shown only on Carousel Visual mode) */}
-          {rightView === 'carousel' && livePreviewMode === 'carousel' ? (
+          {/* Horizontal Theme Gallery + Bottom Fonts/Ratio + Generate CTA (hidden in guest mode) */}
+          {!isGuestMode && rightView === 'carousel' && livePreviewMode === 'carousel' ? (
             <div className="space-y-2 border-t border-[var(--border-color)] pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
