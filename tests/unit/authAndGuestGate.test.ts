@@ -6,6 +6,7 @@ import { AuthSplashOverlay } from '@/components/auth/AuthSplashOverlay';
 import { GoogleAuthCard } from '@/components/auth/GoogleAuthCard';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { TopBar } from '@/components/navigation/TopBar';
+import { buildGuestChatReply } from '@/features/create-hub/guestAssistantReply';
 import {
   loadLocalLoginModalConfig,
   saveLoginModalConfig,
@@ -302,5 +303,19 @@ describe('Google Auth, Guest Sandbox Gate, and Legacy Migration', () => {
       'https://example.com/1.jpg',
       'https://example.com/2.jpg',
     ]);
+  });
+
+  it('generates zero-API contextual guest chat replies directing users to login', () => {
+    const greeting = buildGuestChatReply('Halo Cozel');
+    expect(greeting).toMatch(/Mode Tamu/i);
+    expect(greeting).toMatch(/masuk/i);
+
+    const topicReply = buildGuestChatReply('Buatkan carousel tentang manajemen keuangan UMKM');
+    expect(topicReply).toContain('Buatkan carousel tentang manajemen keuangan UMKM');
+    expect(topicReply).toMatch(/Masuk \/ Login Sekarang/i);
+
+    const slashReply = buildGuestChatReply('/ideation');
+    expect(slashReply).toContain('/ideation');
+    expect(slashReply).toMatch(/Masuk \/ Login Sekarang/i);
   });
 });

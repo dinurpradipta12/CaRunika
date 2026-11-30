@@ -145,10 +145,8 @@ import {
   saveIdeationBoard,
 } from '@/services/ideation/ideationLibraryService';
 import type { ChatSessionRecord, StoredChatMessage } from '@/services/storage/db';
-import {
-  buildDeckBrandingFromBrand,
-  resolveEffectiveWritingStyle,
-} from '@/services/brands/brandVoiceService';
+import { buildDeckBrandingFromBrand, resolveEffectiveWritingStyle } from '@/services/brands/brandVoiceService';
+import { buildGuestChatReply } from './guestAssistantReply';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -222,6 +220,7 @@ type AssistantMessage =
       introCardSubmitted?: boolean;
       starterExamplePrompt?: string;
       starterSlashShortcut?: { command: string; label: string };
+      showLoginCta?: boolean;
       isError?: boolean;
     }
   | {
@@ -2075,6 +2074,43 @@ export default function CreateHubPage() {
     const cleanText = userMessage.trim();
     if (!cleanText) return;
 
+    if (isGuestMode) {
+      const thinkId = createMessageId('a-guest-think');
+      setRawInput('');
+      setGenerating(true);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: createMessageId('u'),
+          role: 'user',
+          text: opts?.displayUserText?.trim() || cleanText,
+        },
+        {
+          id: thinkId,
+          role: 'assistant',
+          kind: 'thinking',
+          label: 'Cozel sedang menyiapkan jawaban...',
+        },
+      ]);
+      registerTimer(() => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === thinkId
+              ? {
+                  id: thinkId,
+                  role: 'assistant',
+                  kind: 'chat',
+                  text: buildGuestChatReply(cleanText),
+                  showLoginCta: true,
+                }
+              : m
+          )
+        );
+        setGenerating(false);
+      }, 320);
+      return;
+    }
+
     const turnToken = ++activeTurnTokenRef.current;
 
     const wantsScriptGeneration =
@@ -2857,6 +2893,23 @@ export default function CreateHubPage() {
       clearParsedPreview();
       return;
     }
+
+    if (isGuestMode) {
+      setRawInput('');
+      setMessages((prev) => [
+        ...prev,
+        { id: createMessageId('u'), role: 'user', text: trimmedCmd },
+        {
+          id: createMessageId('a-guest-cmd'),
+          role: 'assistant',
+          kind: 'chat',
+          text: buildGuestChatReply(trimmedCmd),
+          showLoginCta: true,
+        },
+      ]);
+      return;
+    }
+
     if (cmd === '/ideation') {
       setRawInput('');
       setBatchMode(false);
@@ -3531,7 +3584,7 @@ export default function CreateHubPage() {
                 </p>
                 {/* Clean modern sans-serif greeting (non-serif per user preference) */}
                 <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-                  {getTimeGreeting()}, {displayName || 'Creator'}!
+                  {getTimeGreeting()}, {isGuestMode ? 'Creator' : displayName || 'Creator'}!
                 </h1>
                 <p className="cs-editorial-lead mt-2 text-sm text-[var(--text-secondary)]">
                   Ready to turn your ideas into something worth sharing? Ngobrol langsung untuk menyusun brief &amp; script carousel, ketik{' '}
@@ -3545,7 +3598,7 @@ export default function CreateHubPage() {
                   , atau klik <strong>+</strong> untuk upload CSV.
                 </p>
 
-                {!settings.assistantIntroCompleted ? (
+                {!isGuestMode && !settings.assistantIntroCompleted ? (
                   <div className="mt-4 flex flex-col items-center gap-1.5">
                     <Button
                       size="md"
@@ -3892,6 +3945,23 @@ export default function CreateHubPage() {
                                 <span>{msg.starterSlashShortcut.label}</span>
                               </Button>
                             ) : null}
+                          </div>
+                        ) : null}
+
+                        {msg.showLoginCta ? (
+                          <div className="pt-1">
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={() =>
+                                openAuthModal(
+                                  'Masuk dengan Google untuk terhubung ke Cozel Assistant, API AI, dan menyimpan hasil ke workspace Anda.'
+                                )
+                              }
+                            >
+                              <span>Masuk / Login Sekarang</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         ) : null}
 
