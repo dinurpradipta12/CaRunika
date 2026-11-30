@@ -138,9 +138,12 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     const minY = Math.min(...selectedEls.map((e) => e.y));
     const maxY = Math.max(...selectedEls.map((e) => e.y + e.height));
     const centerX = ((minX + maxX) / 2) * renderScale;
-    popupLeft = Math.max(108, Math.min(Math.max(108, displayW - 108), centerX));
-    const preferredTop = minY * renderScale - 82;
-    popupTop = preferredTop >= 8 ? preferredTop : Math.min(displayH - 44, maxY * renderScale + 14);
+    popupLeft = Math.max(88, Math.min(Math.max(88, displayW - 88), centerX));
+    const preferredBottom = maxY * renderScale + 14;
+    popupTop =
+      preferredBottom <= displayH - 36
+        ? preferredBottom
+        : Math.max(8, minY * renderScale - 76);
   }
 
   return () => {
@@ -398,9 +401,12 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
     const minY = Math.min(...selectedEls.map((e) => e.y));
     const maxY = Math.max(...selectedEls.map((e) => e.y + e.height));
     const centerX = ((minX + maxX) / 2) * renderScale;
-    popupLeft = Math.max(108, Math.min(Math.max(108, displayW - 108), centerX));
-    const preferredTop = minY * renderScale - 82;
-    popupTop = preferredTop >= 8 ? preferredTop : Math.min(displayH - 44, maxY * renderScale + 14);
+    popupLeft = Math.max(88, Math.min(Math.max(88, displayW - 88), centerX));
+    const preferredBottom = maxY * renderScale + 14;
+    popupTop =
+      preferredBottom <= displayH - 36
+        ? preferredBottom
+        : Math.max(8, minY * renderScale - 76);
   }
 
   return (
@@ -496,23 +502,23 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
           />
         ) : null}
 
-        {/* Floating Contextual Popup Above Selected Object(s) */}
+        {/* Floating Contextual Popup Below Selected Object(s) */}
         {selectedEls.length > 0 && primarySelectedEl && toolMode === 'select' ? (
           <div
             role="toolbar"
             aria-label="Object quick actions"
             onPointerDown={(e) => e.stopPropagation()}
             style={{ left: Math.round(popupLeft), top: Math.round(popupTop) }}
-            className="absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)]/95 px-1.5 py-1 shadow-lg backdrop-blur-xs"
+            className="absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)]/95 px-1 py-0.5 shadow-md backdrop-blur-xs"
           >
             {canGroupSelection ? (
               <button
                 type="button"
                 onClick={groupSelectedElements}
                 title="Group objek terpilih"
-                className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-[10px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
               >
-                <Group className="h-3.5 w-3.5" />
+                <Group className="h-3 w-3" />
                 <span>Group</span>
               </button>
             ) : null}
@@ -521,59 +527,59 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
                 type="button"
                 onClick={ungroupSelectedElements}
                 title="Ungroup objek"
-                className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-[var(--accent-color)] hover:bg-[var(--accent-soft)] cursor-pointer"
+                className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-[10px] font-medium text-[var(--accent-color)] hover:bg-[var(--accent-soft)] cursor-pointer"
               >
-                <Ungroup className="h-3.5 w-3.5" />
+                <Ungroup className="h-3 w-3" />
                 <span>Ungroup</span>
               </button>
             ) : null}
             {canGroupSelection || hasGroupedSelection ? (
-              <div className="mx-0.5 h-4 w-px bg-[var(--border-color)]" />
+              <div className="mx-0.5 h-3.5 w-px bg-[var(--border-color)]" />
             ) : null}
             <button
               type="button"
               onClick={duplicateSelectedElements}
               title="Duplikat (Cmd/Ctrl+D)"
               aria-label="Duplikat"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className="h-3 w-3" />
             </button>
             <button
               type="button"
               onClick={() => reorderElementLayer(primarySelectedEl.id, 'up')}
               title="Maju 1 Layer"
               aria-label="Maju 1 Layer"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <ArrowUp className="h-3.5 w-3.5" />
+              <ArrowUp className="h-3 w-3" />
             </button>
             <button
               type="button"
               onClick={() => reorderElementLayer(primarySelectedEl.id, 'down')}
               title="Mundur 1 Layer"
               aria-label="Mundur 1 Layer"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <ArrowDown className="h-3.5 w-3.5" />
+              <ArrowDown className="h-3 w-3" />
             </button>
             <button
               type="button"
               onClick={() => toggleLockElement(primarySelectedEl.id)}
               title={primarySelectedEl.locked ? 'Buka Kunci' : 'Kunci Elemen'}
               aria-label={primarySelectedEl.locked ? 'Buka Kunci' : 'Kunci Elemen'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              {primarySelectedEl.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              {primarySelectedEl.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
             </button>
             <button
               type="button"
               onClick={deleteSelectedElements}
               title="Hapus Elemen"
               aria-label="Hapus Elemen"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--danger-color)] hover:bg-[var(--danger-soft)] cursor-pointer"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--danger-color)] hover:bg-[var(--danger-soft)] cursor-pointer"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3 w-3" />
             </button>
           </div>
         ) : null}
