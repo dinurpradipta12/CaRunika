@@ -2,6 +2,7 @@ import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db, type ChatSessionRecord } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import { ensureAnonymousSession, getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
+import { createId } from '@/utils/id';
 
 /** Chat memory expires automatically after 24 hours. */
 export const CHAT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -77,6 +78,45 @@ export async function pruneExpiredChatSessions(nowMs = Date.now()): Promise<numb
   return expiredIds.length;
 }
 
+export function isOwnershipConflictError(
+  error: { code?: string; message?: string; status?: number } | null | undefined
+): boolean {
+  if (!error) return false;
+  if (error.code === '42501' || error.status === 403) return true;
+  return /row-level security|cross-user|permission|forbidden|403/i.test(
+    String(error.message || '')
+  );
+}
+
+export async function rekeyLocalChatSession(
+  record: ChatSessionRecord
+): Promise<ChatSessionRecord> {
+  const nextId = createId('chat');
+  const nextRecord: ChatSessionRecord = {
+    ...record,
+    id: nextId,
+    syncStatus: 'pending',
+  };
+  await db.chatSessions.put(nextRecord);
+  await db.chatSessions.delete(record.id);
+  return nextRecord;
+}
+
+async function upsertChatRowWithBrandFallback(
+  client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  baseRow: Record<string, unknown>,
+  brandId: string | null
+) {
+  let res = await client
+    .from('chat_sessions')
+    .upsert({ ...baseRow, brand_id: brandId }, { onConflict: 'id' });
+
+  if (res.error && /brand_id/i.test(res.error.message)) {
+    res = await client.from('chat_sessions').upsert(baseRow, { onConflict: 'id' });
+  }
+  return res;
+}
+
 async function pushChatSessionToSupabase(record: ChatSessionRecord): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
   try {
@@ -85,8 +125,8 @@ async function pushChatSessionToSupabase(record: ChatSessionRecord): Promise<boo
     if (!client || !user) return false;
 
     const workspaceKey = record.ownerId || localPrefs.ensureWorkspaceUserId();
-    const baseRow = {
-      id: record.id,
+    const buildRow = (id: string) => ({
+      id,
       owner_id: user.id,
       workspace_key: workspaceKey,
       title: record.title,
@@ -102,19 +142,38 @@ async function pushChatSessionToSupabase(record: ChatSessionRecord): Promise<boo
       created_at: record.createdAt,
       updated_at: record.updatedAt,
       expires_at: record.expiresAt,
-    };
+    });
 
-    let { error } = await client
-      .from('chat_sessions')
-      .upsert({ ...baseRow, brand_id: record.brandId ?? null }, { onConflict: 'id' });
+    const firstAttempt = await upsertChatRowWithBrandFallback(
+      client,
+      buildRow(record.id),
+      record.brandId ?? null
+    );
 
-    if (error && /brand_id/i.test(error.message)) {
-      ({ error } = await client.from('chat_sessions').upsert(baseRow, { onConflict: 'id' }));
-    }
-
-    if (!error) {
+    if (!firstAttempt.error) {
       await db.chatSessions.update(record.id, { syncStatus: 'synced' });
       return true;
+    }
+
+    // If an old local session ID collides with another owner's row in Supabase (403 / 42501),
+    // re-key locally with a fresh chat_* ID and retry once so sync heals permanently.
+    if (isOwnershipConflictError(firstAttempt.error as { code?: string; message?: string; status?: number })) {
+      const rekeyed = await rekeyLocalChatSession(record);
+
+      const retryAttempt = await upsertChatRowWithBrandFallback(
+        client,
+        buildRow(rekeyed.id),
+        rekeyed.brandId ?? null
+      );
+
+      if (!retryAttempt.error) {
+        await db.chatSessions.update(rekeyed.id, { syncStatus: 'synced' });
+        return true;
+      }
+
+      if (isOwnershipConflictError(retryAttempt.error as { code?: string; message?: string; status?: number })) {
+        await db.chatSessions.update(rekeyed.id, { syncStatus: 'local-only' });
+      }
     }
   } catch {
     // Gracefully stay local-only until cloud migration runs

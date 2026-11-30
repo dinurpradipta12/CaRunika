@@ -11,6 +11,10 @@ import {
   loadSavedIdeations,
   saveIdeationBoard,
 } from '@/services/ideation/ideationLibraryService';
+import {
+  isOwnershipConflictError,
+  rekeyLocalChatSession,
+} from '@/services/chat/chatSessionService';
 import { clearAllLocalData, db } from '@/services/storage/db';
 import { buildWorkspaceUserId, localPrefs } from '@/services/storage/localPrefs';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -140,5 +144,48 @@ describe('Per-User Workspace Isolation', () => {
     localPrefs.setWorkspaceUserId(userA);
     expect((await loadSavedIdeations()).map((b) => b.id)).toEqual([savedA.id]);
     expect(await getSavedIdeationById(savedB.id)).toBeNull();
+  });
+
+  it('detects Supabase ownership/RLS 403 conflict errors accurately', () => {
+    expect(isOwnershipConflictError({ code: '42501', message: 'Forbidden' })).toBe(true);
+    expect(isOwnershipConflictError({ status: 403 })).toBe(true);
+    expect(isOwnershipConflictError({ message: 'Cross-user modification denied' })).toBe(true);
+    expect(
+      isOwnershipConflictError({
+        message: 'new row violates row-level security policy for table "chat_sessions"',
+      })
+    ).toBe(true);
+    expect(isOwnershipConflictError({ message: 'Failed to fetch' })).toBe(false);
+    expect(isOwnershipConflictError(null)).toBe(false);
+  });
+
+  it('re-keys a colliding local chat session to a fresh chat_* ID while preserving data', async () => {
+    const owner = 'sb_user_google_123';
+    localPrefs.setWorkspaceUserId(owner);
+
+    const saved = await saveChatSession({
+      id: 'chat_colliding_id_1',
+      title: 'Sesi Konflik 403',
+      messages: [{ id: 'm1', role: 'user', kind: 'chat', text: 'Halo Cozel' }],
+      localDraft: { topic: 'Testing' },
+      previewData: null,
+      selectedTemplateId: 'tpl-monochrome-ink',
+      aspectRatio: '4:5',
+      createdAt: new Date().toISOString(),
+    });
+
+    const rekeyed = await rekeyLocalChatSession(saved);
+
+    expect(rekeyed.id).toMatch(/^chat_/);
+    expect(rekeyed.id).not.toBe('chat_colliding_id_1');
+    expect(rekeyed.title).toBe('Sesi Konflik 403');
+    expect(rekeyed.messages).toHaveLength(1);
+    expect(rekeyed.ownerId).toBe(owner);
+    expect(rekeyed.syncStatus).toBe('pending');
+
+    expect(await db.chatSessions.get('chat_colliding_id_1')).toBeUndefined();
+    const persisted = await db.chatSessions.get(rekeyed.id);
+    expect(persisted?.title).toBe('Sesi Konflik 403');
+    expect(persisted?.ownerId).toBe(owner);
   });
 });
