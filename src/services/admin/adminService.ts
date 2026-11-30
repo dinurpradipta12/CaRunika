@@ -911,3 +911,139 @@ export async function collectAdminUsageStats(): Promise<AdminUsageStats> {
     collectedAt: new Date().toISOString(),
   };
 }
+
+export interface AdminPlatformUserRow {
+  id: string;
+  displayName: string;
+  email: string;
+  avatarUrl: string | null;
+  createdAt: string | null;
+  lastSignInAt: string | null;
+  lastProjectAt: string | null;
+  projectsCount: number;
+  brandsCount: number;
+  ideationsCount: number;
+  scriptsCount: number;
+  reviewLinksCount: number;
+}
+
+export interface AdminPlatformAnalytics {
+  source: 'cloud' | 'unavailable';
+  message?: string;
+  collectedAt: string;
+  totals: {
+    users: number;
+    projects: number;
+    brands: number;
+    chatSessions24h: number;
+    ideationBoards: number;
+    videoScripts: number;
+    analyticsAudits: number;
+    clientReviewLinks: number;
+    earlyAccessGateEnabled: boolean;
+    earlyAccessLinksCount: number;
+    broadcastActive: boolean;
+  };
+  users: AdminPlatformUserRow[];
+}
+
+function createEmptyPlatformAnalytics(message?: string): AdminPlatformAnalytics {
+  return {
+    source: 'unavailable',
+    message,
+    collectedAt: new Date().toISOString(),
+    totals: {
+      users: 0,
+      projects: 0,
+      brands: 0,
+      chatSessions24h: 0,
+      ideationBoards: 0,
+      videoScripts: 0,
+      analyticsAudits: 0,
+      clientReviewLinks: 0,
+      earlyAccessGateEnabled: false,
+      earlyAccessLinksCount: 0,
+      broadcastActive: false,
+    },
+    users: [],
+  };
+}
+
+export async function fetchAdminPlatformAnalytics(): Promise<AdminPlatformAnalytics> {
+  const session = loadAdminSession();
+  const client = getSupabaseClient();
+  if (!client || !session?.serverVerified) {
+    return createEmptyPlatformAnalytics(
+      'Sesi admin lokal atau Supabase belum terhubung. Login ulang sebagai Admin setelah menjalankan SQL 016 & 019 untuk melihat analitik seluruh user.'
+    );
+  }
+
+  try {
+    const { data, error } = await client.rpc('admin_get_platform_analytics', {
+      p_token: session.token,
+    });
+
+    if (error) {
+      if (isMissingRpcError(error)) {
+        return createEmptyPlatformAnalytics(
+          'Jalankan SQL migration 019_admin_platform_analytics.sql di Supabase untuk mengaktifkan analitik pemakaian & daftar user lintas akun.'
+        );
+      }
+      return createEmptyPlatformAnalytics(
+        error.message || 'Gagal memuat analitik platform dari Supabase.'
+      );
+    }
+
+    if (!data || typeof data !== 'object') {
+      return createEmptyPlatformAnalytics('Data analitik platform tidak tersedia.');
+    }
+
+    const raw = data as {
+      collected_at?: string;
+      totals?: Record<string, unknown>;
+      users?: Array<Record<string, unknown>>;
+    };
+    const t = raw.totals || {};
+    const toNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
+
+    const users: AdminPlatformUserRow[] = Array.isArray(raw.users)
+      ? raw.users.map((row) => ({
+          id: String(row.id || ''),
+          displayName: String(row.display_name || 'Creator'),
+          email: String(row.email || '-'),
+          avatarUrl: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : null,
+          createdAt: typeof row.created_at === 'string' ? row.created_at : null,
+          lastSignInAt: typeof row.last_sign_in_at === 'string' ? row.last_sign_in_at : null,
+          lastProjectAt: typeof row.last_project_at === 'string' ? row.last_project_at : null,
+          projectsCount: toNum(row.projects_count),
+          brandsCount: toNum(row.brands_count),
+          ideationsCount: toNum(row.ideations_count),
+          scriptsCount: toNum(row.scripts_count),
+          reviewLinksCount: toNum(row.review_links_count),
+        }))
+      : [];
+
+    return {
+      source: 'cloud',
+      collectedAt: typeof raw.collected_at === 'string' ? raw.collected_at : new Date().toISOString(),
+      totals: {
+        users: toNum(t.users),
+        projects: toNum(t.projects),
+        brands: toNum(t.brands),
+        chatSessions24h: toNum(t.chat_sessions_24h),
+        ideationBoards: toNum(t.ideation_boards),
+        videoScripts: toNum(t.video_scripts),
+        analyticsAudits: toNum(t.analytics_audits),
+        clientReviewLinks: toNum(t.client_review_links),
+        earlyAccessGateEnabled: Boolean(t.early_access_gate_enabled),
+        earlyAccessLinksCount: toNum(t.early_access_links_count),
+        broadcastActive: Boolean(t.broadcast_active),
+      },
+      users,
+    };
+  } catch (err) {
+    return createEmptyPlatformAnalytics(
+      err instanceof Error ? err.message : 'Gagal terhubung ke analitik cloud.'
+    );
+  }
+}

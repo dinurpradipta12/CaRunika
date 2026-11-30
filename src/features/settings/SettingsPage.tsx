@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { saveAs } from 'file-saver';
 import {
   AlertTriangle,
@@ -10,7 +10,6 @@ import {
   Keyboard,
   Palette,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Type,
   Upload,
@@ -20,14 +19,9 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { AgentSkillsManager } from '@/components/settings/AgentSkillsManager';
-
-const AdminPanel = lazy(() =>
-  import('@/components/settings/AdminPanel').then((m) => ({ default: m.AdminPanel }))
-);
 import { PersonalApiKeyManager } from '@/components/settings/PersonalApiKeyManager';
 import { APP_THEME_PRESETS, DEFAULT_CUSTOM_THEME } from '@/constants/themes';
 import { FontManagerPanel } from '@/features/fonts/FontManagerPanel';
-import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { AI_PROVIDER_REGISTRY } from '@/services/ai/aiService';
 import { CLOUD_PROVIDER_CATALOG } from '@/services/ai/byokStorage';
 import { PROVIDER_MODELS } from '@/services/ai/providers/EdgeAIProvider';
@@ -57,8 +51,7 @@ type SettingsSection =
   | 'sync'
   | 'brands'
   | 'shortcuts'
-  | 'about'
-  | 'admin';
+  | 'about';
 
 const SECTIONS: Array<{ id: SettingsSection; label: string; icon: typeof User }> = [
   { id: 'profile', label: '1. Profile & Personalization', icon: User },
@@ -90,13 +83,6 @@ export default function SettingsPage() {
   const [syncing, setSyncing] = useState(false);
   const [conflicts, setConflicts] = useState<SyncConflictRecord[]>([]);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(() => isAdminAuthenticated());
-
-  useEffect(() => {
-    const syncAdmin = () => setIsAdmin(isAdminAuthenticated());
-    window.addEventListener('carousel:admin-updated', syncAdmin);
-    return () => window.removeEventListener('carousel:admin-updated', syncAdmin);
-  }, []);
 
   useEffect(() => {
     setNameInput(settings.displayName);
@@ -188,12 +174,7 @@ export default function SettingsPage() {
           aria-label="Settings categories"
           className="lg:col-span-3 space-y-1 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 h-fit"
         >
-          {[
-            ...SECTIONS,
-            ...(isAdmin
-              ? ([{ id: 'admin', label: '11. Admin & Early Access', icon: ShieldCheck }] as const)
-              : []),
-          ].map((s) => {
+          {SECTIONS.map((s) => {
             const Icon = s.icon;
             return (
               <button
@@ -748,12 +729,6 @@ export default function SettingsPage() {
                 <p><strong>Export Formats:</strong> Native-resolution PNG, JPG, multi-page PDF, and ZIP bundles</p>
               </div>
             </div>
-          ) : null}
-
-          {section === 'admin' && isAdmin ? (
-            <Suspense fallback={null}>
-              <AdminPanel onLoggedOut={() => setSection('profile')} />
-            </Suspense>
           ) : null}
         </div>
       </div>

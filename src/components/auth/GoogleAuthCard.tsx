@@ -376,9 +376,7 @@ export function GoogleAuthCard({
             onSuccess={() => {
               setAdminLoginOpen(false);
               onClose?.();
-              window.dispatchEvent(
-                new CustomEvent('carousel:open-settings', { detail: { tab: 'admin' } })
-              );
+              window.dispatchEvent(new CustomEvent('carousel:open-admin'));
             }}
           />
         </Suspense>

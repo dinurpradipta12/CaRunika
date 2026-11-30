@@ -1,7 +1,13 @@
 import { createElement } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { RequireAdmin } from '@/components/auth/RequireAdmin';
 import { EarlyAccessGate } from '@/components/modals/EarlyAccessGate';
+import { SettingsDrawer } from '@/components/modals/SettingsDrawer';
+import { TopBar } from '@/components/navigation/TopBar';
+import { AdminConsolePage } from '@/features/admin/AdminConsolePage';
+import { useAuthStore } from '@/stores/useAuthStore';
 import {
   buildEarlyAccessUrl,
   clearEarlyAccessGrant,
@@ -202,5 +208,193 @@ describe('Admin Mode & Early Access Gate', () => {
 
     expect(await screen.findByText('Link Early Access Ditutup')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toMatch(/Link Early Access ini telah ditutup/i);
+  });
+
+  it('silently redirects non-admin users (guest and regular Google users) away from /admin and reveals nothing', () => {
+    // 1) Guest user visiting /admin is silently redirected to /
+    useAuthStore.setState({ status: 'guest', user: null, isAdminBypass: false });
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/admin'] },
+        createElement(
+          Routes,
+          null,
+          createElement(Route, {
+            path: '/',
+            element: createElement('div', null, 'Public Create Home'),
+          }),
+          createElement(Route, {
+            path: '/admin',
+            element: createElement(
+              RequireAdmin,
+              null,
+              createElement('div', null, 'Secret Admin Panel Content')
+            ),
+          })
+        )
+      )
+    );
+    expect(screen.getByText('Public Create Home')).toBeTruthy();
+    expect(screen.queryByText('Secret Admin Panel Content')).toBeNull();
+    cleanup();
+
+    // 2) Regular Google-authenticated non-admin user is also silently redirected
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: {
+        uid: 'user-1',
+        email: 'creator@example.com',
+        displayName: 'Creator Satu',
+        avatarUrl: null,
+      },
+      isAdminBypass: false,
+    });
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/admin'] },
+        createElement(
+          Routes,
+          null,
+          createElement(Route, {
+            path: '/',
+            element: createElement('div', null, 'Authenticated Home'),
+          }),
+          createElement(Route, {
+            path: '/admin',
+            element: createElement(
+              RequireAdmin,
+              null,
+              createElement('div', null, 'Secret Admin Panel Content')
+            ),
+          })
+        )
+      )
+    );
+    expect(screen.getByText('Authenticated Home')).toBeTruthy();
+    expect(screen.queryByText('Secret Admin Panel Content')).toBeNull();
+    cleanup();
+
+    // 3) Authenticated Admin renders /admin content
+    loginAdmin('arunika', 'Ar4925');
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/admin'] },
+        createElement(
+          Routes,
+          null,
+          createElement(Route, {
+            path: '/',
+            element: createElement('div', null, 'Authenticated Home'),
+          }),
+          createElement(Route, {
+            path: '/admin',
+            element: createElement(
+              RequireAdmin,
+              null,
+              createElement('div', null, 'Secret Admin Panel Content')
+            ),
+          })
+        )
+      )
+    );
+    expect(screen.getByText('Secret Admin Panel Content')).toBeTruthy();
+  });
+
+  it('shows Admin link in TopBar primary nav pill only for authenticated Admins', () => {
+    // Non-admin Google user: primary nav appears without Admin link
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: {
+        uid: 'user-2',
+        email: 'user@example.com',
+        displayName: 'Regular User',
+        avatarUrl: null,
+      },
+      isAdminBypass: false,
+    });
+
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(TopBar, { settingsOpen: false, onOpenSettings: () => {} })
+      )
+    );
+    expect(screen.getByRole('link', { name: 'Create' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Decks' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Admin/i })).toBeNull();
+    cleanup();
+
+    // Admin user: Admin menu item appears inside primary nav pointing to /admin
+    loginAdmin('arunika', 'Ar4925');
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(TopBar, { settingsOpen: false, onOpenSettings: () => {} })
+      )
+    );
+    const adminLinks = screen.getAllByRole('link', { name: /Admin/i });
+    expect(adminLinks).toHaveLength(1);
+    expect(adminLinks[0].getAttribute('href')).toBe('/admin');
+  });
+
+  it('renders AdminConsolePage with all 5 tabs and switches tabs cleanly', async () => {
+    loginAdmin('arunika', 'Ar4925');
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/admin'] },
+        createElement(AdminConsolePage)
+      )
+    );
+
+    expect(screen.getByText('Admin & Developer Console')).toBeTruthy();
+    const dashboardTab = screen.getByRole('tab', { name: 'Dashboard' });
+    const analyticsTab = screen.getByRole('tab', { name: 'Analitik & User' });
+    const earlyAccessTab = screen.getByRole('tab', { name: 'Early Access' });
+    const broadcastTab = screen.getByRole('tab', { name: 'Broadcast' });
+    const appSettingsTab = screen.getByRole('tab', { name: 'Pengaturan App' });
+
+    expect(dashboardTab.getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.click(analyticsTab);
+    expect(analyticsTab.getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByText(/Analitik User & Pemakaian Platform/i)).toBeTruthy();
+
+    fireEvent.click(earlyAccessTab);
+    expect(earlyAccessTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/Early Access Gate & Link Undangan/i)).toBeTruthy();
+
+    fireEvent.click(broadcastTab);
+    expect(broadcastTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/Broadcast: What's New in Cozel/i)).toBeTruthy();
+
+    fireEvent.click(appSettingsTab);
+    expect(appSettingsTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/Tampilan Modal Login \(Foto & Slideshow\)/i)).toBeTruthy();
+    expect(screen.getByText(/Pengaturan Aplikasi & Preferensi Global/i)).toBeTruthy();
+  });
+
+  it('does not expose an Admin tab inside SettingsDrawer even when Admin is logged in', () => {
+    loginAdmin('arunika', 'Ar4925');
+    const { container } = render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(SettingsDrawer, { open: true, onClose: () => {} })
+      )
+    );
+
+    const dialog = container.querySelector('dialog');
+    expect(dialog).toBeTruthy();
+    expect(dialog?.textContent).toContain('Profile & Theme');
+    expect(dialog?.textContent).toContain('AI & Sync');
+    expect(dialog?.textContent).toContain('Export');
+    expect(screen.queryByRole('button', { name: /^Admin$/i, hidden: true })).toBeNull();
   });
 });

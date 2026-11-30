@@ -1,9 +1,11 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { RequireAdmin } from '@/components/auth/RequireAdmin';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { PageSkeleton } from '@/components/common/Skeleton';
 import { AppShell } from '@/components/layout/AppShell';
 
+const AdminConsolePage = lazy(() => import('@/features/admin/AdminConsolePage'));
 const CreateHubPage = lazy(() => import('@/features/create-hub/CreateHubPage'));
 const DeckStagePage = lazy(() => import('@/features/deck-stage/DeckStagePage'));
 const DecksPage = lazy(() => import('@/features/decks/DecksPage'));
@@ -134,6 +136,16 @@ export function AppRouter() {
               <SettingsPage />
             </RequireAuth>
           </WithShell>
+        }
+      />
+      <Route
+        path="/admin"
+        element={
+          <RequireAdmin>
+            <WithShell>
+              <AdminConsolePage />
+            </WithShell>
+          </RequireAdmin>
         }
       />
       <Route

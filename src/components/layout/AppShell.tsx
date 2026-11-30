@@ -1,27 +1,42 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { SettingsDrawer } from '@/components/modals/SettingsDrawer';
 import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { TopBar } from '@/components/navigation/TopBar';
+import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 
-type SettingsDrawerTab = 'profile' | 'ai-sync' | 'export' | 'admin';
+type SettingsDrawerTab = 'profile' | 'ai-sync' | 'export';
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [initialTab, setInitialTab] = useState<SettingsDrawerTab>('profile');
   const isGuestMode = useAuthStore(isGuestRestricted);
 
   useEffect(() => {
+    const onOpenAdmin = () => {
+      if (isAdminAuthenticated()) {
+        setSettingsOpen(false);
+        navigate('/admin');
+      }
+    };
     const onOpenSettings = (event: Event) => {
-      const detail = (event as CustomEvent<{ tab?: SettingsDrawerTab }>).detail;
+      const detail = (event as CustomEvent<{ tab?: SettingsDrawerTab | 'admin' }>).detail;
+      if (detail?.tab === 'admin') {
+        onOpenAdmin();
+        return;
+      }
       setInitialTab(detail?.tab || 'profile');
       setSettingsOpen(true);
     };
     window.addEventListener('carousel:open-settings', onOpenSettings);
+    window.addEventListener('carousel:open-admin', onOpenAdmin);
     return () => {
       window.removeEventListener('carousel:open-settings', onOpenSettings);
+      window.removeEventListener('carousel:open-admin', onOpenAdmin);
     };
-  }, []);
+  }, [navigate]);
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-[var(--app-background)] text-[var(--text-primary)]">

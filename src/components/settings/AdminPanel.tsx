@@ -72,7 +72,24 @@ function formatNumber(n: number): string {
   return new Intl.NumberFormat('id-ID').format(Math.round(n));
 }
 
-export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
+export type AdminPanelSection =
+  | 'all'
+  | 'usage'
+  | 'early-access'
+  | 'broadcast'
+  | 'login-showcase';
+
+export function AdminPanel({
+  onLoggedOut,
+  section = 'all',
+  hideHeader = false,
+}: {
+  onLoggedOut?: () => void;
+  section?: AdminPanelSection;
+  hideHeader?: boolean;
+}) {
+  const showSection = (target: Exclude<AdminPanelSection, 'all'>) =>
+    section === 'all' || section === target;
   const pushToast = useToastStore((s) => s.pushToast);
   const session = loadAdminSession();
 
@@ -348,6 +365,7 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
   return (
     <div className="space-y-5 text-xs">
       {/* Admin Session Header */}
+      {!hideHeader ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--editorial-highlight)]/35 bg-[var(--accent-soft)] p-3.5">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--editorial-highlight)] text-[var(--accent-foreground)]">
@@ -385,8 +403,10 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
           </Button>
         </div>
       </div>
+      ) : null}
 
       {/* Usage Telemetry & Analytics */}
+      {showSection('usage') ? (
       <section className="space-y-2.5">
         <div className="flex items-center gap-1.5">
           <Activity className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
@@ -438,9 +458,11 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
           </div>
         ) : null}
       </section>
+      ) : null}
 
       {/* Early Access Pre-Release Control */}
-      <section className="space-y-3 border-t border-[var(--border-color)] pt-3">
+      {showSection('early-access') ? (
+      <section className={cn('space-y-3', section === 'all' && 'border-t border-[var(--border-color)] pt-3')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-start gap-2">
             <Key className="mt-0.5 h-4 w-4 shrink-0 text-[var(--editorial-highlight)]" />
@@ -646,8 +668,10 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
           </div>
         </details>
       </section>
+      ) : null}
 
       {/* What's New in Cozel Broadcast Manager */}
+      {showSection('broadcast') ? (
       <section className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -917,9 +941,11 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
           </Button>
         </div>
       </section>
+      ) : null}
 
       {/* Login Modal Showcase Media Manager (Single Photo / Slideshow) */}
-      <section className="space-y-3 border-t border-[var(--border-color)] pt-3">
+      {showSection('login-showcase') ? (
+      <section className={cn('space-y-3', section === 'all' && 'border-t border-[var(--border-color)] pt-3')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-start gap-2">
             <Images className="mt-0.5 h-4 w-4 shrink-0 text-[var(--editorial-highlight)]" />
@@ -1147,6 +1173,7 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
           </div>
         </details>
       </section>
+      ) : null}
     </div>
   );
 }

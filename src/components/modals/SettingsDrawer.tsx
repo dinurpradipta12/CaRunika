@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { saveAs } from 'file-saver';
-import { Check, Cloud, Download, HelpCircle, RefreshCw, ShieldCheck, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
+import { Check, Cloud, Download, HelpCircle, RefreshCw, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
@@ -8,9 +8,6 @@ import { AgentSkillsManager } from '@/components/settings/AgentSkillsManager';
 
 const AdminLoginModal = lazy(() =>
   import('@/components/modals/AdminLoginModal').then((m) => ({ default: m.AdminLoginModal }))
-);
-const AdminPanel = lazy(() =>
-  import('@/components/settings/AdminPanel').then((m) => ({ default: m.AdminPanel }))
 );
 import { PersonalApiKeyManager } from '@/components/settings/PersonalApiKeyManager';
 import { APP_THEME_PRESETS } from '@/constants/themes';
@@ -33,7 +30,7 @@ import type { ExportFormat } from '@/services/export/exportEngine';
 import type { AIProviderId, CustomThemeTokens } from '@/types/settings';
 import { cn } from '@/utils/cn';
 
-type DrawerTab = 'profile' | 'ai-sync' | 'export' | 'admin';
+type DrawerTab = 'profile' | 'ai-sync' | 'export';
 
 export function SettingsDrawer({
   open,
@@ -233,7 +230,8 @@ export function SettingsDrawer({
                 role="presentation"
                 onClick={() => {
                   if (isAdmin) {
-                    setTab('admin');
+                    onClose();
+                    window.dispatchEvent(new CustomEvent('carousel:open-admin'));
                   } else {
                     setAdminLoginOpen(true);
                   }
@@ -262,7 +260,6 @@ export function SettingsDrawer({
               ['profile', 'Profile & Theme', User],
               ['ai-sync', 'AI & Sync', Sparkles],
               ['export', 'Export', Download],
-              ...(isAdmin ? ([['admin', 'Admin', ShieldCheck]] as const) : []),
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -610,12 +607,6 @@ export function SettingsDrawer({
               </label>
             </section>
           ) : null}
-
-          {tab === 'admin' && isAdmin ? (
-            <Suspense fallback={null}>
-              <AdminPanel onLoggedOut={() => setTab('profile')} />
-            </Suspense>
-          ) : null}
         </div>
       </dialog>
 
@@ -625,8 +616,10 @@ export function SettingsDrawer({
             open={adminLoginOpen}
             onClose={() => setAdminLoginOpen(false)}
             onSuccess={() => {
+              setAdminLoginOpen(false);
               setIsAdmin(true);
-              setTab('admin');
+              onClose();
+              window.dispatchEvent(new CustomEvent('carousel:open-admin'));
             }}
           />
         </Suspense>

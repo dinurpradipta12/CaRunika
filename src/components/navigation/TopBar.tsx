@@ -188,6 +188,14 @@ export function TopBar({
               <NavLink to="/style" className={navLinkClass}>
                 Templates &amp; Fonts
               </NavLink>
+              {isAdmin ? (
+                <NavLink to="/admin" className={navLinkClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>Admin</span>
+                  </span>
+                </NavLink>
+              ) : null}
             </div>
           </nav>
         ) : null}
@@ -382,20 +390,6 @@ export function TopBar({
               </div>
             ) : null}
           </div>
-
-          {isAdmin ? (
-            <button
-              type="button"
-              onClick={() =>
-                window.dispatchEvent(new CustomEvent('carousel:open-settings', { detail: { tab: 'admin' } }))
-              }
-              className="inline-flex min-h-8 items-center gap-1 rounded-full border border-[var(--editorial-highlight)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--editorial-highlight)] hover:opacity-90 cs-focus cursor-pointer"
-              title="Buka Dashboard Admin"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Admin</span>
-            </button>
-          ) : null}
 
           <button
             type="button"
