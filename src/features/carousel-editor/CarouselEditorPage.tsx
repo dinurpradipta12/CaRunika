@@ -58,6 +58,8 @@ export default function CarouselEditorPage({
   const duplicateSelectedElements = useEditorStore((s) => s.duplicateSelectedElements);
   const deleteSelectedElements = useEditorStore((s) => s.deleteSelectedElements);
   const setActiveSlideIndex = useEditorStore((s) => s.setActiveSlideIndex);
+  const activeLeftTab = useEditorStore((s) => s.activeLeftTab);
+  const setActiveLeftTab = useEditorStore((s) => s.setActiveLeftTab);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [loading, setLoading] = useState(true);
@@ -243,6 +245,13 @@ export default function CarouselEditorPage({
         onToggleLeftPanel={() => setShowLeftPanel((v) => !v)}
         showRightPanel={showRightPanel}
         onToggleRightPanel={() => setShowRightPanel((v) => !v)}
+        toolMode={toolMode}
+        onChangeToolMode={setToolMode}
+        aiAssistActive={showLeftPanel && activeLeftTab === 'ai'}
+        onOpenAiAssist={() => {
+          setShowLeftPanel(true);
+          setActiveLeftTab('ai');
+        }}
         onOpenFullEditor={() => navigate(`/editor/${project.id}`)}
         onOpenPreview={() => setPreviewOpen(true)}
         onOpenExport={() => setExportOpen(true)}

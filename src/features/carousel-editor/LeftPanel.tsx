@@ -1,7 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Circle,
-  Copy,
   ImagePlus,
   Layers,
   LayoutTemplate,
@@ -11,6 +10,7 @@ import {
   Shapes,
   Sparkles,
   Square,
+  Trash2,
   Type,
   Upload,
   Wand2,
@@ -19,6 +19,7 @@ import { Button } from '@/components/common/Button';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { buildVisualDirectionForSlide, pickNextAlternativeLayout } from '@/features/ai-visual/visualDirectionService';
+import { EditorAssistantPanel } from '@/features/carousel-editor/EditorAssistantPanel';
 import {
   buildEngagementSticker,
   buildShapeElement,
@@ -29,14 +30,11 @@ import { FontCombinationsPanel } from '@/features/carousel-editor/FontCombinatio
 import { ReferenceImagesPanel } from '@/features/carousel-editor/elements/ReferenceImagesPanel';
 import { LayersPanel } from '@/features/carousel-editor/layers/LayersPanel';
 import { LAYOUT_DEFINITIONS } from '@/features/templates/layoutEngine';
-import { resolveActiveAIProvider } from '@/services/ai/aiService';
 import { db } from '@/services/storage/db';
 import { useEditorStore, type LeftEditorTab } from '@/stores/useEditorStore';
-import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
-import type { RewriteStyle } from '@/types/ai';
 import type { StoredAsset } from '@/types/domain';
-import type { LayoutId, TextSlideElement } from '@/types/project';
+import type { LayoutId } from '@/types/project';
 import { cn } from '@/utils/cn';
 import { createId } from '@/utils/id';
 import { compressImageFile } from '@/utils/imageUtils';
@@ -187,38 +185,33 @@ const SVG_PRESETS = [
 
 const TABS: Array<{ id: LeftEditorTab; label: string; icon: typeof Layers }> = [
   { id: 'slides', label: 'Slides', icon: LayoutTemplate },
+  { id: 'layers', label: 'Layers', icon: Layers },
   { id: 'elements', label: 'Elements', icon: Shapes },
   { id: 'fonts', label: 'Fonts', icon: Type },
-  { id: 'layers', label: 'Layers', icon: Layers },
-  { id: 'templates', label: 'Templates', icon: Wand2 },
+  { id: 'templates', label: 'Themes', icon: Wand2 },
   { id: 'uploads', label: 'Uploads', icon: Upload },
-  { id: 'ai', label: 'AI Assist', icon: Sparkles },
+  { id: 'ai', label: 'Cozel AI', icon: Sparkles },
 ];
 
 export function LeftPanel({ compact = false }: { compact?: boolean }) {
   const project = useEditorStore((s) => s.project);
   const activeSlideIndex = useEditorStore((s) => s.activeSlideIndex);
-  const selectedElementIds = useEditorStore((s) => s.selectedElementIds);
   const activeLeftTab = useEditorStore((s) => s.activeLeftTab);
   const setActiveLeftTab = useEditorStore((s) => s.setActiveLeftTab);
   const setActiveSlideIndex = useEditorStore((s) => s.setActiveSlideIndex);
   const addElement = useEditorStore((s) => s.addElement);
-  const updateElement = useEditorStore((s) => s.updateElement);
   const updateSlideProperties = useEditorStore((s) => s.updateSlideProperties);
   const applyLayoutToSlides = useEditorStore((s) => s.applyLayoutToSlides);
   const applyTemplateStyleToDeck = useEditorStore((s) => s.applyTemplateStyleToDeck);
+  const addSlide = useEditorStore((s) => s.addSlide);
+  const duplicateSlide = useEditorStore((s) => s.duplicateSlide);
+  const deleteSlide = useEditorStore((s) => s.deleteSlide);
 
-  const settings = useSettingsStore((s) => s.settings);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [assets, setAssets] = useState<StoredAsset[]>([]);
   const [templateScope, setTemplateScope] = useState<'current' | 'selected' | 'all'>('current');
   const [uploadsSubTab, setUploadsSubTab] = useState<'media' | 'references'>('media');
-
-  // Editor AI assistant states
-  const [rewriteStyle, setRewriteStyle] = useState<RewriteStyle>('shorten');
-  const [revisedText, setRevisedText] = useState<string>('');
-  const [aiBusy, setAiBusy] = useState(false);
 
   useEffect(() => {
     void db.assets.orderBy('createdAt').reverse().toArray().then(setAssets);
@@ -229,11 +222,6 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
   if (!slide) return null;
 
   const activeBrand = project.brandSnapshot;
-  const selectedTextEl = slide.elements.find(
-    (el): el is TextSlideElement =>
-      selectedElementIds.includes(el.id) &&
-      (el.type === 'text' || el.type === 'heading' || el.type === 'paragraph')
-  );
   const visualPlan = buildVisualDirectionForSlide(slide);
 
   const handleUploadImage = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -285,58 +273,51 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
     }
   };
 
-  const handleRunRewriteOrShorten = async (mode: RewriteStyle) => {
-    const source = selectedTextEl?.text || slide.body || slide.headline;
-    if (!source.trim()) return;
-    setAiBusy(true);
-    try {
-      const { provider, model } = resolveActiveAIProvider(settings);
-      const output = await provider.rewriteContent(source, mode, settings.ai.defaultTone, model);
-      setRevisedText(output);
-    } catch (err) {
-      pushToast({
-        title: 'AI rewrite fallback used',
-        description: err instanceof Error ? err.message : 'Check AI settings',
-        variant: 'warning',
-      });
-    } finally {
-      setAiBusy(false);
-    }
-  };
-
   return (
-    <div className="flex shrink-0 border-r border-[var(--border-color)] bg-[var(--surface-primary)]">
-      {/* Compact Icon Rail */}
-      <div className="flex w-16 flex-col items-center gap-1 border-r border-[var(--border-color)] bg-[var(--sidebar-background)] py-2.5">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeLeftTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveLeftTab(tab.id)}
-              className={cn(
-                'flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium transition-colors cursor-pointer cs-focus',
-                active
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent-color)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+    <aside
+      aria-label="Left studio sidebar"
+      className={cn(
+        'flex shrink-0 flex-col border-r border-[var(--border-color)] bg-[var(--surface-primary)] transition-[width] duration-200',
+        activeLeftTab === 'ai'
+          ? compact
+            ? 'w-72'
+            : 'w-80'
+          : compact
+            ? 'w-60'
+            : 'w-72'
+      )}
+    >
+      {/* Top Segmented Pill Tabs (Reference-inspired, Cozel Light UI) */}
+      <div className="border-b border-[var(--border-color)] bg-[var(--sidebar-background)]/65 p-2">
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--surface-secondary)] p-1">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeLeftTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveLeftTab(tab.id)}
+                title={tab.label}
+                className={cn(
+                  'inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[10px] font-medium transition-colors cursor-pointer cs-focus',
+                  active
+                    ? tab.id === 'ai'
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
+                      : 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                <Icon className="h-3 w-3 shrink-0" />
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Left Drawer Content */}
-      <div
-        className={cn(
-          'cs-scroller overflow-y-auto space-y-4',
-          compact ? 'w-52 p-2.5' : 'w-72 p-3.5'
-        )}
-      >
+      <div className="cs-scroller flex-1 min-h-0 overflow-y-auto p-3 space-y-4">
         {activeLeftTab === 'slides' ? (
           <div className="space-y-4">
             <div>
@@ -931,91 +912,41 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
           </div>
         ) : null}
 
-        {activeLeftTab === 'ai' ? (
-          <div className="space-y-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-              Slide AI Assistant
-            </h2>
-            <p className="text-[11px] text-[var(--text-secondary)]">
-              Target: {selectedTextEl ? `"${selectedTextEl.name}"` : `Slide ${activeSlideIndex + 1} body`}
-            </p>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              {(
-                [
-                  ['shorten', 'Shorten'],
-                  ['expand', 'Expand'],
-                  ['simplify', 'Simplify'],
-                  ['professional', 'Professional'],
-                  ['conversational', 'Conversational'],
-                  ['persuasive', 'Persuasive'],
-                ] as const
-              ).map(([mode, label]) => (
-                <Button
-                  key={mode}
-                  size="xs"
-                  variant={rewriteStyle === mode ? 'primary' : 'outline'}
-                  disabled={aiBusy}
-                  onClick={() => {
-                    setRewriteStyle(mode);
-                    void handleRunRewriteOrShorten(mode);
-                  }}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-
-            {revisedText ? (
-              <div className="space-y-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5 text-xs">
-                <div>
-                  <p className="font-semibold text-[var(--text-muted)]">Original</p>
-                  <p className="mt-0.5 text-[var(--text-secondary)]">
-                    {selectedTextEl?.text || slide.body || slide.headline}
-                  </p>
-                </div>
-                <div className="border-t border-[var(--border-color)] pt-2">
-                  <p className="font-semibold text-[var(--accent-color)]">Revised Suggestion</p>
-                  <textarea
-                    rows={3}
-                    value={revisedText}
-                    onChange={(e) => setRevisedText(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] p-1.5 text-xs"
-                  />
-                </div>
-                <div className="flex gap-1.5">
-                  <Button
-                    size="xs"
-                    className="flex-1"
-                    onClick={() => {
-                      if (selectedTextEl) {
-                        updateElement(selectedTextEl.id, { text: revisedText });
-                      } else {
-                        const bodyEl = slide.elements.find((e) => e.role === 'body');
-                        if (bodyEl) updateElement(bodyEl.id, { text: revisedText });
-                        else updateSlideProperties(activeSlideIndex, { body: revisedText });
-                      }
-                      pushToast({ title: 'Applied revised text', variant: 'success' });
-                    }}
-                  >
-                    Use Revised
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(revisedText);
-                      pushToast({ title: 'Copied', variant: 'info' });
-                    }}
-                  >
-                    <Copy className="h-3 w-3" />
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        {activeLeftTab === 'ai' ? <EditorAssistantPanel /> : null}
       </div>
-    </div>
+
+      {/* Bottom Studio Quick Actions Footer */}
+      <div className="flex items-center justify-between gap-1 border-t border-[var(--border-color)] bg-[var(--sidebar-background)]/65 px-2.5 py-1.5 text-[11px]">
+        <button
+          type="button"
+          onClick={() => addSlide(activeSlideIndex)}
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cursor-pointer"
+          title="Tambah Slide Baru"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>Slide</span>
+        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => duplicateSlide(activeSlideIndex)}
+            className="rounded-lg px-2 py-1 font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cursor-pointer"
+            title="Duplikat Slide Aktif"
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
+            disabled={project.slides.length <= 1}
+            onClick={() => deleteSlide(activeSlideIndex)}
+            className="rounded-lg p-1 text-[var(--danger-color)] hover:bg-[var(--danger-soft)] disabled:opacity-35 cursor-pointer"
+            title="Hapus Slide Aktif"
+            aria-label="Hapus Slide Aktif"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }

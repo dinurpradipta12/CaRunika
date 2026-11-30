@@ -76,6 +76,9 @@ export function BottomSlideStrip() {
           <span className="hidden md:inline text-[11px] text-[var(--text-muted)]">
             • {project.slides[activeSlideIndex]?.elements.length || 0} elemen • {project.aspectRatio}
           </span>
+          <span className="hidden 2xl:inline text-[10.5px] text-[var(--text-muted)]">
+            • Drag untuk geser, sudut untuk skala
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">

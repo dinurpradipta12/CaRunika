@@ -10,11 +10,13 @@ import {
   Copy,
   Download,
   Eye,
+  Hand,
   History,
   ImageDown,
   Loader2,
   Magnet,
   Maximize2,
+  MousePointer2,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -23,11 +25,14 @@ import {
   Redo2,
   Save,
   ShieldCheck,
+  Sparkles,
+  Type,
   Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { buildQuickTextElement } from '@/features/carousel-editor/elementPresets';
 import { runQualityCheck } from '@/features/quality-checker/qualityEngine';
 import { renderSlideToImageDataUrl } from '@/services/export/exportEngine';
 import { exportProjectToPptx } from '@/services/export/pptxExporter';
@@ -47,6 +52,10 @@ export function EditorToolbar({
   onToggleLeftPanel,
   showRightPanel = true,
   onToggleRightPanel,
+  toolMode = 'select',
+  onChangeToolMode,
+  aiAssistActive = false,
+  onOpenAiAssist,
   onOpenFullEditor,
 }: {
   onOpenPreview: () => void;
@@ -59,6 +68,10 @@ export function EditorToolbar({
   onToggleLeftPanel?: () => void;
   showRightPanel?: boolean;
   onToggleRightPanel?: () => void;
+  toolMode?: 'select' | 'hand';
+  onChangeToolMode?: (mode: 'select' | 'hand') => void;
+  aiAssistActive?: boolean;
+  onOpenAiAssist?: () => void;
   onOpenFullEditor?: () => void;
 }) {
   const navigate = useNavigate();
@@ -71,6 +84,7 @@ export function EditorToolbar({
   const setZoom = useEditorStore((s) => s.setZoom);
   const toggleSafeZone = useEditorStore((s) => s.toggleSafeZone);
   const toggleSnapToGuides = useEditorStore((s) => s.toggleSnapToGuides);
+  const addElement = useEditorStore((s) => s.addElement);
   const updateProjectTitle = useEditorStore((s) => s.updateProjectTitle);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
@@ -318,6 +332,114 @@ export function EditorToolbar({
             </>
           )}
         </span>
+      </div>
+
+      {/* Center: Unified Cozel Studio Tool Pill Bar */}
+      <div className="hidden xl:flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)]/85 px-1.5 py-1">
+        {onChangeToolMode ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onChangeToolMode('select')}
+              title="Select Tool (V)"
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer',
+                toolMode === 'select'
+                  ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <MousePointer2 className="h-3.5 w-3.5" />
+              <span>Select</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeToolMode('hand')}
+              title="Hand / Pan Tool (H)"
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer',
+                toolMode === 'hand'
+                  ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <Hand className="h-3.5 w-3.5" />
+              <span>Pan</span>
+            </button>
+            <div className="mx-0.5 h-4 w-px bg-[var(--border-color)]" />
+          </>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => {
+            addElement(buildQuickTextElement(project, project.brandSnapshot));
+            onChangeToolMode?.('select');
+          }}
+          title="Tambah Teks Cepat"
+          className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <Type className="h-3.5 w-3.5" />
+          <span>Teks</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleSafeZone}
+          title="Tampilkan Batas Aman Platform"
+          className={cn(
+            'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer',
+            showSafeZone
+              ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+          )}
+        >
+          <span>Safe Zone</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenQuality}
+          title="Carousel Quality Checker"
+          className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <ShieldCheck
+            className={cn(
+              'h-3.5 w-3.5',
+              qualitySummary.status === 'Critical Issue'
+                ? 'text-[var(--danger-color)]'
+                : qualitySummary.status === 'Needs Attention'
+                  ? 'text-[var(--warning-color)]'
+                  : 'text-[var(--success-color)]'
+            )}
+          />
+          <span>Quality</span>
+          {issueCount > 0 ? (
+            <span className="rounded-full bg-[var(--surface-primary)] px-1.5 text-[10px] font-semibold">
+              {issueCount}
+            </span>
+          ) : null}
+        </button>
+
+        {onOpenAiAssist ? (
+          <>
+            <div className="mx-0.5 h-4 w-px bg-[var(--border-color)]" />
+            <button
+              type="button"
+              onClick={onOpenAiAssist}
+              title="Buka Cozel Editor Assistant"
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors cursor-pointer',
+                aiAssistActive
+                  ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
+                  : 'bg-[var(--accent-soft)]/80 text-[var(--accent-color)] hover:bg-[var(--accent-soft)]'
+              )}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Cozel AI</span>
+            </button>
+          </>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-1.5">
