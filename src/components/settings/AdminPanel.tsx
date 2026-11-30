@@ -25,6 +25,7 @@ import {
   collectAdminUsageStats,
   createEarlyAccessLink,
   deleteEarlyAccessLink,
+  getEarlyAccessCloudSyncState,
   isLinkUsable,
   loadAdminSession,
   loadEarlyAccessConfig,
@@ -34,6 +35,7 @@ import {
   toggleEarlyAccessLink,
   updateEarlyAccessCopy,
   type AdminUsageStats,
+  type EarlyAccessCloudSyncState,
   type EarlyAccessConfig,
 } from '@/services/admin/adminService';
 import {
@@ -64,6 +66,10 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
   const [stats, setStats] = useState<AdminUsageStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [eaConfig, setEaConfig] = useState<EarlyAccessConfig>(() => loadEarlyAccessConfig());
+  const [eaSyncState, setEaSyncState] = useState<EarlyAccessCloudSyncState>(() =>
+    getEarlyAccessCloudSyncState()
+  );
+  const [syncingEa, setSyncingEa] = useState(false);
 
   const [newLabel, setNewLabel] = useState('');
   const [expiryHours, setExpiryHours] = useState<string>('168');
@@ -172,13 +178,40 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
     }
   };
 
-  useEffect(() => {
-    void loadStats();
-    void syncAdminEarlyAccessConfigFromCloud().then((remote) => {
+  const syncEarlyAccessNow = async () => {
+    setSyncingEa(true);
+    try {
+      const remote = await syncAdminEarlyAccessConfigFromCloud();
       setEaConfig(remote);
       setHeadlineInput(remote.headline);
       setMessageInput(remote.message);
-    });
+      setEaSyncState(getEarlyAccessCloudSyncState());
+    } finally {
+      setSyncingEa(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadStats();
+    void syncEarlyAccessNow();
+    const onEaUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<EarlyAccessConfig>).detail;
+      if (detail) {
+        setEaConfig(detail);
+        setHeadlineInput(detail.headline);
+        setMessageInput(detail.message);
+      }
+    };
+    const onEaSyncStatus = (e: Event) => {
+      const detail = (e as CustomEvent<EarlyAccessCloudSyncState>).detail;
+      if (detail) setEaSyncState(detail);
+    };
+    window.addEventListener('carousel:early-access-updated', onEaUpdated);
+    window.addEventListener('carousel:early-access-sync-status', onEaSyncStatus);
+    return () => {
+      window.removeEventListener('carousel:early-access-updated', onEaUpdated);
+      window.removeEventListener('carousel:early-access-sync-status', onEaSyncStatus);
+    };
   }, []);
 
   const handleCreateLink = () => {
@@ -244,10 +277,13 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
           <Button
             size="xs"
             variant="outline"
-            disabled={loadingStats}
-            onClick={() => void loadStats()}
+            disabled={loadingStats || syncingEa}
+            onClick={() => {
+              void loadStats();
+              void syncEarlyAccessNow();
+            }}
           >
-            <RefreshCw className={cn('h-3 w-3', loadingStats && 'animate-spin')} />
+            <RefreshCw className={cn('h-3 w-3', (loadingStats || syncingEa) && 'animate-spin')} />
             <span>Refresh</span>
           </Button>
           <Button size="xs" variant="ghost" onClick={handleLogout}>
@@ -351,6 +387,35 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
             <span>{eaConfig.gateEnabled ? 'Gate: AKTIF' : 'Gate: OFF (Publik)'}</span>
           </button>
         </div>
+
+        {/* Cloud Sync Status Indicator for Cross-Browser Early Access Links */}
+        {session?.serverVerified && eaSyncState.status === 'synced' ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-[var(--text-primary)]">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Tersinkron ke Cloud Supabase (terbaca di semua browser saat login Admin)</span>
+            </span>
+            <button
+              type="button"
+              disabled={syncingEa}
+              onClick={() => void syncEarlyAccessNow()}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-[var(--surface-primary)] px-2 py-1 text-[10.5px] font-semibold hover:bg-[var(--surface-secondary)] cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={cn('h-3 w-3', syncingEa && 'animate-spin')} />
+              <span>Sinkronkan</span>
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[11px] leading-relaxed text-[var(--text-primary)]">
+            <p className="font-semibold">
+              Mode Lokal Saja — Link Early Access belum tersinkron antar browser
+            </p>
+            <p className="mt-0.5 text-[var(--text-secondary)]">
+              {eaSyncState.message ||
+                'Sesi admin belum terverifikasi oleh server Supabase. Jalankan SQL migration 016_fix_admin_early_access_cloud_sync.sql di Supabase lalu keluar & login ulang Admin agar semua link tersinkron otomatis.'}
+            </p>
+          </div>
+        )}
 
         {/* Create Early Access Link Form */}
         <div className="space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-3">

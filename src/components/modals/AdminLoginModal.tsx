@@ -76,11 +76,19 @@ export function AdminLoginModal({
       setUsername('');
       setPassword('');
       setError(null);
-      pushToast({
-        title: 'Mode Administrator Aktif',
-        description: 'Statistik sistem & pengaturan Early Access kini terbuka.',
-        variant: 'success',
-      });
+      if (res.cloudWarning) {
+        pushToast({
+          title: 'Mode Admin Aktif (Lokal Saja)',
+          description: res.cloudWarning,
+          variant: 'warning',
+        });
+      } else {
+        pushToast({
+          title: 'Mode Administrator Aktif',
+          description: 'Statistik sistem & pengaturan Early Access kini terbuka.',
+          variant: 'success',
+        });
+      }
       onSuccess?.();
       onClose();
     } finally {

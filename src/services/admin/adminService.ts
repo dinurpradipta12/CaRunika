@@ -53,6 +53,25 @@ export interface EarlyAccessGrant {
   grantedAt: string;
 }
 
+export interface EarlyAccessCloudSyncState {
+  status: 'synced' | 'local-only' | 'error';
+  message?: string;
+  syncedAt?: string;
+}
+
+let lastEaSyncState: EarlyAccessCloudSyncState = { status: 'local-only' };
+
+export function getEarlyAccessCloudSyncState(): EarlyAccessCloudSyncState {
+  return lastEaSyncState;
+}
+
+function setEarlyAccessCloudSyncState(next: EarlyAccessCloudSyncState): void {
+  lastEaSyncState = next;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('carousel:early-access-sync-status', { detail: next }));
+  }
+}
+
 export interface AdminUsageStats {
   totalProjects: number;
   activeProjects: number;
@@ -109,8 +128,7 @@ function isMissingRpcError(error: { code?: string; message?: string } | null | u
   const msg = String(error.message || '');
   return (
     error.code === 'PGRST202' ||
-    error.code === '42883' ||
-    /could not find the function|function .* does not exist/i.test(msg)
+    /could not find the function .* in the schema cache/i.test(msg)
   );
 }
 
@@ -212,12 +230,19 @@ export function loginAdmin(username: string, password: string): { ok: boolean; e
 export async function loginAdminAsync(
   username: string,
   password: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{
+  ok: boolean;
+  serverVerified?: boolean;
+  cloudWarning?: string;
+  error?: string;
+}> {
   const cleanUser = username.trim().toLowerCase();
   const cleanPass = password.trim();
   if (!cleanUser || !cleanPass) {
     return { ok: false, error: 'Masukkan username dan password.' };
   }
+
+  let cloudErrorDetail: string | null = null;
 
   if (isSupabaseConfigured()) {
     try {
@@ -235,19 +260,37 @@ export async function loginAdminAsync(
           }
           const expiresAt = Date.parse(res.expires_at || '') || Date.now() + ADMIN_SESSION_TTL_MS;
           persistAdminSession(res.token, expiresAt, true);
-          return { ok: true };
+          return { ok: true, serverVerified: true };
         }
 
-        if (error && !isMissingRpcError(error)) {
-          return { ok: false, error: 'Gagal memverifikasi sesi di server.' };
+        if (error) {
+          cloudErrorDetail = isMissingRpcError(error)
+            ? 'Fungsi `admin_login` belum terpasang di Supabase.'
+            : error.message || 'Gagal menghubungi RPC admin_login di Supabase.';
         }
       }
-    } catch {
-      // Fall through only if Supabase RPC is unavailable offline
+    } catch (err) {
+      cloudErrorDetail =
+        err instanceof Error ? err.message : 'Koneksi ke server Supabase terputus.';
     }
   }
 
-  return loginAdmin(cleanUser, cleanPass);
+  const localRes = loginAdmin(cleanUser, cleanPass);
+  if (!localRes.ok) {
+    return localRes;
+  }
+
+  if (isSupabaseConfigured()) {
+    const warning = `${cloudErrorDetail || 'Sesi admin berjalan di mode lokal.'} Jalankan SQL migration 016_fix_admin_early_access_cloud_sync.sql di Supabase lalu login ulang Admin agar link tersinkron lintas browser.`;
+    setEarlyAccessCloudSyncState({ status: 'error', message: warning });
+    return { ok: true, serverVerified: false, cloudWarning: warning };
+  }
+
+  setEarlyAccessCloudSyncState({
+    status: 'local-only',
+    message: 'Supabase belum dikonfigurasi — link hanya tersimpan di browser ini.',
+  });
+  return { ok: true, serverVerified: false };
 }
 
 export function logoutAdmin(): void {
@@ -325,23 +368,52 @@ export function loadEarlyAccessConfig(): EarlyAccessConfig {
   }
 }
 
-async function pushEarlyAccessToCloud(config: EarlyAccessConfig): Promise<void> {
-  if (!isSupabaseConfigured()) return;
+async function pushEarlyAccessToCloud(
+  config: EarlyAccessConfig
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) {
+    setEarlyAccessCloudSyncState({
+      status: 'local-only',
+      message: 'Supabase tidak dikonfigurasi — perubahan tersimpan di browser ini saja.',
+    });
+    return { ok: false };
+  }
   const session = loadAdminSession();
-  if (!session || !session.serverVerified) return;
+  if (!session || !session.serverVerified) {
+    setEarlyAccessCloudSyncState({
+      status: 'local-only',
+      message:
+        'Sesi admin berjalan lokal (belum terverifikasi server Supabase). Jalankan SQL 016_fix_admin_early_access_cloud_sync.sql lalu login ulang Admin agar tersinkron lintas browser.',
+    });
+    return { ok: false };
+  }
 
   try {
     const client = getSupabaseClient();
-    if (!client) return;
-    await client.rpc('admin_save_early_access_config', {
+    if (!client) return { ok: false };
+    const { error } = await client.rpc('admin_save_early_access_config', {
       p_token: session.token,
       p_gate_enabled: config.gateEnabled,
       p_headline: config.headline,
       p_message: config.message,
       p_links: config.links,
     });
-  } catch {
-    // Cloud RPC optional until SQL migration 004 is applied
+    if (error) {
+      if (/unauthorized/i.test(error.message || '')) {
+        logoutAdmin();
+      }
+      setEarlyAccessCloudSyncState({ status: 'error', message: error.message });
+      return { ok: false, error: error.message };
+    }
+    setEarlyAccessCloudSyncState({
+      status: 'synced',
+      syncedAt: new Date().toISOString(),
+    });
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal menyimpan Early Access ke cloud.';
+    setEarlyAccessCloudSyncState({ status: 'error', message: msg });
+    return { ok: false, error: msg };
   }
 }
 
@@ -402,6 +474,44 @@ export async function syncEarlyAccessFromCloud(): Promise<EarlyAccessConfig> {
   }
 }
 
+export interface RemoteAdminEarlyAccessPayload {
+  exists?: boolean;
+  gate_enabled?: boolean;
+  headline?: string;
+  message?: string;
+  links?: EarlyAccessLink[];
+  updated_at?: string;
+}
+
+/**
+ * Pure merge resolver between local browser Early Access state and cloud row.
+ * When the cloud row has never been created (`exists === false`) and this browser holds
+ * legacy local links, preserves local links and instructs the caller to upload them to cloud.
+ */
+export function resolveAdminEarlyAccessSyncMerge(
+  local: EarlyAccessConfig,
+  remote: RemoteAdminEarlyAccessPayload
+): { merged: EarlyAccessConfig; shouldPushLocalToCloud: boolean } {
+  if (remote.exists === false && local.links.length > 0) {
+    return {
+      merged: local,
+      shouldPushLocalToCloud: true,
+    };
+  }
+
+  return {
+    merged: {
+      gateEnabled: Boolean(remote.gate_enabled),
+      headline: typeof remote.headline === 'string' ? remote.headline : local.headline,
+      message: typeof remote.message === 'string' ? remote.message : local.message,
+      links: Array.isArray(remote.links) ? remote.links : [],
+      updatedAt:
+        typeof remote.updated_at === 'string' ? remote.updated_at : new Date().toISOString(),
+    },
+    shouldPushLocalToCloud: false,
+  };
+}
+
 /**
  * Authenticated Admin sync: fetches full invite link configuration via server-verified token.
  */
@@ -409,7 +519,21 @@ export async function syncAdminEarlyAccessConfigFromCloud(): Promise<EarlyAccess
   const local = loadEarlyAccessConfig();
   const session = loadAdminSession();
   if (!session) return local;
-  if (!isSupabaseConfigured() || !session.serverVerified) return local;
+  if (!isSupabaseConfigured()) {
+    setEarlyAccessCloudSyncState({
+      status: 'local-only',
+      message: 'Supabase tidak dikonfigurasi — link hanya tersimpan di browser ini.',
+    });
+    return local;
+  }
+  if (!session.serverVerified) {
+    setEarlyAccessCloudSyncState({
+      status: 'local-only',
+      message:
+        'Sesi admin aktif secara lokal (belum Server Verified). Jalankan SQL 016_fix_admin_early_access_cloud_sync.sql lalu login ulang Admin agar link terbaca di semua browser.',
+    });
+    return local;
+  }
 
   try {
     const client = getSupabaseClient();
@@ -422,32 +546,33 @@ export async function syncAdminEarlyAccessConfigFromCloud(): Promise<EarlyAccess
       if (/unauthorized/i.test(error.message || '')) {
         logoutAdmin();
       }
+      setEarlyAccessCloudSyncState({ status: 'error', message: error.message });
       return local;
     }
 
     if (!data || typeof data !== 'object') return local;
-    const payload = data as {
-      gate_enabled?: boolean;
-      headline?: string;
-      message?: string;
-      links?: EarlyAccessLink[];
-      updated_at?: string;
-    };
-
-    const merged: EarlyAccessConfig = {
-      gateEnabled: Boolean(payload.gate_enabled),
-      headline: typeof payload.headline === 'string' ? payload.headline : local.headline,
-      message: typeof payload.message === 'string' ? payload.message : local.message,
-      links: Array.isArray(payload.links) ? payload.links : local.links,
-      updatedAt: typeof payload.updated_at === 'string' ? payload.updated_at : new Date().toISOString(),
-    };
+    const payload = data as RemoteAdminEarlyAccessPayload;
+    const { merged, shouldPushLocalToCloud } = resolveAdminEarlyAccessSyncMerge(local, payload);
 
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(EARLY_ACCESS_CONFIG_KEY, JSON.stringify(merged));
       window.dispatchEvent(new CustomEvent('carousel:early-access-updated', { detail: merged }));
     }
+
+    if (shouldPushLocalToCloud) {
+      await pushEarlyAccessToCloud(merged);
+    } else {
+      setEarlyAccessCloudSyncState({
+        status: 'synced',
+        syncedAt: new Date().toISOString(),
+      });
+    }
     return merged;
-  } catch {
+  } catch (err) {
+    setEarlyAccessCloudSyncState({
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Gagal menarik konfigurasi Early Access.',
+    });
     return local;
   }
 }
