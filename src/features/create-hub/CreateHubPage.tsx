@@ -3280,11 +3280,11 @@ export default function CreateHubPage() {
           )}
         >
           {/* Agent Top Header Bar */}
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)]/70 px-3.5 py-2.5 sm:px-4">
-            <div className="flex items-center gap-2 min-w-0">
+          <header className="flex items-center justify-between gap-2.5 border-b border-[var(--border-color)]/70 bg-[var(--surface-primary)]/60 px-3.5 py-2 sm:px-4">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span
                 className={cn(
-                  'flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 transition-shadow',
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-primary)] p-1.5 shadow-2xs transition-shadow',
                   messages.some(
                     (m) =>
                       m.role === 'assistant' &&
@@ -3303,15 +3303,17 @@ export default function CreateHubPage() {
                   )}
                 />
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">Cozel Assistant</span>
+                  <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                    Cozel Assistant
+                  </span>
                   {activeBrand ? (
                     <button
                       type="button"
                       onClick={() => navigate('/brands')}
                       title="Ganti atau edit Brand Voice Vault"
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--editorial-highlight)] cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:border-[var(--editorial-highlight)] cursor-pointer"
                     >
                       <span
                         className="h-1.5 w-1.5 rounded-full"
@@ -3326,15 +3328,15 @@ export default function CreateHubPage() {
                     </h1>
                   ) : null}
                 </div>
-                <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] min-w-0">
                   <span
                     aria-hidden="true"
                     className={cn(
-                      'inline-block h-1.5 w-1.5 rounded-full',
+                      'inline-block h-1.5 w-1.5 shrink-0 rounded-full',
                       hasCloudModels ? 'bg-sky-500' : 'bg-emerald-500'
                     )}
                   />
-                  <span>
+                  <span className="truncate">
                     {hasCloudModels
                       ? `${activeModelOption.label} • ${activeRole.name} • ${enabledSkillsCount} skill`
                       : `Built-in Cozel Agent • ${activeRole.name} • ${enabledSkillsCount} skill aktif`}
@@ -3343,26 +3345,55 @@ export default function CreateHubPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1">
-              <Button size="xs" variant="ghost" onClick={() => loadSampleIntoComposer('csv')}>
-                Sample CSV
-              </Button>
-              <Button size="xs" variant="ghost" onClick={() => loadSampleIntoComposer('txt')}>
-                Sample TXT
-              </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Sample Script Segmented Pill */}
+              <div
+                role="group"
+                aria-label="Muat contoh script"
+                className="inline-flex h-7 items-center rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-secondary)]/80 p-0.5 text-[11px] font-medium"
+              >
+                <button
+                  type="button"
+                  aria-label="Sample CSV"
+                  title="Muat contoh script CSV"
+                  onClick={() => loadSampleIntoComposer('csv')}
+                  className="rounded-full px-2 py-0.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+                >
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  aria-label="Sample TXT"
+                  title="Muat contoh script TXT"
+                  onClick={() => loadSampleIntoComposer('txt')}
+                  className="rounded-full px-2 py-0.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+                >
+                  TXT
+                </button>
+              </div>
+
               <div ref={historyWrapRef} className="relative">
-                <Button
+                <button
                   ref={historyTriggerRef}
-                  size="xs"
-                  variant="ghost"
+                  type="button"
                   aria-label="Chat history"
+                  title="Riwayat Chat (24 Jam)"
                   aria-expanded={historyMenuOpen}
                   aria-controls={historyMenuId}
                   onClick={() => setHistoryMenuOpen((v) => !v)}
+                  className={cn(
+                    'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-primary)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer',
+                    historyMenuOpen && 'bg-[var(--surface-secondary)] text-[var(--text-primary)]'
+                  )}
                 >
-                  <History className="h-3 w-3" />
-                  <span>History{chatHistory.length > 0 ? ` (${chatHistory.length})` : ''}</span>
-                </Button>
+                  <History className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">History</span>
+                  {chatHistory.length > 0 ? (
+                    <span className="rounded-full bg-[var(--surface-secondary)] px-1.5 py-0 text-[10px] font-semibold text-[var(--text-primary)]">
+                      {chatHistory.length}
+                    </span>
+                  ) : null}
+                </button>
 
                 {historyMenuOpen ? (
                   <div
@@ -3493,10 +3524,15 @@ export default function CreateHubPage() {
                 ) : null}
               </div>
 
-              <Button size="xs" variant="outline" onClick={() => executeSlashCommand('/clear')}>
-                <RotateCcw className="h-3 w-3" />
-                Reset
-              </Button>
+              <button
+                type="button"
+                aria-label="Reset chat"
+                title="Reset / Mulai Chat Baru"
+                onClick={() => executeSlashCommand('/clear')}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-primary)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
             </div>
           </header>
 
