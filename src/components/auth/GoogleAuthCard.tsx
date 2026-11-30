@@ -227,13 +227,13 @@ export function GoogleAuthCard({
           ) : null}
 
           <div className="w-full max-w-xs space-y-5">
-            {/* Large Cozel Logo — silent click opens Admin Login */}
+            {/* Large Cozel Logo (pure PNG) — silent click opens Admin Login */}
             <div className="flex justify-center">
               <div
                 onClick={() => setAdminLoginOpen(true)}
-                className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/70 p-2.5 shadow-sm sm:h-[74px] sm:w-[74px]"
+                className="inline-flex items-center justify-center p-1"
               >
-                <BrandLogo className="h-full w-full" />
+                <BrandLogo className="h-16 w-16 sm:h-[76px] sm:w-[76px]" />
               </div>
             </div>
 

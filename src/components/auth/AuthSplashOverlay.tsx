@@ -19,19 +19,13 @@ export function AuthSplashOverlay() {
       className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[var(--app-background)]/95 px-6 backdrop-blur-lg"
     >
       <div className="relative flex flex-col items-center text-center">
-        {/* Breathing halo ring around large Cozel logo */}
-        <div className="relative mb-7 flex items-center justify-center">
+        {/* Breathing halo glow around pure spinning Cozel PNG */}
+        <div className="relative mb-7 flex h-28 w-28 items-center justify-center sm:h-32 sm:w-32">
           <span
             aria-hidden="true"
-            className="absolute h-32 w-32 animate-ping rounded-full bg-[var(--accent-color)]/15 [animation-duration:2.2s]"
+            className="absolute h-28 w-28 animate-ping rounded-full bg-[var(--accent-color)]/15 [animation-duration:2.2s]"
           />
-          <span
-            aria-hidden="true"
-            className="absolute h-28 w-28 rounded-full border border-[var(--editorial-highlight)]/30 bg-[var(--accent-soft)]/70"
-          />
-          <div className="relative flex h-24 w-24 items-center justify-center rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 shadow-xl">
-            <BrandLogo className="h-full w-full" />
-          </div>
+          <BrandLogo className="cs-thinking-pulse relative h-20 w-20 sm:h-24 sm:w-24" />
         </div>
 
         <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--editorial-highlight)]">

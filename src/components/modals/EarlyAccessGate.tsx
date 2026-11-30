@@ -207,6 +207,9 @@ export function EarlyAccessGate() {
               const latest = loadEarlyAccessConfig();
               setConfig(latest);
               setAllowed(await checkVisitorAllowedAsync(latest));
+              window.dispatchEvent(
+                new CustomEvent('carousel:open-settings', { detail: { tab: 'admin' } })
+              );
             }}
           />
         </Suspense>
