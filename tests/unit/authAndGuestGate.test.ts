@@ -12,6 +12,7 @@ import {
   saveLoginModalConfig,
 } from '@/services/admin/loginModalConfigService';
 import { loginAdmin, logoutAdmin } from '@/services/admin/adminService';
+import { generateGoogleNoncePair } from '@/services/supabase/googleIdentity';
 import { clearAllLocalData, db } from '@/services/storage/db';
 import { migrateLegacyLocalDataToAccount } from '@/services/sync/syncEngine';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
@@ -317,5 +318,15 @@ describe('Google Auth, Guest Sandbox Gate, and Legacy Migration', () => {
     const slashReply = buildGuestChatReply('/ideation');
     expect(slashReply).toContain('/ideation');
     expect(slashReply).toMatch(/Masuk \/ Login Sekarang/i);
+  });
+
+  it('generates distinct cryptographic Google GIS nonce pair with valid SHA-256 hex digest', async () => {
+    const pair1 = await generateGoogleNoncePair();
+    const pair2 = await generateGoogleNoncePair();
+
+    expect(pair1.rawNonce).toMatch(/^[a-f0-9]{32}$/);
+    expect(pair1.hashedNonce).toMatch(/^[a-f0-9]{64}$/);
+    expect(pair1.rawNonce).not.toBe(pair2.rawNonce);
+    expect(pair1.hashedNonce).not.toBe(pair2.hashedNonce);
   });
 });

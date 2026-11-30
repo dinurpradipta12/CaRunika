@@ -171,6 +171,43 @@ export async function signInWithGoogle(redirectPath?: string): Promise<{
 }
 
 /**
+ * Exchanges a Google Identity Services ID token directly on the app domain via Supabase
+ * `signInWithIdToken`, keeping the Google chooser branded to this origin instead of `supabase.co`.
+ */
+export async function signInWithGoogleIdToken(
+  idToken: string,
+  rawNonce?: string
+): Promise<{
+  ok: boolean;
+  user: User | null;
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false, user: null, error: 'Supabase belum dikonfigurasi pada deployment ini.' };
+  }
+
+  const { data, error } = await client.auth.signInWithIdToken({
+    provider: 'google',
+    token: idToken,
+    ...(rawNonce ? { nonce: rawNonce } : {}),
+  });
+
+  if (error || !data.user) {
+    return {
+      ok: false,
+      user: null,
+      error: error?.message || 'Autentikasi Google ID token gagal.',
+    };
+  }
+
+  if (isPermanentAuthUser(data.user)) {
+    cachedUser = data.user;
+  }
+  return { ok: true, user: data.user };
+}
+
+/**
  * Signs out the active Supabase session and clears the cached auth user.
  */
 export async function signOutSupabase(): Promise<void> {

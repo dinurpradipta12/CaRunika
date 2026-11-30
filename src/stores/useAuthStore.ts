@@ -8,6 +8,7 @@ import {
   isPermanentAuthUser,
   isSupabaseConfigured,
   signInWithGoogle,
+  signInWithGoogleIdToken,
   signOutSupabase,
 } from '@/services/supabase/client';
 import {
@@ -45,6 +46,7 @@ export interface AuthState {
   openAuthModal: (reason?: string) => void;
   closeAuthModal: () => void;
   loginWithGoogle: (redirectPath?: string) => Promise<boolean>;
+  loginWithGoogleIdToken: (idToken: string, rawNonce?: string) => Promise<boolean>;
   syncNow: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -328,6 +330,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return false;
     }
+    return true;
+  },
+
+  loginWithGoogleIdToken: async (idToken, rawNonce) => {
+    markPendingOAuthReturn();
+    set({
+      authError: null,
+      authModalOpen: false,
+      splashPhase: 'authenticating',
+    });
+
+    const res = await signInWithGoogleIdToken(idToken, rawNonce);
+    if (!res.ok || !res.user) {
+      clearPendingOAuthReturn();
+      set({
+        splashPhase: 'idle',
+        authModalOpen: true,
+        authError:
+          res.error || 'Gagal masuk dengan Google. Pastikan Google Client ID terdaftar di Supabase.',
+      });
+      return false;
+    }
+
+    lastSyncedUid = res.user.id;
+    await hydrateAuthenticatedAccount(res.user, set);
     return true;
   },
 
