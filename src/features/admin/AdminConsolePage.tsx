@@ -28,6 +28,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { AdminPanel } from '@/components/settings/AdminPanel';
+import { AdminDashboardCharts } from '@/features/admin/AdminDashboardCharts';
 import { APP_THEME_PRESETS } from '@/constants/themes';
 import {
   collectAdminUsageStats,
@@ -282,7 +283,7 @@ export function AdminConsolePage() {
   const isCloudAnalytics = platformAnalytics?.source === 'cloud';
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+    <div className="w-full space-y-6 px-4 py-5 sm:px-6 lg:px-8">
       {/* Top Admin Header */}
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--editorial-highlight)]/35 bg-[var(--accent-soft)] p-5">
         <div className="flex items-start gap-3.5">
@@ -369,7 +370,7 @@ export function AdminConsolePage() {
               </Badge>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
               {[
                 {
                   label: 'User Terdaftar',
@@ -432,8 +433,14 @@ export function AdminConsolePage() {
             </div>
           </section>
 
+          {/* Interactive Dashboard Charts */}
+          <AdminDashboardCharts
+            platformAnalytics={platformAnalytics}
+            localStats={localStats}
+          />
+
           {/* Feature Control Status Cards & Quick Links */}
-          <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div className="flex flex-col justify-between rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">

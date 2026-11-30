@@ -342,10 +342,10 @@ describe('Admin Mode & Early Access Gate', () => {
     expect(adminLinks[0].getAttribute('href')).toBe('/admin');
   });
 
-  it('renders AdminConsolePage with all 5 tabs and switches tabs cleanly', async () => {
+  it('renders AdminConsolePage full-width with dashboard charts and all 5 tabs', async () => {
     loginAdmin('arunika', 'Ar4925');
 
-    render(
+    const { container } = render(
       createElement(
         MemoryRouter,
         { initialEntries: ['/admin'] },
@@ -353,7 +353,21 @@ describe('Admin Mode & Early Access Gate', () => {
       )
     );
 
+    const rootEl = container.firstElementChild as HTMLElement | null;
+    expect(rootEl?.className).toContain('w-full');
+    expect(rootEl?.className).not.toContain('max-w-6xl');
+
     expect(screen.getByText('Admin & Developer Console')).toBeTruthy();
+    expect(screen.getByText(/Tren Total User, Chat Aktif & Konten/i)).toBeTruthy();
+    expect(screen.getByText(/Distribusi Fitur & Konten Platform/i)).toBeTruthy();
+    expect(screen.getByText(/Aktivitas Konten per User/i)).toBeTruthy();
+    expect(screen.getByText(/Chat Aktif, Media & Token AI/i)).toBeTruthy();
+
+    const totalUserSeriesBtn = screen.getByRole('button', { name: 'Total User' });
+    fireEvent.click(totalUserSeriesBtn);
+    expect(totalUserSeriesBtn.className).toContain('opacity-55');
+    fireEvent.click(totalUserSeriesBtn);
+
     const dashboardTab = screen.getByRole('tab', { name: 'Dashboard' });
     const analyticsTab = screen.getByRole('tab', { name: 'Analitik & User' });
     const earlyAccessTab = screen.getByRole('tab', { name: 'Early Access' });

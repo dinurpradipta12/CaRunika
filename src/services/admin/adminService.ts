@@ -927,6 +927,15 @@ export interface AdminPlatformUserRow {
   reviewLinksCount: number;
 }
 
+export interface AdminDailySeriesPoint {
+  date: string;
+  newUsers: number;
+  cumulativeUsers: number;
+  activeChats: number;
+  projectsCreated: number;
+  contentItems: number;
+}
+
 export interface AdminPlatformAnalytics {
   source: 'cloud' | 'unavailable';
   message?: string;
@@ -945,6 +954,7 @@ export interface AdminPlatformAnalytics {
     broadcastActive: boolean;
   };
   users: AdminPlatformUserRow[];
+  dailySeries: AdminDailySeriesPoint[];
 }
 
 function createEmptyPlatformAnalytics(message?: string): AdminPlatformAnalytics {
@@ -966,6 +976,7 @@ function createEmptyPlatformAnalytics(message?: string): AdminPlatformAnalytics 
       broadcastActive: false,
     },
     users: [],
+    dailySeries: [],
   };
 }
 
@@ -1002,6 +1013,7 @@ export async function fetchAdminPlatformAnalytics(): Promise<AdminPlatformAnalyt
       collected_at?: string;
       totals?: Record<string, unknown>;
       users?: Array<Record<string, unknown>>;
+      daily_series?: Array<Record<string, unknown>>;
     };
     const t = raw.totals || {};
     const toNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
@@ -1023,6 +1035,17 @@ export async function fetchAdminPlatformAnalytics(): Promise<AdminPlatformAnalyt
         }))
       : [];
 
+    const dailySeries: AdminDailySeriesPoint[] = Array.isArray(raw.daily_series)
+      ? raw.daily_series.map((pt) => ({
+          date: String(pt.date || ''),
+          newUsers: toNum(pt.new_users),
+          cumulativeUsers: toNum(pt.cumulative_users),
+          activeChats: toNum(pt.active_chats),
+          projectsCreated: toNum(pt.projects_created),
+          contentItems: toNum(pt.content_items),
+        }))
+      : [];
+
     return {
       source: 'cloud',
       collectedAt: typeof raw.collected_at === 'string' ? raw.collected_at : new Date().toISOString(),
@@ -1040,6 +1063,7 @@ export async function fetchAdminPlatformAnalytics(): Promise<AdminPlatformAnalyt
         broadcastActive: Boolean(t.broadcast_active),
       },
       users,
+      dailySeries,
     };
   } catch (err) {
     return createEmptyPlatformAnalytics(
