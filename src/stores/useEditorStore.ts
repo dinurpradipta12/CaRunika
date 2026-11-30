@@ -189,7 +189,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     zoom: 'fit',
     showSafeZone: false,
     snapToGuides: true,
-    activeLeftTab: 'slides',
+    activeLeftTab: 'layers',
     hasUnsavedChanges: false,
 
     setProjectSession: (project) => {

@@ -3,10 +3,8 @@ import {
   Circle,
   ImagePlus,
   Layers,
-  LayoutTemplate,
   Minus,
   Plus,
-  RefreshCw,
   Shapes,
   Sparkles,
   Square,
@@ -18,7 +16,6 @@ import {
 import { Button } from '@/components/common/Button';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
-import { buildVisualDirectionForSlide, pickNextAlternativeLayout } from '@/features/ai-visual/visualDirectionService';
 import { EditorAssistantPanel } from '@/features/carousel-editor/EditorAssistantPanel';
 import {
   buildEngagementSticker,
@@ -183,14 +180,11 @@ const SVG_PRESETS = [
   },
 ];
 
-const TABS: Array<{ id: LeftEditorTab; label: string; icon: typeof Layers }> = [
-  { id: 'slides', label: 'Slides', icon: LayoutTemplate },
-  { id: 'layers', label: 'Layers', icon: Layers },
+const DESIGN_SUB_TABS: Array<{ id: LeftEditorTab; label: string; icon: typeof Layers }> = [
   { id: 'elements', label: 'Elements', icon: Shapes },
   { id: 'fonts', label: 'Fonts', icon: Type },
   { id: 'templates', label: 'Themes', icon: Wand2 },
   { id: 'uploads', label: 'Uploads', icon: Upload },
-  { id: 'ai', label: 'Cozel AI', icon: Sparkles },
 ];
 
 export function LeftPanel({ compact = false }: { compact?: boolean }) {
@@ -198,7 +192,6 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
   const activeSlideIndex = useEditorStore((s) => s.activeSlideIndex);
   const activeLeftTab = useEditorStore((s) => s.activeLeftTab);
   const setActiveLeftTab = useEditorStore((s) => s.setActiveLeftTab);
-  const setActiveSlideIndex = useEditorStore((s) => s.setActiveSlideIndex);
   const addElement = useEditorStore((s) => s.addElement);
   const updateSlideProperties = useEditorStore((s) => s.updateSlideProperties);
   const applyLayoutToSlides = useEditorStore((s) => s.applyLayoutToSlides);
@@ -222,7 +215,12 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
   if (!slide) return null;
 
   const activeBrand = project.brandSnapshot;
-  const visualPlan = buildVisualDirectionForSlide(slide);
+  const isDesignTab =
+    activeLeftTab === 'elements' ||
+    activeLeftTab === 'fonts' ||
+    activeLeftTab === 'templates' ||
+    activeLeftTab === 'uploads';
+  const isLayersTab = activeLeftTab === 'layers' || activeLeftTab === 'slides';
 
   const handleUploadImage = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -287,117 +285,83 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
             : 'w-72'
       )}
     >
-      {/* Top Segmented Pill Tabs (Reference-inspired, Cozel Light UI) */}
-      <div className="border-b border-[var(--border-color)] bg-[var(--sidebar-background)]/65 p-2">
-        <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--surface-secondary)] p-1">
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeLeftTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveLeftTab(tab.id)}
-                title={tab.label}
-                className={cn(
-                  'inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[10px] font-medium transition-colors cursor-pointer cs-focus',
-                  active
-                    ? tab.id === 'ai'
-                      ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
-                      : 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                )}
-              >
-                <Icon className="h-3 w-3 shrink-0" />
-                <span className="truncate">{tab.label}</span>
-              </button>
-            );
-          })}
+      {/* Top Segmented Pill Tabs — Clean 1-row 3-tab header */}
+      <div className="border-b border-[var(--border-color)] bg-[var(--sidebar-background)]/65 p-2 space-y-1.5">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-secondary)] p-1">
+          <button
+            type="button"
+            onClick={() => setActiveLeftTab('layers')}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer cs-focus',
+              isLayersTab
+                ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span>Layers</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!isDesignTab) setActiveLeftTab('elements');
+            }}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer cs-focus',
+              isDesignTab
+                ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Shapes className="h-3.5 w-3.5 shrink-0" />
+            <span>Design</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveLeftTab('ai')}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer cs-focus',
+              activeLeftTab === 'ai'
+                ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
+                : 'text-[var(--accent-color)] hover:bg-[var(--accent-soft)]/70'
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span>Cozel AI</span>
+          </button>
         </div>
+
+        {isDesignTab ? (
+          <div className="grid grid-cols-4 gap-1 rounded-lg bg-[var(--surface-secondary)]/60 p-0.5">
+            {DESIGN_SUB_TABS.map((sub) => {
+              const Icon = sub.icon;
+              const active = activeLeftTab === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setActiveLeftTab(sub.id)}
+                  className={cn(
+                    'inline-flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-medium transition-colors cursor-pointer',
+                    active
+                      ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span>{sub.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
       {/* Left Drawer Content */}
       <div className="cs-scroller flex-1 min-h-0 overflow-y-auto p-3 space-y-4">
-        {activeLeftTab === 'slides' ? (
-          <div className="space-y-4">
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                Slides Overview
-              </h2>
-              <div className="mt-2 space-y-1.5">
-                {project.slides.map((s, idx) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setActiveSlideIndex(idx)}
-                    className={cn(
-                      'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer',
-                      idx === activeSlideIndex
-                        ? 'border-[var(--accent-color)] bg-[var(--accent-soft)]/50'
-                        : 'border-[var(--border-color)] bg-[var(--surface-secondary)] hover:bg-[var(--surface-elevated)]'
-                    )}
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[var(--text-primary)] truncate">
-                        {idx + 1}. {s.headline || 'Untitled Slide'}
-                      </p>
-                      <p className="text-[10px] text-[var(--text-muted)]">
-                        {s.type} • {s.layout}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                  AI Visual Direction
-                </h3>
-                <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-color)]">
-                  {visualPlan.recommendedLayout}
-                </span>
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {slide.visualDirection || visualPlan.visualConcept}
-              </p>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {visualPlan.compositionGuidance}
-              </p>
-              <div className="flex flex-col gap-1.5 pt-1">
-                <Button
-                  size="xs"
-                  variant="primary"
-                  onClick={() => applyLayoutToSlides(visualPlan.recommendedLayout, 'current')}
-                >
-                  Apply Recommended Layout
-                </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => applyLayoutToSlides(pickNextAlternativeLayout(slide.layout), 'current')}
-                >
-                  Generate Alternative Layout
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => {
-                    const fresh = buildVisualDirectionForSlide(slide);
-                    updateSlideProperties(activeSlideIndex, {
-                      visualDirection: `${fresh.visualConcept} — ${fresh.compositionGuidance}`,
-                    });
-                    pushToast({ title: 'Visual direction updated', variant: 'info' });
-                  }}
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  Regenerate Visual Direction
-                </Button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+        {isLayersTab ? <LayersPanel /> : null}
 
         {activeLeftTab === 'elements' ? (
           <div className="space-y-4">
@@ -740,8 +704,6 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
         ) : null}
 
         {activeLeftTab === 'fonts' ? <FontCombinationsPanel /> : null}
-
-        {activeLeftTab === 'layers' ? <LayersPanel /> : null}
 
         {activeLeftTab === 'templates' ? (
           <div className="space-y-4">
