@@ -355,6 +355,15 @@ export function GoogleAuthCard({
             <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
               Workspace dan Brand Voice Anda tersimpan privat &amp; terisolasi per akun Google.
             </p>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              <a href="/privacy" className="underline hover:text-[var(--text-primary)]">
+                Privacy Policy
+              </a>
+              <span className="mx-1.5">&middot;</span>
+              <a href="/terms" className="underline hover:text-[var(--text-primary)]">
+                Terms of Service
+              </a>
+            </p>
           </div>
         </div>
       </div>

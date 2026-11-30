@@ -17,7 +17,8 @@ import { useSettingsStore } from '@/stores/useSettingsStore';
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const isPublicClientReview = pathname.startsWith('/review/');
+  const isPublicStandaloneRoute =
+    pathname.startsWith('/review/') || pathname === '/privacy' || pathname === '/terms';
   const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);
   const loadBrands = useBrandsStore((s) => s.loadBrands);
   const loadProjects = useProjectsStore((s) => s.loadProjects);
@@ -28,8 +29,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const allowWelcomeModal = !isSupabaseConfigured() || authStatus === 'authenticated';
 
   useEffect(() => {
-    // Public Client Review view only needs theme settings without creator workspace modals
-    if (isPublicClientReview) {
+    // Public Client Review & Legal pages only need theme settings without auth/early-access modals
+    if (isPublicStandaloneRoute) {
       void hydrateSettings();
       return;
     }
@@ -43,12 +44,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
       void Promise.all([loadBrands(), loadItems(), hydrateUploadedFonts()]);
     }, 400);
     return () => clearTimeout(timer);
-  }, [hydrateSettings, initAuth, loadBrands, loadProjects, loadItems, isPublicClientReview]);
+  }, [hydrateSettings, initAuth, loadBrands, loadProjects, loadItems, isPublicStandaloneRoute]);
 
   return (
     <ErrorBoundary fallbackTitle="Cozel encountered a display issue">
       {children}
-      {!isPublicClientReview ? (
+      {!isPublicStandaloneRoute ? (
         <>
           {allowWelcomeModal ? <WelcomeModal /> : null}
           <SetupTutorialModal />

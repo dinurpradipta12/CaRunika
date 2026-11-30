@@ -17,6 +17,7 @@ const StyleStudioPage = lazy(() => import('@/features/style-studio/StyleStudioPa
 const CarouselEditorPage = lazy(() => import('@/features/carousel-editor/CarouselEditorPage'));
 const TextContentEditorPage = lazy(() => import('@/features/text-editor/TextContentEditorPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
+const LegalDocumentPage = lazy(() => import('@/features/legal/LegalDocumentPage'));
 
 function WithShell({ children }: { children: React.ReactNode }) {
   return (
@@ -153,6 +154,22 @@ export function AppRouter() {
               <TextContentEditorPage />
             </RequireAuth>
           </WithShell>
+        }
+      />
+      <Route
+        path="/privacy"
+        element={
+          <Suspense fallback={<PageSkeleton />}>
+            <LegalDocumentPage doc="privacy" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <Suspense fallback={<PageSkeleton />}>
+            <LegalDocumentPage doc="terms" />
+          </Suspense>
         }
       />
 

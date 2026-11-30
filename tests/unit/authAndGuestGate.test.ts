@@ -7,6 +7,7 @@ import { GoogleAuthCard } from '@/components/auth/GoogleAuthCard';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { TopBar } from '@/components/navigation/TopBar';
 import { buildGuestChatReply } from '@/features/create-hub/guestAssistantReply';
+import LegalDocumentPage from '@/features/legal/LegalDocumentPage';
 import {
   loadLocalLoginModalConfig,
   saveLoginModalConfig,
@@ -328,5 +329,27 @@ describe('Google Auth, Guest Sandbox Gate, and Legacy Migration', () => {
     expect(pair1.hashedNonce).toMatch(/^[a-f0-9]{64}$/);
     expect(pair1.rawNonce).not.toBe(pair2.rawNonce);
     expect(pair1.hashedNonce).not.toBe(pair2.hashedNonce);
+  });
+
+  it('renders public Privacy Policy and Terms of Service pages cleanly for Google OAuth verification', () => {
+    const { rerender } = render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/privacy'] },
+        createElement(LegalDocumentPage, { doc: 'privacy' })
+      )
+    );
+    expect(screen.getByRole('heading', { name: 'Privacy Policy' })).toBeTruthy();
+    expect(screen.getAllByText(/Google API Services User Data Policy/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/snailmentoringprogram@gmail\.com/i)).toBeTruthy();
+
+    rerender(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/terms'] },
+        createElement(LegalDocumentPage, { doc: 'terms' })
+      )
+    );
+    expect(screen.getByRole('heading', { name: 'Terms of Service' })).toBeTruthy();
   });
 });
