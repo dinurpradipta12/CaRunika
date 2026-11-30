@@ -5,12 +5,14 @@ import {
   Layers,
   Minus,
   Plus,
+  Search,
   Shapes,
   Sparkles,
   Square,
   Type,
   Upload,
   Wand2,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
@@ -201,6 +203,8 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
   const [assets, setAssets] = useState<StoredAsset[]>([]);
   const [templateScope, setTemplateScope] = useState<'current' | 'selected' | 'all'>('current');
   const [uploadsSubTab, setUploadsSubTab] = useState<'media' | 'references'>('media');
+  const [elementQuery, setElementQuery] = useState('');
+  const [elementCategory, setElementCategory] = useState<'all' | 'text' | 'shapes' | 'stickers'>('all');
 
   useEffect(() => {
     void db.assets.orderBy('createdAt').reverse().toArray().then(setAssets);
@@ -360,342 +364,461 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
         {isLayersTab ? <LayersPanel /> : null}
 
         {activeLeftTab === 'elements' ? (
-          <div className="space-y-4">
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                Typography Elements
-              </h2>
-              <div className="mt-2 grid grid-cols-1 gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="justify-start"
-                  onClick={() =>
-                    addElement({
-                      type: 'heading',
-                      name: 'Heading',
-                      text: 'Bold Editorial Headline',
-                      x: 84,
-                      y: 160,
-                      width: project.width - 168,
-                      height: 120,
-                      rotation: 0,
-                      opacity: 1,
-                      locked: false,
-                      hidden: false,
-                      fontFamily: activeBrand?.headingFont || 'Playfair Display',
-                      fontSize: 64,
-                      fontWeight: 700,
-                      italic: false,
-                      underline: false,
-                      textAlign: 'left',
-                      lineHeight: 1.15,
-                      letterSpacing: 0,
-                      color: activeBrand?.primaryColor || '#1F2933',
-                      textTransform: 'none',
-                    })
-                  }
-                >
-                  <Type className="h-4 w-4" />
-                  Add Heading
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="justify-start"
-                  onClick={() =>
-                    addElement({
-                      type: 'paragraph',
-                      name: 'Paragraph',
-                      text: 'Add clear supporting copy here so readers understand the core takeaway quickly.',
-                      x: 84,
-                      y: 340,
-                      width: project.width - 168,
-                      height: 160,
-                      rotation: 0,
-                      opacity: 1,
-                      locked: false,
-                      hidden: false,
-                      fontFamily: activeBrand?.bodyFont || 'Plus Jakarta Sans',
-                      fontSize: 32,
-                      fontWeight: 400,
-                      italic: false,
-                      underline: false,
-                      textAlign: 'left',
-                      lineHeight: 1.45,
-                      letterSpacing: 0,
-                      color: '#52606D',
-                      textTransform: 'none',
-                    })
-                  }
-                >
-                  <Type className="h-3.5 w-3.5" />
-                  Add Paragraph
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="justify-start"
-                  onClick={() =>
-                    addElement({
-                      type: 'text',
-                      name: 'Text Label',
-                      text: 'KICKER OR TAG',
-                      x: 84,
-                      y: 100,
-                      width: 360,
-                      height: 44,
-                      rotation: 0,
-                      opacity: 1,
-                      locked: false,
-                      hidden: false,
-                      fontFamily: activeBrand?.bodyFont || 'Plus Jakarta Sans',
-                      fontSize: 22,
-                      fontWeight: 700,
-                      italic: false,
-                      underline: false,
-                      textAlign: 'left',
-                      lineHeight: 1.2,
-                      letterSpacing: 140,
-                      color: activeBrand?.accentColor || '#2F5D50',
-                      textTransform: 'uppercase',
-                    })
-                  }
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Text Label
-                </Button>
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                Shapes & Dividers
-              </h3>
-              <div className="mt-2 grid grid-cols-2 gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    addElement({
-                      type: 'rect',
-                      name: 'Rectangle',
-                      x: 160,
-                      y: 260,
-                      width: 360,
-                      height: 200,
-                      rotation: 0,
-                      opacity: 1,
-                      locked: false,
-                      hidden: false,
-                      fill: activeBrand?.accentColor || '#2F5D50',
-                      stroke: 'transparent',
-                      strokeWidth: 0,
-                      borderRadius: 20,
-                    })
-                  }
-                >
-                  <Square className="h-3.5 w-3.5" />
-                  Rectangle
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    addElement({
-                      type: 'circle',
-                      name: 'Circle',
-                      x: 240,
-                      y: 280,
-                      width: 180,
-                      height: 180,
-                      rotation: 0,
-                      opacity: 1,
-                      locked: false,
-                      hidden: false,
-                      fill: activeBrand?.accentColor || '#2F5D50',
-                      stroke: 'transparent',
-                      strokeWidth: 0,
-                      borderRadius: 999,
-                    })
-                  }
-                >
-                  <Circle className="h-3.5 w-3.5" />
-                  Circle
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    addElement({
-                      type: 'line',
-                      name: 'Line',
-                      x: 100,
-                      y: 480,
-                      width: 480,
-                      height: 4,
-                      rotation: 0,
-                      opacity: 1,
-                      locked: false,
-                      hidden: false,
-                      fill: activeBrand?.primaryColor || '#1F2933',
-                      stroke: 'transparent',
-                      strokeWidth: 4,
-                      borderRadius: 0,
-                    })
-                  }
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                  Line
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    addElement({
-                      type: 'divider',
-                      name: 'Divider',
-                      x: 84,
-                      y: 560,
-                      width: project.width - 168,
-                      height: 3,
-                      rotation: 0,
-                      opacity: 0.4,
-                      locked: false,
-                      hidden: false,
-                      fill: activeBrand?.accentColor || '#2F5D50',
-                      stroke: 'transparent',
-                      strokeWidth: 3,
-                      borderRadius: 0,
-                    })
-                  }
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                  Divider
-                </Button>
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                Bentuk Tambahan &amp; SVG
-              </h3>
-              <div className="mt-2 grid grid-cols-2 gap-1.5">
-                {SHAPE_PRESETS.filter((p) => p.svg).map((preset) => (
-                  <Button
-                    key={preset.id}
-                    variant="outline"
-                    size="xs"
-                    className="justify-start"
-                    onClick={() =>
-                      addElement(
-                        buildShapeElement(project, preset.id, {
-                          fill: activeBrand?.accentColor || '#2F5D50',
-                        })
-                      )
-                    }
+          <div className="space-y-3.5">
+            {/* Search & Category Filter */}
+            <div className="space-y-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  value={elementQuery}
+                  onChange={(e) => setElementQuery(e.target.value)}
+                  placeholder="Cari elemen, bentuk, stiker..."
+                  className="h-8 w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] pl-8 pr-7 text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-color)] focus:outline-none"
+                />
+                {elementQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setElementQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
-                    {preset.label}
-                  </Button>
-                ))}
-                {SVG_PRESETS.map((svg) => (
-                  <Button
-                    key={svg.name}
-                    variant="outline"
-                    size="xs"
-                    className="justify-start"
-                    onClick={() =>
-                      addElement({
-                        type: 'svg',
-                        name: svg.name,
-                        svgContent: svg.svg,
-                        fill: activeBrand?.accentColor || '#2F5D50',
-                        x: 200,
-                        y: 260,
-                        width: 96,
-                        height: 96,
-                        rotation: 0,
-                        opacity: 1,
-                        locked: false,
-                        hidden: false,
-                      })
-                    }
-                  >
-                    {svg.name}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                Stiker Swipe &amp; CTA
-              </h3>
-              <div className="mt-2 grid grid-cols-1 gap-1.5">
-                {ENGAGEMENT_STICKERS.map((st) => (
-                  <Button
-                    key={st.id}
-                    variant="outline"
-                    size="xs"
-                    className="justify-between"
-                    onClick={() => {
-                      const pieces = buildEngagementSticker(
-                        project,
-                        st.id,
-                        {
-                          accent: activeBrand?.accentColor || '#2F5D50',
-                          ink: activeBrand?.primaryColor || '#1F2933',
-                          surface: '#F8F7F4',
-                        },
-                        project.deckBranding?.footerText || '@brand'
-                      );
-                      pieces.forEach((piece) => addElement(piece));
-                    }}
-                  >
-                    <span>{st.label}</span>
-                    <span className="text-[10px] text-[var(--text-muted)]">{st.hint}</span>
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                Media & Brand
-              </h3>
-              <div className="mt-2 flex flex-col gap-1.5">
-                <label className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-color)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer">
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  <span>Upload & Insert Image</span>
-                  <input type="file" accept="image/*" className="sr-only" onChange={handleUploadImage} />
-                </label>
-                {activeBrand?.logoDataUrl ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      addElement({
-                        type: 'logo',
-                        name: `${activeBrand.name} Logo`,
-                        src: activeBrand.logoDataUrl!,
-                        x: 84,
-                        y: 64,
-                        width: 140,
-                        height: 60,
-                        rotation: 0,
-                        opacity: 1,
-                        locked: false,
-                        hidden: false,
-                        fit: 'contain',
-                        borderRadius: 0,
-                      })
-                    }
-                  >
-                    Insert Brand Logo
-                  </Button>
+                    <X className="h-3 w-3" />
+                  </button>
                 ) : null}
               </div>
+
+              <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--surface-secondary)] p-1">
+                {(
+                  [
+                    ['all', 'Semua'],
+                    ['text', 'Teks'],
+                    ['shapes', 'Bentuk'],
+                    ['stickers', 'Stiker'],
+                  ] as const
+                ).map(([cat, label]) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setElementCategory(cat)}
+                    className={cn(
+                      'rounded-lg py-1 text-[10.5px] font-medium transition-colors cursor-pointer',
+                      elementCategory === cat
+                        ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            {/* Typography — Compact 3-Card Visual Strip */}
+            {(elementCategory === 'all' || elementCategory === 'text') &&
+            (!elementQuery.trim() ||
+              /teks|text|heading|headline|body|paragraf|paragraph|label|kicker/i.test(elementQuery)) ? (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Tipografi
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addElement({
+                        type: 'heading',
+                        name: 'Heading',
+                        text: 'Bold Editorial Headline',
+                        x: 84,
+                        y: 160,
+                        width: project.width - 168,
+                        height: 120,
+                        rotation: 0,
+                        opacity: 1,
+                        locked: false,
+                        hidden: false,
+                        fontFamily: activeBrand?.headingFont || 'Playfair Display',
+                        fontSize: 64,
+                        fontWeight: 700,
+                        italic: false,
+                        underline: false,
+                        textAlign: 'left',
+                        lineHeight: 1.15,
+                        letterSpacing: 0,
+                        color: activeBrand?.primaryColor || '#1F2933',
+                        textTransform: 'none',
+                      })
+                    }
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 py-2.5 px-1.5 hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                  >
+                    <span className="text-base font-bold leading-none text-[var(--text-primary)]">
+                      Aa
+                    </span>
+                    <span className="text-[10px] font-medium text-[var(--text-secondary)]">
+                      Heading
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addElement({
+                        type: 'paragraph',
+                        name: 'Paragraph',
+                        text: 'Add clear supporting copy here so readers understand the core takeaway quickly.',
+                        x: 84,
+                        y: 340,
+                        width: project.width - 168,
+                        height: 160,
+                        rotation: 0,
+                        opacity: 1,
+                        locked: false,
+                        hidden: false,
+                        fontFamily: activeBrand?.bodyFont || 'Plus Jakarta Sans',
+                        fontSize: 32,
+                        fontWeight: 400,
+                        italic: false,
+                        underline: false,
+                        textAlign: 'left',
+                        lineHeight: 1.45,
+                        letterSpacing: 0,
+                        color: '#52606D',
+                        textTransform: 'none',
+                      })
+                    }
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 py-2.5 px-1.5 hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                  >
+                    <Type className="h-4 w-4 text-[var(--text-primary)]" />
+                    <span className="text-[10px] font-medium text-[var(--text-secondary)]">
+                      Body
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addElement({
+                        type: 'text',
+                        name: 'Text Label',
+                        text: 'KICKER OR TAG',
+                        x: 84,
+                        y: 100,
+                        width: 360,
+                        height: 44,
+                        rotation: 0,
+                        opacity: 1,
+                        locked: false,
+                        hidden: false,
+                        fontFamily: activeBrand?.bodyFont || 'Plus Jakarta Sans',
+                        fontSize: 22,
+                        fontWeight: 700,
+                        italic: false,
+                        underline: false,
+                        textAlign: 'left',
+                        lineHeight: 1.2,
+                        letterSpacing: 140,
+                        color: activeBrand?.accentColor || '#2F5D50',
+                        textTransform: 'uppercase',
+                      })
+                    }
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 py-2.5 px-1.5 hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                  >
+                    <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[var(--accent-color)]">
+                      TAG
+                    </span>
+                    <span className="text-[10px] font-medium text-[var(--text-secondary)]">
+                      Label
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Shapes & SVG — Visual 4-Column Tile Grid */}
+            {elementCategory === 'all' || elementCategory === 'shapes' ? (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Bentuk &amp; Ikon
+                </p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(!elementQuery.trim() || /kotak|rect|square/i.test(elementQuery)) ? (
+                    <button
+                      type="button"
+                      title="Rectangle"
+                      onClick={() =>
+                        addElement({
+                          type: 'rect',
+                          name: 'Rectangle',
+                          x: 160,
+                          y: 260,
+                          width: 360,
+                          height: 200,
+                          rotation: 0,
+                          opacity: 1,
+                          locked: false,
+                          hidden: false,
+                          fill: activeBrand?.accentColor || '#2F5D50',
+                          stroke: 'transparent',
+                          strokeWidth: 0,
+                          borderRadius: 20,
+                        })
+                      }
+                      className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-1 hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                    >
+                      <Square className="h-4 w-4 text-[var(--text-primary)]" />
+                      <span className="max-w-full truncate text-[9px] text-[var(--text-secondary)]">
+                        Kotak
+                      </span>
+                    </button>
+                  ) : null}
+
+                  {(!elementQuery.trim() || /lingkaran|circle|bulat/i.test(elementQuery)) ? (
+                    <button
+                      type="button"
+                      title="Circle"
+                      onClick={() =>
+                        addElement({
+                          type: 'circle',
+                          name: 'Circle',
+                          x: 240,
+                          y: 280,
+                          width: 180,
+                          height: 180,
+                          rotation: 0,
+                          opacity: 1,
+                          locked: false,
+                          hidden: false,
+                          fill: activeBrand?.accentColor || '#2F5D50',
+                          stroke: 'transparent',
+                          strokeWidth: 0,
+                          borderRadius: 999,
+                        })
+                      }
+                      className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-1 hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                    >
+                      <Circle className="h-4 w-4 text-[var(--text-primary)]" />
+                      <span className="max-w-full truncate text-[9px] text-[var(--text-secondary)]">
+                        Bulat
+                      </span>
+                    </button>
+                  ) : null}
+
+                  {(!elementQuery.trim() || /garis|line/i.test(elementQuery)) ? (
+                    <button
+                      type="button"
+                      title="Line"
+                      onClick={() =>
+                        addElement({
+                          type: 'line',
+                          name: 'Line',
+                          x: 100,
+                          y: 480,
+                          width: 480,
+                          height: 4,
+                          rotation: 0,
+                          opacity: 1,
+                          locked: false,
+                          hidden: false,
+                          fill: activeBrand?.primaryColor || '#1F2933',
+                          stroke: 'transparent',
+                          strokeWidth: 4,
+                          borderRadius: 0,
+                        })
+                      }
+                      className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-1 hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                    >
+                      <Minus className="h-4 w-4 text-[var(--text-primary)]" />
+                      <span className="max-w-full truncate text-[9px] text-[var(--text-secondary)]">
+                        Garis
+                      </span>
+                    </button>
+                  ) : null}
+
+                  {(!elementQuery.trim() || /divider|pemisah/i.test(elementQuery)) ? (
+                    <button
+                      type="button"
+                      title="Divider"
+                      onClick={() =>
+                        addElement({
+                          type: 'divider',
+                          name: 'Divider',
+                          x: 84,
+                          y: 560,
+                          width: project.width - 168,
+                          height: 3,
+                          rotation: 0,
+                          opacity: 0.4,
+                          locked: false,
+                          hidden: false,
+                          fill: activeBrand?.accentColor || '#2F5D50',
+                          stroke: 'transparent',
+                          strokeWidth: 3,
+                          borderRadius: 0,
+                        })
+                      }
+                      className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-1 hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                    >
+                      <Minus className="h-4 w-4 opacity-50 text-[var(--text-primary)]" />
+                      <span className="max-w-full truncate text-[9px] text-[var(--text-secondary)]">
+                        Divider
+                      </span>
+                    </button>
+                  ) : null}
+
+                  {SHAPE_PRESETS.filter(
+                    (p) =>
+                      p.svg &&
+                      (!elementQuery.trim() ||
+                        p.label.toLowerCase().includes(elementQuery.toLowerCase()))
+                  ).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      title={preset.label}
+                      onClick={() =>
+                        addElement(
+                          buildShapeElement(project, preset.id, {
+                            fill: activeBrand?.accentColor || '#2F5D50',
+                          })
+                        )
+                      }
+                      className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-1 text-[var(--text-primary)] hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                    >
+                      <span
+                        className="h-4 w-4 [&>svg]:h-full [&>svg]:w-full"
+                        dangerouslySetInnerHTML={{ __html: preset.svg! }}
+                      />
+                      <span className="max-w-full truncate text-[9px] text-[var(--text-secondary)]">
+                        {preset.label}
+                      </span>
+                    </button>
+                  ))}
+
+                  {SVG_PRESETS.filter(
+                    (s) =>
+                      !elementQuery.trim() ||
+                      s.name.toLowerCase().includes(elementQuery.toLowerCase())
+                  ).map((svg) => (
+                    <button
+                      key={svg.name}
+                      type="button"
+                      title={svg.name}
+                      onClick={() =>
+                        addElement({
+                          type: 'svg',
+                          name: svg.name,
+                          svgContent: svg.svg,
+                          fill: activeBrand?.accentColor || '#2F5D50',
+                          x: 200,
+                          y: 260,
+                          width: 96,
+                          height: 96,
+                          rotation: 0,
+                          opacity: 1,
+                          locked: false,
+                          hidden: false,
+                        })
+                      }
+                      className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-1 text-[var(--text-primary)] hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                    >
+                      <span
+                        className="h-4 w-4 [&>svg]:h-full [&>svg]:w-full"
+                        dangerouslySetInnerHTML={{ __html: svg.svg }}
+                      />
+                      <span className="max-w-full truncate text-[9px] text-[var(--text-secondary)]">
+                        {svg.name.split(' ')[0]}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Stiker Swipe & CTA — Compact 2-Column Pill Grid */}
+            {elementCategory === 'all' || elementCategory === 'stickers' ? (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Stiker Swipe &amp; CTA
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ENGAGEMENT_STICKERS.filter(
+                    (st) =>
+                      !elementQuery.trim() ||
+                      st.label.toLowerCase().includes(elementQuery.toLowerCase()) ||
+                      st.hint.toLowerCase().includes(elementQuery.toLowerCase())
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      title={st.hint}
+                      onClick={() => {
+                        const pieces = buildEngagementSticker(
+                          project,
+                          st.id,
+                          {
+                            accent: activeBrand?.accentColor || '#2F5D50',
+                            ink: activeBrand?.primaryColor || '#1F2933',
+                            surface: '#F8F7F4',
+                          },
+                          project.deckBranding?.footerText || '@brand'
+                        );
+                        pieces.forEach((piece) => addElement(piece));
+                      }}
+                      className="flex flex-col items-start gap-0.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 px-2.5 py-2 text-left hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer"
+                    >
+                      <span className="w-full truncate text-[11px] font-semibold text-[var(--text-primary)]">
+                        {st.label}
+                      </span>
+                      <span className="w-full truncate text-[9.5px] text-[var(--text-muted)]">
+                        {st.hint}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Media & Brand */}
+            {elementCategory === 'all' ? (
+              <div className="space-y-1.5 pt-0.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Media &amp; Brand
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <label className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--surface-secondary)]/40 px-3 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] hover:bg-[var(--surface-primary)] transition-colors cursor-pointer">
+                    <ImagePlus className="h-3.5 w-3.5 text-[var(--accent-color)]" />
+                    <span>Upload &amp; Sisipkan Gambar</span>
+                    <input type="file" accept="image/*" className="sr-only" onChange={handleUploadImage} />
+                  </label>
+                  {activeBrand?.logoDataUrl ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        addElement({
+                          type: 'logo',
+                          name: `${activeBrand.name} Logo`,
+                          src: activeBrand.logoDataUrl!,
+                          x: 84,
+                          y: 64,
+                          width: 140,
+                          height: 60,
+                          rotation: 0,
+                          opacity: 1,
+                          locked: false,
+                          hidden: false,
+                          fit: 'contain',
+                          borderRadius: 0,
+                        })
+                      }
+                    >
+                      Insert Brand Logo
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
