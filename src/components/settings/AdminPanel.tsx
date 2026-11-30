@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   Check,
   Copy,
   Eye,
   ImagePlus,
+  Images,
   Key,
   Link2,
   Loader2,
@@ -52,6 +55,16 @@ import {
   type AnnouncementItem,
   type WhatsNewBroadcastConfig,
 } from '@/services/admin/announcementService';
+import {
+  deleteLoginShowcaseImage,
+  fetchPublicLoginModalConfig,
+  loadLocalLoginModalConfig,
+  saveLoginModalConfig,
+  uploadLoginShowcaseImage,
+  type LoginModalShowcaseConfig,
+  type LoginShowcaseSlide,
+} from '@/services/admin/loginModalConfigService';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { cn } from '@/utils/cn';
 
@@ -86,11 +99,91 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
   const [savingBroadcast, setSavingBroadcast] = useState(false);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
 
+  // Login Modal Showcase state
+  const [loginShowcase, setLoginShowcase] = useState<LoginModalShowcaseConfig>(() =>
+    loadLocalLoginModalConfig()
+  );
+  const [uploadingLoginSlide, setUploadingLoginSlide] = useState(false);
+  const [savingLoginShowcase, setSavingLoginShowcase] = useState(false);
+
   useEffect(() => {
     void fetchAdminAnnouncementConfig().then((remote) => {
       setBroadcastConfig(remote);
     });
+    void fetchPublicLoginModalConfig().then((remote) => {
+      setLoginShowcase(remote);
+    });
   }, []);
+
+  const handleUploadLoginShowcaseFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingLoginSlide(true);
+    try {
+      const uploadedSlides: LoginShowcaseSlide[] = [];
+      for (const file of Array.from(files)) {
+        const slide = await uploadLoginShowcaseImage(file);
+        uploadedSlides.push(slide);
+      }
+      setLoginShowcase((prev) => ({
+        ...prev,
+        mode: prev.slides.length + uploadedSlides.length > 1 ? 'slideshow' : prev.mode,
+        slides: [...prev.slides, ...uploadedSlides],
+      }));
+      pushToast({
+        title: `${uploadedSlides.length} gambar diunggah`,
+        description: 'Klik "Simpan Tampilan Login" agar tampil ke semua user.',
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal mengunggah foto modal login',
+        description: err instanceof Error ? err.message : 'Periksa format atau koneksi Anda.',
+        variant: 'error',
+      });
+    } finally {
+      setUploadingLoginSlide(false);
+    }
+  };
+
+  const handleRemoveLoginSlide = async (slide: LoginShowcaseSlide) => {
+    if (slide.imageStoragePath) {
+      await deleteLoginShowcaseImage(slide.imageStoragePath);
+    }
+    setLoginShowcase((prev) => ({
+      ...prev,
+      slides: prev.slides.filter((s) => s.id !== slide.id),
+    }));
+  };
+
+  const handleMoveLoginSlide = (idx: number, dir: -1 | 1) => {
+    setLoginShowcase((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.slides.length) return prev;
+      const next = [...prev.slides];
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return { ...prev, slides: next };
+    });
+  };
+
+  const handleSaveLoginShowcase = async () => {
+    if (savingLoginShowcase) return;
+    setSavingLoginShowcase(true);
+    try {
+      const res = await saveLoginModalConfig(loginShowcase);
+      setLoginShowcase(res.config);
+      pushToast({
+        title: res.cloudSynced
+          ? 'Tampilan Modal Login disimpan & tersinkron cloud!'
+          : 'Tampilan Modal Login disimpan (lokal browser ini)',
+        description: res.cloudSynced
+          ? 'Foto/slideshow akan muncul untuk semua user.'
+          : res.cloudError || 'Jalankan SQL Migration 018 agar tersinkron lintas browser.',
+        variant: res.cloudSynced ? 'success' : 'warning',
+      });
+    } finally {
+      setSavingLoginShowcase(false);
+    }
+  };
 
   const updateBroadcastItem = (itemId: string, patch: Partial<AnnouncementItem>) => {
     setBroadcastConfig((prev) => ({
@@ -823,6 +916,236 @@ export function AdminPanel({ onLoggedOut }: { onLoggedOut?: () => void }) {
             <span>Tambah Item Pengumuman / Fitur</span>
           </Button>
         </div>
+      </section>
+
+      {/* Login Modal Showcase Media Manager (Single Photo / Slideshow) */}
+      <section className="space-y-3 border-t border-[var(--border-color)] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <Images className="mt-0.5 h-4 w-4 shrink-0 text-[var(--editorial-highlight)]" />
+            <div>
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                Tampilan Modal Login (Foto &amp; Slideshow)
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Atur foto satuan atau slideshow panel kiri pada popup Login Google.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                useAuthStore.getState().openAuthModal('Preview tampilan Modal Login Admin')
+              }
+            >
+              <Eye className="h-3 w-3" />
+              <span>Preview Modal</span>
+            </Button>
+            <Button
+              size="xs"
+              variant="primary"
+              disabled={savingLoginShowcase}
+              onClick={() => void handleSaveLoginShowcase()}
+            >
+              {savingLoginShowcase ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Check className="h-3 w-3" />
+              )}
+              <span>Simpan Tampilan Login</span>
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-3">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">Mode:</span>
+            {(['single', 'slideshow'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setLoginShowcase((prev) => ({ ...prev, mode: m }))}
+                className={cn(
+                  'rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer',
+                  loginShowcase.mode === m
+                    ? 'border-[var(--editorial-highlight)] bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                    : 'border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-secondary)]'
+                )}
+              >
+                {m === 'single' ? 'Foto Satuan' : 'Slideshow'}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {loginShowcase.mode === 'slideshow' ? (
+              <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                <span>Interval:</span>
+                <select
+                  aria-label="Interval slideshow login"
+                  value={String(loginShowcase.intervalSeconds)}
+                  onChange={(e) =>
+                    setLoginShowcase((prev) => ({
+                      ...prev,
+                      intervalSeconds: Number(e.target.value) || 4,
+                    }))
+                  }
+                  className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                >
+                  {[3, 4, 6, 8, 10].map((sec) => (
+                    <option key={sec} value={String(sec)}>
+                      {sec} detik
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]">
+              {uploadingLoginSlide ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ImagePlus className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+              )}
+              <span>{uploadingLoginSlide ? 'Mengunggah...' : 'Upload Foto'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                disabled={uploadingLoginSlide}
+                onChange={(e) => {
+                  const files = e.target.files;
+                  void handleUploadLoginShowcaseFiles(files).then(() => {
+                    e.target.value = '';
+                  });
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Uploaded Showcase Slides List */}
+        {loginShowcase.slides.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[var(--border-color)] p-3 text-center text-[11px] text-[var(--text-muted)]">
+            Belum ada foto diunggah — modal login saat ini menampilkan latar gradasi Cozel default.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {loginShowcase.slides.map((slide, idx) => (
+              <div
+                key={slide.id}
+                className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5"
+              >
+                <img
+                  src={slide.imageUrl}
+                  alt={slide.caption || `Foto Login ${idx + 1}`}
+                  className="h-14 w-20 shrink-0 rounded-lg border border-[var(--border-color)] object-cover"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+                      {loginShowcase.mode === 'single' && idx === 0
+                        ? 'Foto Utama Aktif'
+                        : `Slide #${idx + 1}`}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Naikkan slide ${idx + 1}`}
+                        disabled={idx === 0}
+                        onClick={() => handleMoveLoginSlide(idx, -1)}
+                        className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Turunkan slide ${idx + 1}`}
+                        disabled={idx === loginShowcase.slides.length - 1}
+                        onClick={() => handleMoveLoginSlide(idx, 1)}
+                        className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Hapus slide ${idx + 1}`}
+                        onClick={() => void handleRemoveLoginSlide(slide)}
+                        className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 text-[var(--danger-color)] hover:bg-red-500/10 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={slide.caption || ''}
+                    onChange={(e) =>
+                      setLoginShowcase((prev) => ({
+                        ...prev,
+                        slides: prev.slides.map((s) =>
+                          s.id === slide.id ? { ...s, caption: e.target.value } : s
+                        ),
+                      }))
+                    }
+                    placeholder="Caption opsional untuk foto ini..."
+                    className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px]"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <details className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/50 p-2.5">
+          <summary className="cursor-pointer text-[11px] font-medium text-[var(--text-secondary)]">
+            Kustomisasi Teks Overlay Showcase Login
+          </summary>
+          <div className="mt-2.5 space-y-2">
+            <input
+              type="text"
+              value={loginShowcase.headline}
+              onChange={(e) =>
+                setLoginShowcase((prev) => ({ ...prev, headline: e.target.value }))
+              }
+              placeholder="Headline panel kiri"
+              className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
+            />
+            <textarea
+              rows={2}
+              value={loginShowcase.subtitle}
+              onChange={(e) =>
+                setLoginShowcase((prev) => ({ ...prev, subtitle: e.target.value }))
+              }
+              placeholder="Subjudul default di bawah headline"
+              className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
+            />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                type="text"
+                value={loginShowcase.badgeTitle}
+                onChange={(e) =>
+                  setLoginShowcase((prev) => ({ ...prev, badgeTitle: e.target.value }))
+                }
+                placeholder="Judul badge kaca bawah"
+                className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="text"
+                value={loginShowcase.badgeSubtitle}
+                onChange={(e) =>
+                  setLoginShowcase((prev) => ({ ...prev, badgeSubtitle: e.target.value }))
+                }
+                placeholder="Subteks badge kaca bawah"
+                className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
+              />
+            </div>
+          </div>
+        </details>
       </section>
     </div>
   );

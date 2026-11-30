@@ -20,7 +20,7 @@ export function AuthModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Masuk dengan Google"
@@ -28,13 +28,9 @@ export function AuthModal() {
         if (e.target === e.currentTarget) closeAuthModal();
       }}
     >
-      <GoogleAuthCard
-        reason={
-          reason ||
-          'Masuk dengan Google untuk menyimpan deck ke workspace, membuka editor, atau mengekspor hasil carousel.'
-        }
-        onClose={closeAuthModal}
-      />
+      <div className="my-auto w-full max-w-4xl">
+        <GoogleAuthCard reason={reason || undefined} onClose={closeAuthModal} />
+      </div>
     </div>
   );
 }

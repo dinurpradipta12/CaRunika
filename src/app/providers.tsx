@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AuthModal } from '@/components/auth/AuthModal';
+import { AuthSplashOverlay } from '@/components/auth/AuthSplashOverlay';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { EarlyAccessGate } from '@/components/modals/EarlyAccessGate';
 import { SetupTutorialModal } from '@/components/modals/SetupTutorialModal';
@@ -53,6 +54,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <SetupTutorialModal />
           <EarlyAccessGate />
           <AuthModal />
+          <AuthSplashOverlay />
         </>
       ) : null}
       <ToastContainer />

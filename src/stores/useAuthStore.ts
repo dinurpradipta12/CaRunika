@@ -18,6 +18,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 
 export type AuthStatus = 'loading' | 'guest' | 'authenticated';
+export type AuthSplashPhase = 'idle' | 'redirecting' | 'authenticating';
 
 export interface AuthUserProfile {
   uid: string;
@@ -31,6 +32,7 @@ export interface AuthState {
   user: AuthUserProfile | null;
   initialized: boolean;
   syncingCloud: boolean;
+  splashPhase: AuthSplashPhase;
   lastCloudSyncAt: string | null;
   authModalOpen: boolean;
   authModalReason: string | null;
@@ -43,6 +45,45 @@ export interface AuthState {
   loginWithGoogle: (redirectPath?: string) => Promise<boolean>;
   syncNow: () => Promise<void>;
   logout: () => Promise<void>;
+}
+
+const OAUTH_SPLASH_KEY = 'cozel_oauth_splash_pending';
+
+function markPendingOAuthReturn(): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    window.sessionStorage.setItem(OAUTH_SPLASH_KEY, String(Date.now()));
+  } catch {
+    // ignore
+  }
+}
+
+function clearPendingOAuthReturn(): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    window.sessionStorage.removeItem(OAUTH_SPLASH_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function hasPendingOAuthReturn(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage?.getItem(OAUTH_SPLASH_KEY);
+    if (raw) {
+      const ts = Number(raw);
+      if (Number.isFinite(ts) && Date.now() - ts < 5 * 60 * 1000) {
+        return true;
+      }
+      clearPendingOAuthReturn();
+    }
+    const search = window.location?.search || '';
+    const hash = window.location?.hash || '';
+    return /[?&]code=/.test(search) || /access_token=/.test(hash);
+  } catch {
+    return false;
+  }
 }
 
 let authSubscriptionCleanup: (() => void) | null = null;
@@ -83,6 +124,8 @@ async function hydrateAuthenticatedAccount(
   user: User,
   set: (partial: Partial<AuthState>) => void
 ): Promise<void> {
+  const showSplash = hasPendingOAuthReturn();
+  const startedAt = Date.now();
   const profile = mapSupabaseUserProfile(user);
   const ownerWorkspaceId = `sb_${user.id}`;
 
@@ -98,6 +141,7 @@ async function hydrateAuthenticatedAccount(
     authModalReason: null,
     authError: null,
     syncingCloud: true,
+    ...(showSplash ? { splashPhase: 'authenticating' as const } : {}),
   });
 
   try {
@@ -124,13 +168,24 @@ async function hydrateAuthenticatedAccount(
       useProjectsStore.getState().loadProjects(),
     ]);
 
+    if (showSplash && import.meta.env.MODE !== 'test') {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 1100) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 1100 - elapsed));
+      }
+    }
+
+    clearPendingOAuthReturn();
     set({
       syncingCloud: false,
+      splashPhase: 'idle',
       lastCloudSyncAt: new Date().toISOString(),
     });
   } catch (err) {
+    clearPendingOAuthReturn();
     set({
       syncingCloud: false,
+      splashPhase: 'idle',
       authError:
         err instanceof Error ? err.message : 'Gagal menyinkronkan data akun ke cloud.',
     });
@@ -142,6 +197,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   initialized: false,
   syncingCloud: false,
+  splashPhase: hasPendingOAuthReturn() ? 'authenticating' : 'idle',
   lastCloudSyncAt: null,
   authModalOpen: false,
   authModalReason: null,
@@ -150,13 +206,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   initAuth: async () => {
     if (!isSupabaseConfigured()) {
-      set({ status: 'guest', user: null, initialized: true });
+      clearPendingOAuthReturn();
+      set({ status: 'guest', user: null, initialized: true, splashPhase: 'idle' });
       return;
     }
 
     const client = getSupabaseClient();
     if (!client) {
-      set({ status: 'guest', user: null, initialized: true });
+      clearPendingOAuthReturn();
+      set({ status: 'guest', user: null, initialized: true, splashPhase: 'idle' });
       return;
     }
 
@@ -168,22 +226,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             lastSyncedUid = nextUser.id;
             void hydrateAuthenticatedAccount(nextUser, set);
           } else {
+            clearPendingOAuthReturn();
             set({
               status: 'authenticated',
               user: mapSupabaseUserProfile(nextUser),
               initialized: true,
               authModalOpen: false,
+              splashPhase: 'idle',
             });
           }
           return;
         }
 
         lastSyncedUid = null;
+        clearPendingOAuthReturn();
         set({
           status: 'guest',
           user: null,
           initialized: true,
           syncingCloud: false,
+          splashPhase: 'idle',
         });
       });
 
@@ -196,21 +258,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         lastSyncedUid = existingUser.id;
         await hydrateAuthenticatedAccount(existingUser, set);
       } else {
+        clearPendingOAuthReturn();
         set({
           status: 'authenticated',
           user: mapSupabaseUserProfile(existingUser),
           initialized: true,
+          splashPhase: 'idle',
         });
       }
       return;
     }
 
     lastSyncedUid = null;
+    clearPendingOAuthReturn();
     set({
       status: 'guest',
       user: null,
       initialized: true,
       syncingCloud: false,
+      splashPhase: 'idle',
     });
   },
 
@@ -229,7 +295,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }),
 
   loginWithGoogle: async (redirectPath) => {
-    set({ authError: null });
+    markPendingOAuthReturn();
+    set({
+      authError: null,
+      authModalOpen: false,
+      splashPhase: 'redirecting',
+    });
+
+    if (import.meta.env.MODE !== 'test') {
+      await new Promise<void>((resolve) => setTimeout(resolve, 260));
+    }
+
     const targetPath =
       redirectPath ||
       (typeof window !== 'undefined'
@@ -238,7 +314,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     const res = await signInWithGoogle(targetPath);
     if (!res.ok) {
+      clearPendingOAuthReturn();
       set({
+        splashPhase: 'idle',
+        authModalOpen: true,
         authError:
           res.error || 'Gagal memulai login Google. Pastikan provider Google aktif di Supabase.',
       });
@@ -270,6 +349,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     lastSyncedUid = null;
+    clearPendingOAuthReturn();
     await signOutSupabase();
     localPrefs.setWorkspaceUserId('');
     localPrefs.setLastProjectId('');
@@ -277,6 +357,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       status: 'guest',
       user: null,
       syncingCloud: false,
+      splashPhase: 'idle',
       authModalOpen: false,
       authModalReason: null,
       authError: null,

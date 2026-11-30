@@ -1,9 +1,15 @@
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AuthSplashOverlay } from '@/components/auth/AuthSplashOverlay';
+import { GoogleAuthCard } from '@/components/auth/GoogleAuthCard';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { TopBar } from '@/components/navigation/TopBar';
+import {
+  loadLocalLoginModalConfig,
+  saveLoginModalConfig,
+} from '@/services/admin/loginModalConfigService';
 import { clearAllLocalData, db } from '@/services/storage/db';
 import { migrateLegacyLocalDataToAccount } from '@/services/sync/syncEngine';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
@@ -202,5 +208,59 @@ describe('Google Auth, Guest Sandbox Gate, and Legacy Migration', () => {
     expect(screen.queryByText('Decks')).toBeNull();
     expect(screen.queryByText('Copy Prompt')).toBeNull();
     expect(screen.queryByRole('button', { name: /Workspace Settings/i })).toBeNull();
+  });
+
+  it('opens hidden AdminLoginModal when clicking the large Cozel logo on GoogleAuthCard', async () => {
+    const { container } = render(createElement(GoogleAuthCard));
+    const imgs = container.querySelectorAll('img');
+    expect(imgs.length).toBeGreaterThanOrEqual(2);
+
+    // Click the large Cozel logo in the right-hand login column
+    fireEvent.click(imgs[1]);
+    expect(await screen.findByText('Administrator Access')).toBeTruthy();
+  });
+
+  it('renders AuthSplashOverlay only during redirecting/authenticating phases with required message', () => {
+    useAuthStore.setState({ splashPhase: 'idle' });
+    const { rerender } = render(createElement(AuthSplashOverlay));
+    expect(screen.queryByText(/Menyiapkan pengalaman ngonten terbaik kamu/i)).toBeNull();
+
+    useAuthStore.setState({ splashPhase: 'redirecting' });
+    rerender(createElement(AuthSplashOverlay));
+    expect(screen.getByText(/Menyiapkan pengalaman ngonten terbaik kamu/i)).toBeTruthy();
+    expect(screen.getByText(/Mengarahkan ke akun Google kamu/i)).toBeTruthy();
+
+    useAuthStore.setState({ splashPhase: 'authenticating' });
+    rerender(createElement(AuthSplashOverlay));
+    expect(screen.getByText(/Menyiapkan pengalaman ngonten terbaik kamu/i)).toBeTruthy();
+    expect(screen.getByText(/Menyinkronkan workspace & brand kamu/i)).toBeTruthy();
+  });
+
+  it('persists single photo and slideshow login modal showcase settings locally', async () => {
+    const saved = await saveLoginModalConfig({
+      mode: 'slideshow',
+      intervalSeconds: 6,
+      headline: 'Judul Showcase Custom',
+      subtitle: 'Deskripsi showcase custom',
+      badgeTitle: 'CozeL Creator',
+      badgeSubtitle: 'Cross-device sync',
+      slides: [
+        { id: 's1', imageUrl: 'https://example.com/1.jpg', caption: 'Slide satu' },
+        { id: 's2', imageUrl: 'https://example.com/2.jpg', caption: 'Slide dua' },
+      ],
+      updatedAt: new Date().toISOString(),
+    });
+
+    expect(saved.config.mode).toBe('slideshow');
+    expect(saved.config.intervalSeconds).toBe(6);
+    expect(saved.config.slides).toHaveLength(2);
+
+    const reloaded = loadLocalLoginModalConfig();
+    expect(reloaded.mode).toBe('slideshow');
+    expect(reloaded.headline).toBe('Judul Showcase Custom');
+    expect(reloaded.slides.map((s) => s.imageUrl)).toEqual([
+      'https://example.com/1.jpg',
+      'https://example.com/2.jpg',
+    ]);
   });
 });
