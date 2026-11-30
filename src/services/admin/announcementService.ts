@@ -18,6 +18,8 @@ export interface AnnouncementItem {
   imageStoragePath?: string;
   ctaLabel?: string;
   ctaUrl?: string;
+  /** When false, item stays saved in Admin draft/history but is hidden from user Broadcast modal. */
+  visible?: boolean;
 }
 
 export interface WhatsNewBroadcastConfig {
@@ -79,7 +81,16 @@ export function createEmptyAnnouncementItem(): AnnouncementItem {
     imageStoragePath: '',
     ctaLabel: '',
     ctaUrl: '',
+    visible: true,
   };
+}
+
+export function getVisibleAnnouncementItems(items: AnnouncementItem[]): AnnouncementItem[] {
+  return items.filter(
+    (it) =>
+      it.visible !== false &&
+      Boolean(it.title.trim() || it.description.trim() || it.imageUrl?.trim())
+  );
 }
 
 export function getDefaultAnnouncementConfig(): WhatsNewBroadcastConfig {
@@ -125,6 +136,7 @@ function normalizeItems(raw: unknown): AnnouncementItem[] {
           typeof rec.imageStoragePath === 'string' ? rec.imageStoragePath : '',
         ctaLabel: typeof rec.ctaLabel === 'string' ? rec.ctaLabel : '',
         ctaUrl: typeof rec.ctaUrl === 'string' ? rec.ctaUrl : '',
+        visible: rec.visible !== false,
       };
     });
 }
@@ -241,7 +253,9 @@ export function markBroadcastDismissedForSession(broadcastId: string): void {
 }
 
 export function shouldShowAnnouncementToUser(config: WhatsNewBroadcastConfig | null): boolean {
-  if (!config || !config.isActive || config.items.length === 0) return false;
+  if (!config || !config.isActive || getVisibleAnnouncementItems(config.items).length === 0) {
+    return false;
+  }
   const bid = config.broadcastId?.trim();
   if (bid) {
     if (isBroadcastMuted(bid)) return false;
@@ -281,10 +295,22 @@ export function generateLatestReleaseAnnouncementDraft(
     title: "What's New in Cozel",
     subtitle:
       'Ringkasan pembaruan fitur & penyempurnaan terbaru di Cozel - Content System Management.',
-    versionTag: 'v2.7 • Update Terbaru',
+    versionTag: 'v2.8 • Update Terbaru',
     displayMode: existing?.displayMode || 'once_per_broadcast',
     updatedAt: nowIso,
     items: [
+      {
+        id: createId('wn'),
+        category: 'feature',
+        title: 'Login Google & Sinkronisasi Cloud Lintas Browser',
+        description:
+          'Masuk dengan akun Google agar seluruh deck, brand voice, papan ide, dan riwayat chat tersimpan privat serta otomatis sinkron antar laptop, tablet, dan browser.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: 'Kelola Workspace',
+        ctaUrl: '/',
+        visible: true,
+      },
       {
         id: createId('wn'),
         category: 'feature',
@@ -295,6 +321,7 @@ export function generateLatestReleaseAnnouncementDraft(
         imageStoragePath: '',
         ctaLabel: 'Coba di Create Hub',
         ctaUrl: '/',
+        visible: true,
       },
       {
         id: createId('wn'),
@@ -306,6 +333,7 @@ export function generateLatestReleaseAnnouncementDraft(
         imageStoragePath: '',
         ctaLabel: 'Buka Assistant',
         ctaUrl: '/',
+        visible: true,
       },
       {
         id: createId('wn'),
@@ -317,6 +345,43 @@ export function generateLatestReleaseAnnouncementDraft(
         imageStoragePath: '',
         ctaLabel: 'Lihat Content Ideation',
         ctaUrl: '/?mode=ideation',
+        visible: true,
+      },
+      {
+        id: createId('wn'),
+        category: 'feature',
+        title: 'Multi-Brand Switcher & Brand Voice Vault',
+        description:
+          'Pisahkan karakter suara AI, tone, produk, dan palet warna tiap brand atau klien — tinggal ganti dari dropdown Workspace di kiri atas.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: 'Kelola Brand',
+        ctaUrl: '/brands',
+        visible: true,
+      },
+      {
+        id: createId('wn'),
+        category: 'feature',
+        title: 'Content Pipeline & Link Review Klien',
+        description:
+          'Pantau progres konten dari Idea hingga Published dan kirim link review interaktif ke klien lengkap dengan komentar revisi per slide.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: 'Buka Pipeline',
+        ctaUrl: '/pipeline',
+        visible: true,
+      },
+      {
+        id: createId('wn'),
+        category: 'feature',
+        title: 'Reels Script Studio (Hook, Shot List & Teleprompter)',
+        description:
+          'Ubah materi atau topik menjadi skrip video pendek (Reels/TikTok/Shorts) dengan timing, visual cue, dan transisi antar adegan.',
+        imageUrl: '',
+        imageStoragePath: '',
+        ctaLabel: 'Buka Reels Studio',
+        ctaUrl: '/reels',
+        visible: true,
       },
       {
         id: createId('wn'),
@@ -328,6 +393,7 @@ export function generateLatestReleaseAnnouncementDraft(
         imageStoragePath: '',
         ctaLabel: '',
         ctaUrl: '',
+        visible: true,
       },
     ],
   };
@@ -575,10 +641,12 @@ export async function saveAndBroadcastAnnouncement(
 
 export function previewAnnouncementLocally(config: WhatsNewBroadcastConfig): void {
   if (typeof window === 'undefined') return;
+  const visibleItems = getVisibleAnnouncementItems(config.items);
   window.dispatchEvent(
     new CustomEvent(WHATS_NEW_PREVIEW_EVENT, {
       detail: {
         ...config,
+        items: visibleItems,
         isActive: true,
         broadcastId: config.broadcastId || `preview-${Date.now()}`,
       },

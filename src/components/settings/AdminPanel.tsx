@@ -47,6 +47,7 @@ import {
   deleteAnnouncementImage,
   fetchAdminAnnouncementConfig,
   generateLatestReleaseAnnouncementDraft,
+  getVisibleAnnouncementItems,
   loadLocalAnnouncementConfig,
   previewAnnouncementLocally,
   saveAndBroadcastAnnouncement,
@@ -115,6 +116,7 @@ export function AdminPanel({
   );
   const [savingBroadcast, setSavingBroadcast] = useState(false);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
+  const [broadcastFilter, setBroadcastFilter] = useState<'all' | 'selected'>('all');
 
   // Login Modal Showcase state
   const [loginShowcase, setLoginShowcase] = useState<LoginModalShowcaseConfig>(() =>
@@ -208,6 +210,26 @@ export function AdminPanel({
       items: prev.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)),
     }));
   };
+
+  const setAllBroadcastItemsVisible = (visible: boolean) => {
+    setBroadcastConfig((prev) => ({
+      ...prev,
+      items: prev.items.map((it) => ({ ...it, visible })),
+    }));
+  };
+
+  const handleMoveBroadcastItem = (idx: number, dir: -1 | 1) => {
+    setBroadcastConfig((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.items.length) return prev;
+      const next = [...prev.items];
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return { ...prev, items: next };
+    });
+  };
+
+  const visibleBroadcastItems = getVisibleAnnouncementItems(broadcastConfig.items);
+  const selectedBroadcastCount = visibleBroadcastItems.length;
 
   const handleUploadItemImage = async (item: AnnouncementItem, file: File) => {
     setUploadingItemId(item.id);
@@ -694,10 +716,12 @@ export function AdminPanel({
               size="xs"
               variant="secondary"
               onClick={() => {
+                setBroadcastFilter('all');
                 setBroadcastConfig((prev) => generateLatestReleaseAnnouncementDraft(prev));
                 pushToast({
                   title: 'Daftar update terbaru otomatis terisi',
-                  description: 'Silakan tambah gambar per item jika perlu, lalu klik Broadcast.',
+                  description:
+                    'Silakan centang fitur yang ingin ditampilkan ke user, lalu klik Preview atau Broadcast.',
                   variant: 'success',
                 });
               }}
@@ -709,7 +733,7 @@ export function AdminPanel({
               size="xs"
               variant="outline"
               onClick={() => previewAnnouncementLocally(broadcastConfig)}
-              disabled={broadcastConfig.items.length === 0}
+              disabled={selectedBroadcastCount === 0}
             >
               <Eye className="h-3.5 w-3.5" />
               <span>Preview Lokal</span>
@@ -728,7 +752,7 @@ export function AdminPanel({
             <Button
               size="xs"
               variant="primary"
-              disabled={savingBroadcast || broadcastConfig.items.length === 0}
+              disabled={savingBroadcast || selectedBroadcastCount === 0}
               onClick={() => void handleBroadcastAction(true)}
             >
               {savingBroadcast ? (
@@ -736,7 +760,11 @@ export function AdminPanel({
               ) : (
                 <Megaphone className="h-3.5 w-3.5" />
               )}
-              <span>{broadcastConfig.isActive ? 'Update Broadcast' : 'Broadcast Sekarang'}</span>
+              <span>
+                {broadcastConfig.isActive
+                  ? `Update Broadcast (${selectedBroadcastCount})`
+                  : `Broadcast Sekarang (${selectedBroadcastCount})`}
+              </span>
             </Button>
           </div>
         </div>
@@ -794,18 +822,125 @@ export function AdminPanel({
           className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs"
         />
 
+        {/* Selection Toolbar: Pick which features appear in user Broadcast */}
+        {broadcastConfig.items.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/70 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={selectedBroadcastCount > 0 ? 'success' : 'warning'}>
+                {selectedBroadcastCount} / {broadcastConfig.items.length} fitur tampil ke user
+              </Badge>
+
+              <div className="inline-flex items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setBroadcastFilter('all')}
+                  className={cn(
+                    'rounded-full px-2.5 py-0.5 font-medium transition cursor-pointer',
+                    broadcastFilter === 'all'
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  Semua ({broadcastConfig.items.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBroadcastFilter('selected')}
+                  className={cn(
+                    'rounded-full px-2.5 py-0.5 font-medium transition cursor-pointer',
+                    broadcastFilter === 'selected'
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  Dipilih Saja ({selectedBroadcastCount})
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={selectedBroadcastCount === broadcastConfig.items.length}
+                onClick={() => setAllBroadcastItemsVisible(true)}
+              >
+                <span>Pilih Semua</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={selectedBroadcastCount === 0}
+                onClick={() => setAllBroadcastItemsVisible(false)}
+              >
+                <span>Sembunyikan Semua</span>
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         {/* Dynamic Multi-Item List (Per Feature/Announcement + Individual Image) */}
         <div className="space-y-2.5">
-          {broadcastConfig.items.map((item, idx) => (
+          {broadcastConfig.items
+            .map((item, idx) => ({ item, idx }))
+            .filter(({ item }) => broadcastFilter === 'all' || item.visible !== false)
+            .map(({ item, idx }) => {
+              const isVisible = item.visible !== false;
+              return (
             <div
               key={item.id}
-              className="space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-3"
+              className={cn(
+                'space-y-2 rounded-2xl border p-3 transition-opacity',
+                isVisible
+                  ? 'border-[var(--border-color)] bg-[var(--surface-secondary)]'
+                  : 'border-dashed border-[var(--border-color)]/80 bg-[var(--surface-secondary)]/45 opacity-65'
+              )}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-[var(--text-primary)]">
-                  Item #{idx + 1}
-                </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                    Item #{idx + 1}
+                  </span>
+                  <label
+                    className={cn(
+                      'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors',
+                      isVisible
+                        ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                        : 'border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-muted)]'
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Tampilkan item ${idx + 1} di broadcast`}
+                      checked={isVisible}
+                      onChange={(e) =>
+                        updateBroadcastItem(item.id, { visible: e.target.checked })
+                      }
+                      className="h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
+                    />
+                    <span>{isVisible ? 'Tampil ke User' : 'Disembunyikan'}</span>
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={`Naikkan item ${idx + 1}`}
+                    disabled={idx === 0}
+                    onClick={() => handleMoveBroadcastItem(idx, -1)}
+                    className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 text-[var(--text-secondary)] disabled:opacity-35 cursor-pointer"
+                  >
+                    <ArrowUp className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Turunkan item ${idx + 1}`}
+                    disabled={idx === broadcastConfig.items.length - 1}
+                    onClick={() => handleMoveBroadcastItem(idx, 1)}
+                    className="rounded-md border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 text-[var(--text-secondary)] disabled:opacity-35 cursor-pointer"
+                  >
+                    <ArrowDown className="h-3 w-3" />
+                  </button>
                   <select
                     aria-label={`Kategori Item ${idx + 1}`}
                     value={item.category}
@@ -924,7 +1059,8 @@ export function AdminPanel({
                 />
               </div>
             </div>
-          ))}
+              );
+            })}
 
           <Button
             size="xs"

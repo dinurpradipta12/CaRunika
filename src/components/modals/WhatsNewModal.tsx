@@ -13,6 +13,7 @@ import { FormattedChatText } from '@/components/chat/ChatMessageContent';
 import {
   ANNOUNCEMENT_CATEGORY_META,
   fetchPublicActiveAnnouncement,
+  getVisibleAnnouncementItems,
   markBroadcastDismissedForSession,
   markBroadcastSeen,
   muteBroadcastPermanently,
@@ -81,7 +82,7 @@ export function WhatsNewModal() {
   useEffect(() => {
     const onPreview = (event: Event) => {
       const detail = (event as CustomEvent<WhatsNewBroadcastConfig>).detail;
-      if (!detail || !Array.isArray(detail.items) || detail.items.length === 0) return;
+      if (!detail || !Array.isArray(detail.items) || getVisibleAnnouncementItems(detail.items).length === 0) return;
       clearCloseTimer();
       setClosing(false);
       setConfig(detail);
@@ -116,10 +117,11 @@ export function WhatsNewModal() {
     };
   }, [onboardingCompleted, clearCloseTimer]);
 
-  if (!open || !config || config.items.length === 0) return null;
+  const visibleItems = config ? getVisibleAnnouncementItems(config.items) : [];
+  if (!open || !config || visibleItems.length === 0) return null;
 
-  const safeIdx = Math.min(activeIdx, config.items.length - 1);
-  const currentItem = config.items[safeIdx];
+  const safeIdx = Math.min(activeIdx, visibleItems.length - 1);
+  const currentItem = visibleItems[safeIdx];
   const catStyle = ANNOUNCEMENT_CATEGORY_META[currentItem.category] || ANNOUNCEMENT_CATEGORY_META.feature;
 
   const triggerClose = (options?: { muteForever?: boolean }) => {
@@ -220,9 +222,9 @@ export function WhatsNewModal() {
           {/* Clickable Sidebar Item List */}
           <div className="cs-scroller flex-1 space-y-1.5 overflow-y-auto p-2.5 max-h-40 md:max-h-none">
             <p className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Daftar Update ({config.items.length})
+              Daftar Update ({visibleItems.length})
             </p>
-            {config.items.map((item, idx) => {
+            {visibleItems.map((item, idx) => {
               const active = idx === safeIdx;
               const itemCat =
                 ANNOUNCEMENT_CATEGORY_META[item.category] || ANNOUNCEMENT_CATEGORY_META.feature;
@@ -326,7 +328,7 @@ export function WhatsNewModal() {
 
           {/* Card 2 Footer: Neat Single-Row Layout (No CTA Button) */}
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--surface-secondary)]/50 px-4 py-3">
-            {config.items.length > 1 ? (
+            {visibleItems.length > 1 ? (
               <div className="flex items-center gap-1">
                 <Button
                   size="xs"
@@ -338,14 +340,14 @@ export function WhatsNewModal() {
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </Button>
                 <span className="px-1.5 font-mono text-[11px] font-semibold text-[var(--text-muted)] whitespace-nowrap">
-                  {safeIdx + 1} / {config.items.length}
+                  {safeIdx + 1} / {visibleItems.length}
                 </span>
                 <Button
                   size="xs"
                   variant="outline"
                   aria-label="Item berikutnya"
-                  disabled={safeIdx >= config.items.length - 1 || closing}
-                  onClick={() => setActiveIdx((i) => Math.min(config.items.length - 1, i + 1))}
+                  disabled={safeIdx >= visibleItems.length - 1 || closing}
+                  onClick={() => setActiveIdx((i) => Math.min(visibleItems.length - 1, i + 1))}
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                 </Button>
