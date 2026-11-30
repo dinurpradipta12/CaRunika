@@ -245,13 +245,6 @@ export default function CarouselEditorPage({
         onToggleLeftPanel={() => setShowLeftPanel((v) => !v)}
         showRightPanel={showRightPanel}
         onToggleRightPanel={() => setShowRightPanel((v) => !v)}
-        toolMode={toolMode}
-        onChangeToolMode={setToolMode}
-        aiAssistActive={showLeftPanel && activeLeftTab === 'ai'}
-        onOpenAiAssist={() => {
-          setShowLeftPanel(true);
-          setActiveLeftTab('ai');
-        }}
         onOpenFullEditor={() => navigate(`/editor/${project.id}`)}
         onOpenPreview={() => setPreviewOpen(true)}
         onOpenExport={() => setExportOpen(true)}
@@ -263,13 +256,29 @@ export default function CarouselEditorPage({
         {showLeftPanel ? <LeftPanel compact={isEmbedded} /> : null}
         {isEmbedded ? (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <DockedCanvasToolstrip activeTool={toolMode} setActiveTool={setToolMode} />
+            <DockedCanvasToolstrip
+              activeTool={toolMode}
+              setActiveTool={setToolMode}
+              aiAssistActive={showLeftPanel && activeLeftTab === 'ai'}
+              onOpenAiAssist={() => {
+                setShowLeftPanel(true);
+                setActiveLeftTab('ai');
+              }}
+            />
             <FabricCanvasStage toolMode={toolMode} />
             <BottomSlideStrip />
           </div>
         ) : (
           <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <DockedCanvasToolstrip activeTool={toolMode} setActiveTool={setToolMode} />
+            <DockedCanvasToolstrip
+              activeTool={toolMode}
+              setActiveTool={setToolMode}
+              aiAssistActive={showLeftPanel && activeLeftTab === 'ai'}
+              onOpenAiAssist={() => {
+                setShowLeftPanel(true);
+                setActiveLeftTab('ai');
+              }}
+            />
             <FabricCanvasStage toolMode={toolMode} />
             <BottomSlideStrip />
           </main>

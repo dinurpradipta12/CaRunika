@@ -8,13 +8,19 @@ import {
   Hand,
   ImagePlus,
   Lock,
+  Magnet,
   MousePointer2,
   Palette,
+  Redo2,
   Scaling,
   Shapes,
+  Sparkles,
   Trash2,
   Type,
+  Undo2,
   Unlock,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import {
@@ -54,13 +60,26 @@ const QUICK_SWATCHES = [
 export function DockedCanvasToolstrip({
   activeTool,
   setActiveTool,
+  aiAssistActive = false,
+  onOpenAiAssist,
 }: {
   activeTool: CanvasToolMode;
   setActiveTool: (tool: CanvasToolMode) => void;
+  aiAssistActive?: boolean;
+  onOpenAiAssist?: () => void;
 }) {
   const project = useEditorStore((s) => s.project);
   const activeSlideIndex = useEditorStore((s) => s.activeSlideIndex);
   const selectedElementIds = useEditorStore((s) => s.selectedElementIds);
+  const zoom = useEditorStore((s) => s.zoom);
+  const history = useEditorStore((s) => s.history);
+  const showSafeZone = useEditorStore((s) => s.showSafeZone);
+  const snapToGuides = useEditorStore((s) => s.snapToGuides);
+  const setZoom = useEditorStore((s) => s.setZoom);
+  const toggleSafeZone = useEditorStore((s) => s.toggleSafeZone);
+  const toggleSnapToGuides = useEditorStore((s) => s.toggleSnapToGuides);
+  const undo = useEditorStore((s) => s.undo);
+  const redo = useEditorStore((s) => s.redo);
   const addElement = useEditorStore((s) => s.addElement);
   const updateElement = useEditorStore((s) => s.updateElement);
   const updateSlideProperties = useEditorStore((s) => s.updateSlideProperties);
@@ -159,6 +178,19 @@ export function DockedCanvasToolstrip({
     }
   };
 
+  const ZOOM_STEPS = [0.25, 0.35, 0.5, 0.75, 1, 1.25, 1.5];
+
+  const handleStepZoom = (direction: -1 | 1) => {
+    const currentNumeric = typeof zoom === 'number' ? zoom : 0.45;
+    if (direction > 0) {
+      const next = ZOOM_STEPS.find((s) => s > currentNumeric + 0.01);
+      setZoom(next ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]);
+    } else {
+      const prev = [...ZOOM_STEPS].reverse().find((s) => s < currentNumeric - 0.01);
+      setZoom(prev ?? ZOOM_STEPS[0]);
+    }
+  };
+
   const toolBtn = (active: boolean) =>
     cn(
       'inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors cursor-pointer cs-focus',
@@ -172,7 +204,7 @@ export function DockedCanvasToolstrip({
       ref={wrapRef}
       role="toolbar"
       aria-label="Canvas quick tools"
-      className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-color)] bg-[var(--surface-primary)]/95 px-3 py-1.5 backdrop-blur-xs"
+      className="relative z-20 flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-b border-[var(--border-color)] bg-[var(--surface-primary)]/95 px-3 py-1.5 backdrop-blur-xs"
     >
       <input
         ref={fileInputRef}
@@ -505,6 +537,102 @@ export function DockedCanvasToolstrip({
             </div>
           ) : null}
         </div>
+
+        <div className="mx-0.5 h-4 w-px bg-[var(--border-color)]" />
+
+        {/* Undo, Redo, Zoom, Snap (Magnet), Safe Zone & Cozel AI */}
+        <button
+          type="button"
+          disabled={history.past.length === 0}
+          onClick={undo}
+          title="Undo (Cmd/Ctrl+Z)"
+          aria-label="Undo"
+          className={cn(toolBtn(false), 'disabled:opacity-35')}
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={history.future.length === 0}
+          onClick={redo}
+          title="Redo (Cmd/Ctrl+Shift+Z)"
+          aria-label="Redo"
+          className={cn(toolBtn(false), 'disabled:opacity-35')}
+        >
+          <Redo2 className="h-3.5 w-3.5" />
+        </button>
+
+        <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-1 py-0.5">
+          <button
+            type="button"
+            onClick={() => handleStepZoom(-1)}
+            title="Zoom Out"
+            aria-label="Zoom Out"
+            className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <select
+            aria-label="Canvas Zoom"
+            value={String(zoom)}
+            onChange={(e) => setZoom(e.target.value === 'fit' ? 'fit' : Number(e.target.value))}
+            className="bg-transparent px-1 text-[11px] font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+          >
+            <option value="fit">Fit</option>
+            <option value="0.25">25%</option>
+            <option value="0.35">35%</option>
+            <option value="0.5">50%</option>
+            <option value="0.75">75%</option>
+            <option value="1">100%</option>
+            <option value="1.25">125%</option>
+            <option value="1.5">150%</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => handleStepZoom(1)}
+            title="Zoom In"
+            aria-label="Zoom In"
+            className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={toggleSnapToGuides}
+          title={snapToGuides ? 'Snap Guides Aktif' : 'Snap Guides Nonaktif'}
+          aria-label="Toggle Snap Guides"
+          className={toolBtn(snapToGuides)}
+        >
+          <Magnet className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleSafeZone}
+          title="Tampilkan Batas Aman Platform"
+          className={toolBtn(showSafeZone)}
+        >
+          <span>Safe Zone</span>
+        </button>
+
+        {onOpenAiAssist ? (
+          <button
+            type="button"
+            onClick={onOpenAiAssist}
+            title="Buka Cozel Editor Assistant"
+            className={cn(
+              'inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors cursor-pointer cs-focus',
+              aiAssistActive
+                ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                : 'bg-[var(--accent-soft)]/80 text-[var(--accent-color)] hover:bg-[var(--accent-soft)]'
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Cozel AI</span>
+          </button>
+        ) : null}
       </div>
 
       {/* Right: Contextual Quick Actions when Element Selected */}
