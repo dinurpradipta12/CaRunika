@@ -20,6 +20,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { InstagramIcon, LinkedInIcon, ThreadsIcon } from '@/components/common/PlatformIcons';
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import {
   deleteAnalyticsAudit,
   listSavedAnalyticsAudits,
@@ -32,6 +33,7 @@ import {
   runPrePublishContentAudit,
   SAMPLE_ACCOUNT_ANALYTICS_CSV,
 } from '@/services/analytics/contentAnalyticsEngine';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type {
@@ -96,6 +98,7 @@ export default function ContentAnalyticsPage() {
   const pushToast = useToastStore((s) => s.pushToast);
   const projects = useProjectsStore((s) => s.projects);
   const loadProjects = useProjectsStore((s) => s.loadProjects);
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
 
   const [activeTab, setActiveTab] = useState<AnalyticsTab>('post');
   const [savedAudits, setSavedAudits] = useState<SavedAnalyticsAuditRecord[]>([]);
@@ -158,12 +161,23 @@ export default function ContentAnalyticsPage() {
 
   useEffect(() => {
     void loadProjects();
-    void listSavedAnalyticsAudits().then(setSavedAudits);
   }, [loadProjects]);
 
+  useEffect(() => {
+    setAccountSummary(null);
+    setCsvRawText('');
+    setCsvWarnings([]);
+    setPrePublishResult(null);
+    setSelectedProjectId('');
+    void listSavedAnalyticsAudits(activeBrandId ?? null).then(setSavedAudits);
+  }, [activeBrandId]);
+
   const activeProjects = useMemo(
-    () => projects.filter((p) => p.status !== 'archived'),
-    [projects]
+    () =>
+      projects.filter(
+        (p) => p.status !== 'archived' && matchesActiveBrandScope(p.brandId, activeBrandId)
+      ),
+    [projects, activeBrandId]
   );
 
   const handleReadScreenshotFile = (file: File) => {
@@ -305,6 +319,7 @@ export default function ContentAnalyticsPage() {
       let saved: SavedAnalyticsAuditRecord | null = null;
       if (kind === 'post-audit' && postDiagnostic) {
         saved = await saveAnalyticsAudit({
+          brandId: activeBrandId ?? null,
           kind: 'post-audit',
           title: postMetrics.title.trim() || `Audit Post ${postMetrics.platform.toUpperCase()}`,
           platform: postMetrics.platform,
@@ -314,6 +329,7 @@ export default function ContentAnalyticsPage() {
         });
       } else if (kind === 'account-csv' && accountSummary && accountSummary.totalPosts > 0) {
         saved = await saveAnalyticsAudit({
+          brandId: activeBrandId ?? null,
           kind: 'account-csv',
           title: `Dashboard Akun (${accountSummary.totalPosts} post)`,
           platform: csvDefaultPlatform,
@@ -322,6 +338,7 @@ export default function ContentAnalyticsPage() {
         });
       } else if (kind === 'pre-publish' && prePublishResult) {
         saved = await saveAnalyticsAudit({
+          brandId: activeBrandId ?? null,
           kind: 'pre-publish',
           title: preTitle || 'Audit Pre-Publish',
           platform: prePlatform,

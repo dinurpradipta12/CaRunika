@@ -64,6 +64,7 @@ interface ProjectsState {
       reviewShareToken?: string;
     }
   ) => Promise<Project | null>;
+  moveProjectToBrand: (id: string, brand: Brand | null) => Promise<Project | null>;
   duplicateProject: (id: string) => Promise<Project | null>;
   archiveProject: (id: string) => Promise<void>;
   restoreProject: (id: string) => Promise<void>;
@@ -438,6 +439,33 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       },
       { silent: true }
     );
+  },
+
+  moveProjectToBrand: async (id, brand) => {
+    const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+    if (!existing) return null;
+
+    const updated = await get().saveProject(
+      {
+        ...existing,
+        brandId: brand ? brand.id : null,
+        brandSnapshot: brand ? { ...brand } : null,
+      },
+      { silent: true }
+    );
+
+    // Keep any matching Client Review Links aligned to the new brand scope
+    const links = await db.clientReviewLinks.where('projectId').equals(id).toArray();
+    for (const link of links) {
+      await db.clientReviewLinks.put({
+        ...link,
+        brandId: brand ? brand.id : null,
+        brandName: brand?.name,
+        updatedAt: updated.updatedAt,
+      });
+    }
+
+    return updated;
   },
 
   duplicateProject: async (id) => {

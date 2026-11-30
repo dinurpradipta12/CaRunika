@@ -1,3 +1,4 @@
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import {
@@ -55,7 +56,9 @@ async function pushVideoScriptToCloud(record: VideoScriptRecord): Promise<void> 
   }
 }
 
-export async function listVideoScripts(): Promise<VideoScriptRecord[]> {
+export async function listVideoScripts(
+  brandId?: string | null
+): Promise<VideoScriptRecord[]> {
   const activeOwnerId = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
   const localRows = await db.videoScripts.orderBy('updatedAt').reverse().toArray();
   const owned = localRows.filter((r) => isOwnedByActiveUser(r.ownerId, activeOwnerId));
@@ -110,9 +113,12 @@ export async function listVideoScripts(): Promise<VideoScriptRecord[]> {
               await db.videoScripts.put(rec);
             }
           }
-          return Array.from(merged.values()).sort(
+          const sorted = Array.from(merged.values()).sort(
             (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
           );
+          return brandId !== undefined
+            ? sorted.filter((item) => matchesActiveBrandScope(item.brandId, brandId))
+            : sorted;
         }
       }
     } catch {
@@ -120,7 +126,9 @@ export async function listVideoScripts(): Promise<VideoScriptRecord[]> {
     }
   }
 
-  return owned;
+  return brandId !== undefined
+    ? owned.filter((item) => matchesActiveBrandScope(item.brandId, brandId))
+    : owned;
 }
 
 export async function saveVideoScript(

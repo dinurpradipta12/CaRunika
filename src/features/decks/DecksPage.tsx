@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileEdit,
+  FolderInput,
   Link2,
   Paintbrush,
   Plus,
@@ -21,7 +22,9 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
+import { ModalDialog } from '@/components/modals/ModalDialog';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { executeExport } from '@/services/export/exportEngine';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -46,14 +49,15 @@ export default function DecksPage() {
   const archiveProject = useProjectsStore((s) => s.archiveProject);
   const restoreProject = useProjectsStore((s) => s.restoreProject);
   const deleteProject = useProjectsStore((s) => s.deleteProject);
+  const moveProjectToBrand = useProjectsStore((s) => s.moveProjectToBrand);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [tab, setTab] = useState<'active' | 'archived'>('active');
-  const [brandOnlyFilter, setBrandOnlyFilter] = useState(false);
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [copiedDeckId, setCopiedDeckId] = useState<string | null>(null);
   const [reviewProject, setReviewProject] = useState<Project | null>(null);
+  const [moveTargetDeck, setMoveTargetDeck] = useState<Project | null>(null);
 
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
 
@@ -61,9 +65,9 @@ export default function DecksPage() {
     const q = search.trim().toLowerCase();
     return projects
       .filter((p) => (tab === 'archived' ? p.status === 'archived' : p.status !== 'archived'))
-      .filter((p) => (brandOnlyFilter && activeBrand ? p.brandId === activeBrand.id : true))
+      .filter((p) => matchesActiveBrandScope(p.brandId, activeBrandId))
       .filter((p) => (q ? p.title.toLowerCase().includes(q) : true));
-  }, [projects, tab, search, brandOnlyFilter, activeBrand]);
+  }, [projects, tab, search, activeBrandId]);
 
   const { carouselDecks, threadsDecks, linkedinDecks } = useMemo(() => {
     const carousel: Project[] = [];
@@ -110,6 +114,15 @@ export default function DecksPage() {
 
   const renderSharedIconActions = (deck: Project) => (
     <>
+      <button
+        type="button"
+        aria-label={`Pindahkan ${deck.title} ke Brand`}
+        title="Pindahkan ke Brand / Personal"
+        onClick={() => setMoveTargetDeck(deck)}
+        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+      >
+        <FolderInput className="h-3.5 w-3.5" />
+      </button>
       <button
         type="button"
         aria-label={`Bagikan link review ${deck.title}`}
@@ -190,23 +203,13 @@ export default function DecksPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activeBrand ? (
-            <button
-              type="button"
-              onClick={() => setBrandOnlyFilter((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer transition-colors ${
-                brandOnlyFilter
-                  ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
-                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: activeBrand.accentColor }}
-              />
-              <span>{brandOnlyFilter ? `Brand: ${activeBrand.name}` : 'Semua Brand'}</span>
-            </button>
-          ) : null}
+          <Badge tone="neutral" className="gap-1.5">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: activeBrand?.accentColor || 'var(--text-muted)' }}
+            />
+            {activeBrand ? `Workspace: ${activeBrand.name}` : 'Personal Workspace'}
+          </Badge>
           <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-xs">
             {(['active', 'archived'] as const).map((t) => (
               <button
@@ -569,6 +572,91 @@ export default function DecksPage() {
         open={Boolean(reviewProject)}
         onClose={() => setReviewProject(null)}
       />
+
+      <ModalDialog
+        open={Boolean(moveTargetDeck)}
+        onClose={() => setMoveTargetDeck(null)}
+        title="Pindahkan Konten ke Workspace"
+        description={
+          moveTargetDeck
+            ? `Pilih tujuan workspace untuk "${moveTargetDeck.title}". Konten akan otomatis dipisahkan ke workspace tersebut.`
+            : undefined
+        }
+        maxWidthClass="w-full max-w-md"
+        footer={
+          <Button variant="secondary" onClick={() => setMoveTargetDeck(null)}>
+            Batal
+          </Button>
+        }
+      >
+        {moveTargetDeck ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                void moveProjectToBrand(moveTargetDeck.id, null).then(() => {
+                  pushToast({
+                    title: 'Dipindahkan ke Personal Workspace',
+                    description: moveTargetDeck.title,
+                    variant: 'success',
+                  });
+                  setMoveTargetDeck(null);
+                });
+              }}
+              className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--surface-secondary)] cursor-pointer ${
+                !moveTargetDeck.brandId
+                  ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)] font-semibold'
+                  : 'border-[var(--border-color)] bg-[var(--surface-primary)]'
+              }`}
+            >
+              <div>
+                <p className="font-semibold text-[var(--text-primary)]">Personal Workspace</p>
+                <p className="text-[11px] text-[var(--text-muted)]">Konten pribadi tanpa kunci brand</p>
+              </div>
+              {!moveTargetDeck.brandId ? <Check className="h-4 w-4 text-[var(--editorial-highlight)]" /> : null}
+            </button>
+
+            {brands.map((brand) => {
+              const isCurrent = moveTargetDeck.brandId === brand.id;
+              return (
+                <button
+                  key={brand.id}
+                  type="button"
+                  onClick={() => {
+                    void moveProjectToBrand(moveTargetDeck.id, brand).then(() => {
+                      pushToast({
+                        title: `Dipindahkan ke Brand: ${brand.name}`,
+                        description: moveTargetDeck.title,
+                        variant: 'success',
+                      });
+                      setMoveTargetDeck(null);
+                    });
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--surface-secondary)] cursor-pointer ${
+                    isCurrent
+                      ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)] font-semibold'
+                      : 'border-[var(--border-color)] bg-[var(--surface-primary)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full border border-black/15"
+                      style={{ backgroundColor: brand.accentColor }}
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[var(--text-primary)]">{brand.name}</p>
+                      <p className="truncate text-[11px] text-[var(--text-muted)]">
+                        {brand.handle || brand.niche || brand.targetAudience}
+                      </p>
+                    </div>
+                  </div>
+                  {isCurrent ? <Check className="h-4 w-4 text-[var(--editorial-highlight)]" /> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </ModalDialog>
     </div>
   );
 }

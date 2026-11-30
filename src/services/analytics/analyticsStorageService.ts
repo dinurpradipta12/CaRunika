@@ -1,3 +1,4 @@
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import { ensureAnonymousSession, getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
@@ -16,32 +17,39 @@ async function pushAuditToCloud(record: SavedAnalyticsAuditRecord, workspaceKey:
     const { user } = await ensureAnonymousSession();
     if (!client || !user) return;
 
-    await client.from('content_analytics_audits').upsert(
-      {
-        id: record.id,
-        owner_id: user.id,
-        workspace_key: workspaceKey,
-        kind: record.kind,
-        title: record.title,
-        platform: record.platform,
-        overall_score: record.overallScore,
-        payload: {
-          postMetrics: record.postMetrics,
-          diagnostic: record.diagnostic,
-          accountSummary: record.accountSummary,
-          prePublish: record.prePublish,
-        },
-        created_at: record.createdAt,
-        updated_at: record.updatedAt,
+    const baseRow = {
+      id: record.id,
+      owner_id: user.id,
+      workspace_key: workspaceKey,
+      kind: record.kind,
+      title: record.title,
+      platform: record.platform,
+      overall_score: record.overallScore,
+      payload: {
+        brandId: record.brandId ?? null,
+        postMetrics: record.postMetrics,
+        diagnostic: record.diagnostic,
+        accountSummary: record.accountSummary,
+        prePublish: record.prePublish,
       },
-      { onConflict: 'id' }
-    );
+      created_at: record.createdAt,
+      updated_at: record.updatedAt,
+    };
+
+    const { error } = await client
+      .from('content_analytics_audits')
+      .upsert({ ...baseRow, brand_id: record.brandId ?? null }, { onConflict: 'id' });
+    if (error && /brand_id/i.test(error.message)) {
+      await client.from('content_analytics_audits').upsert(baseRow, { onConflict: 'id' });
+    }
   } catch {
     // Cloud table optional until SQL migration 011 runs; local persistence still succeeds
   }
 }
 
-export async function listSavedAnalyticsAudits(): Promise<SavedAnalyticsAuditRecord[]> {
+export async function listSavedAnalyticsAudits(
+  brandId?: string | null
+): Promise<SavedAnalyticsAuditRecord[]> {
   const activeOwnerId = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
   const localRows = await db.analyticsAudits.orderBy('updatedAt').reverse().toArray();
   const owned = localRows.filter((r) => isOwnedByActiveUser(r.ownerId, activeOwnerId));
@@ -53,10 +61,10 @@ export async function listSavedAnalyticsAudits(): Promise<SavedAnalyticsAuditRec
       if (client && user) {
         const { data, error } = await client
           .from('content_analytics_audits')
-          .select('id, kind, title, platform, overall_score, payload, created_at, updated_at')
+          .select('*')
           .eq('owner_id', user.id)
           .order('updated_at', { ascending: false })
-          .limit(30);
+          .limit(40);
 
         if (!error && Array.isArray(data)) {
           const merged = new Map<string, SavedAnalyticsAuditRecord>();
@@ -69,6 +77,10 @@ export async function listSavedAnalyticsAudits(): Promise<SavedAnalyticsAuditRec
               const rec: SavedAnalyticsAuditRecord = {
                 id: row.id,
                 ownerId: activeOwnerId,
+                brandId:
+                  typeof row.brand_id === 'string' && row.brand_id
+                    ? row.brand_id
+                    : p.brandId ?? null,
                 kind: row.kind,
                 title: row.title,
                 platform: row.platform,
@@ -85,9 +97,12 @@ export async function listSavedAnalyticsAudits(): Promise<SavedAnalyticsAuditRec
               await db.analyticsAudits.put(rec);
             }
           }
-          return Array.from(merged.values()).sort(
+          const sorted = Array.from(merged.values()).sort(
             (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
           );
+          return brandId !== undefined
+            ? sorted.filter((item) => matchesActiveBrandScope(item.brandId, brandId))
+            : sorted;
         }
       }
     } catch {
@@ -95,7 +110,9 @@ export async function listSavedAnalyticsAudits(): Promise<SavedAnalyticsAuditRec
     }
   }
 
-  return owned;
+  return brandId !== undefined
+    ? owned.filter((item) => matchesActiveBrandScope(item.brandId, brandId))
+    : owned;
 }
 
 export async function saveAnalyticsAudit(

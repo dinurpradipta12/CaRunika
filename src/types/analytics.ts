@@ -104,6 +104,7 @@ export interface PrePublishAuditResult {
 export interface SavedAnalyticsAuditRecord {
   id: string;
   ownerId: string;
+  brandId?: string | null;
   kind: 'post-audit' | 'account-csv' | 'pre-publish';
   title: string;
   platform: AnalyticsPlatform;

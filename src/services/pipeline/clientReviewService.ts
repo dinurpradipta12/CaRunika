@@ -1,3 +1,4 @@
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -78,29 +79,34 @@ async function pushReviewLinkToCloud(
       };
     }
 
-    const { error } = await client.from('client_review_links').upsert(
-      {
-        id: record.id,
-        owner_id: user.id,
-        project_id: record.projectId,
-        project_title: record.projectTitle,
-        brand_name: record.brandName || null,
-        platform: record.platform,
-        aspect_ratio: record.aspectRatio,
-        share_token: record.shareToken,
-        review_status: record.reviewStatus,
-        is_active: record.isActive,
-        allow_comments: record.allowComments,
-        slides_snapshot: record.slidesSnapshot,
-        caption: record.caption || null,
-        hashtags: record.hashtags || [],
-        expires_at: record.expiresAt || null,
-        last_reviewed_at: record.lastReviewedAt || null,
-        created_at: record.createdAt,
-        updated_at: record.updatedAt,
-      },
-      { onConflict: 'id' }
-    );
+    const baseRow = {
+      id: record.id,
+      owner_id: user.id,
+      project_id: record.projectId,
+      project_title: record.projectTitle,
+      brand_name: record.brandName || null,
+      platform: record.platform,
+      aspect_ratio: record.aspectRatio,
+      share_token: record.shareToken,
+      review_status: record.reviewStatus,
+      is_active: record.isActive,
+      allow_comments: record.allowComments,
+      slides_snapshot: record.slidesSnapshot,
+      caption: record.caption || null,
+      hashtags: record.hashtags || [],
+      expires_at: record.expiresAt || null,
+      last_reviewed_at: record.lastReviewedAt || null,
+      created_at: record.createdAt,
+      updated_at: record.updatedAt,
+    };
+
+    let { error } = await client
+      .from('client_review_links')
+      .upsert({ ...baseRow, brand_id: record.brandId ?? null }, { onConflict: 'id' });
+
+    if (error && /brand_id/i.test(error.message)) {
+      ({ error } = await client.from('client_review_links').upsert(baseRow, { onConflict: 'id' }));
+    }
 
     if (error) {
       const missingSchema = /relation .*client_review_links.* does not exist|could not find the table/i.test(
@@ -146,6 +152,7 @@ export async function createOrRefreshReviewLink(
   const baseRecord: ClientReviewLinkRecord = existingByProject
     ? {
         ...existingByProject,
+        brandId: project.brandId ?? null,
         projectTitle: project.title,
         brandName: project.brandSnapshot?.name || existingByProject.brandName,
         platform: project.platform,
@@ -162,6 +169,7 @@ export async function createOrRefreshReviewLink(
     : {
         id: createId('crl'),
         ownerId: activeOwnerId,
+        brandId: project.brandId ?? null,
         projectId: project.id,
         projectTitle: project.title,
         brandName: project.brandSnapshot?.name,
@@ -197,7 +205,7 @@ export async function createOrRefreshReviewLink(
   };
 }
 
-export async function listOwnerReviewLinks(): Promise<
+export async function listOwnerReviewLinks(brandId?: string | null): Promise<
   Array<{ link: ClientReviewLinkRecord; comments: ClientReviewCommentRecord[] }>
 > {
   const activeOwnerId = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
@@ -238,6 +246,7 @@ export async function listOwnerReviewLinks(): Promise<
               const rec: ClientReviewLinkRecord = {
                 id: row.id,
                 ownerId: activeOwnerId,
+                brandId: row.brand_id ?? localExisting?.brandId ?? null,
                 projectId: row.project_id,
                 projectTitle: row.project_title,
                 brandName: row.brand_name || undefined,
@@ -298,7 +307,15 @@ export async function listOwnerReviewLinks(): Promise<
     }
   }
 
+  const localProjects = await db.projects.toArray();
+  const projectBrandById = new Map(localProjects.map((p) => [p.id, p.brandId ?? null]));
+
   return Array.from(linkMap.values())
+    .filter((link) => {
+      if (brandId === undefined) return true;
+      const effectiveBrandId = link.brandId !== undefined ? link.brandId : projectBrandById.get(link.projectId);
+      return matchesActiveBrandScope(effectiveBrandId, brandId);
+    })
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
     .map((link) => ({
       link,

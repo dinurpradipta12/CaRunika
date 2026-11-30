@@ -57,6 +57,7 @@ interface CloudBrandRow {
     contentPillars?: string[];
     defaultTemplateId?: string;
     footerText?: string;
+    customWritingStyle?: string;
   } | null;
   created_at: string;
   updated_at: string;
@@ -97,6 +98,7 @@ async function pushBrandToCloud(brand: Brand): Promise<void> {
           contentPillars: brand.contentPillars || [],
           defaultTemplateId: brand.defaultTemplateId || '',
           footerText: brand.footerText || '',
+          customWritingStyle: brand.customWritingStyle || '',
         },
         created_at: brand.createdAt,
         updated_at: brand.updatedAt,
@@ -174,6 +176,7 @@ export const useBrandsStore = create<BrandsState>((set, get) => ({
                   contentPillars: Array.isArray(bv.contentPillars) ? bv.contentPillars : undefined,
                   defaultTemplateId: bv.defaultTemplateId || undefined,
                   footerText: bv.footerText || undefined,
+                  customWritingStyle: bv.customWritingStyle || undefined,
                   createdAt: row.created_at,
                   updatedAt: row.updated_at,
                 };

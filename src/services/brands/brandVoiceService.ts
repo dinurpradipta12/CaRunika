@@ -1,8 +1,37 @@
 import type { BrandSnapshot, DeckBrandingConfig } from '@/types/project';
 
 /**
+ * Checks whether an item's `brandId` belongs strictly to the active workspace:
+ * - When `activeBrandId` is a non-empty brand ID: only items with matching `brandId` match.
+ * - When `activeBrandId` is `null` / empty (Personal Workspace): only items without `brandId` match.
+ */
+export function matchesActiveBrandScope(
+  itemBrandId: string | null | undefined,
+  activeBrandId: string | null | undefined
+): boolean {
+  const normItem = itemBrandId && itemBrandId.trim() ? itemBrandId.trim() : null;
+  const normActive = activeBrandId && activeBrandId.trim() ? activeBrandId.trim() : null;
+  return normItem === normActive;
+}
+
+/**
+ * Prevents style leakage between Personal Workspace and separate Brand Workspaces:
+ * - When a Brand is active: ONLY uses that Brand's `customWritingStyle` (never Personal global rules).
+ * - When in Personal Workspace (`activeBrand === null`): uses Personal `personalWritingStyle`.
+ */
+export function resolveEffectiveWritingStyle(
+  activeBrand: BrandSnapshot | null | undefined,
+  personalWritingStyle: string
+): string {
+  if (activeBrand) {
+    return activeBrand.customWritingStyle?.trim() || '';
+  }
+  return personalWritingStyle;
+}
+
+/**
  * Formats an active brand's full identity, real product catalog, tone of voice,
- * and forbidden-words constraints into a concise AI system instruction block.
+ * custom instructions, and forbidden-words constraints into a concise AI system instruction block.
  */
 export function buildBrandVoiceSystemDirective(brand: BrandSnapshot | null | undefined): string {
   if (!brand) return '';
@@ -21,12 +50,17 @@ export function buildBrandVoiceSystemDirective(brand: BrandSnapshot | null | und
       : '';
 
   return [
-    `BRAND VOICE VAULT AKTIF (PATUHI PENUH UNTUK KONTEN BRAND INI):`,
+    `BRAND VOICE VAULT AKTIF (ISOLASI PENUH — PATUHI HANYA IDENTITAS & GAYA BRAND INI):`,
     `- Nama Brand / Akun: ${brand.name}${brand.handle?.trim() ? ` (${brand.handle.trim()})` : ''}`,
     brand.niche?.trim() ? `- Niche Utama: ${brand.niche.trim()}` : '',
     brand.targetAudience?.trim() ? `- Target Audiens: ${brand.targetAudience.trim()}` : '',
     brand.toneOfVoice?.trim() ? `- Tone of Voice: ${brand.toneOfVoice.trim()}` : '',
-    productsLine ? `- Produk / Layanan Nyata: ${productsLine} (hanya tawarkan produk nyata ini, jangan mengarang produk fiktif)` : '',
+    brand.customWritingStyle?.trim()
+      ? `- Aturan & Gaya Penulisan Khusus Brand: ${brand.customWritingStyle.trim()}`
+      : '',
+    productsLine
+      ? `- Produk / Layanan Nyata: ${productsLine} (hanya tawarkan produk nyata ini, jangan mengarang produk fiktif)`
+      : '',
     pillarsLine ? `- Content Pillar Prioritas: ${pillarsLine}` : '',
     brand.description?.trim() ? `- Deskripsi Brand: ${brand.description.trim()}` : '',
     brand.visualGuidelines?.trim() ? `- Panduan Visual / Editorial: ${brand.visualGuidelines.trim()}` : '',

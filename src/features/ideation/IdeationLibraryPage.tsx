@@ -25,6 +25,7 @@ import {
   restoreIdeationBoard,
 } from '@/services/ideation/ideationLibraryService';
 import type { SavedIdeationRecord } from '@/services/storage/db';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { formatRelativeDate } from '@/utils/time';
 
@@ -38,6 +39,9 @@ const VALUE_CHIP_PALETTE = [
 export default function IdeationLibraryPage() {
   const navigate = useNavigate();
   const pushToast = useToastStore((s) => s.pushToast);
+  const brands = useBrandsStore((s) => s.brands);
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
+  const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
 
   const [boards, setBoards] = useState<SavedIdeationRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,12 +52,12 @@ export default function IdeationLibraryPage() {
   const refreshBoards = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await loadSavedIdeations();
+      const list = await loadSavedIdeations(activeBrandId ?? null);
       setBoards(list);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [activeBrandId]);
 
   useEffect(() => {
     void refreshBoards();
@@ -87,10 +91,19 @@ export default function IdeationLibraryPage() {
           </p>
         </div>
 
-        <Button onClick={() => navigate('/?mode=ideation')}>
-          <Plus className="h-4 w-4" />
-          New Ideation
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="neutral" className="gap-1.5">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: activeBrand?.accentColor || 'var(--text-muted)' }}
+            />
+            {activeBrand ? `Workspace: ${activeBrand.name}` : 'Personal Workspace'}
+          </Badge>
+          <Button onClick={() => navigate('/?mode=ideation')}>
+            <Plus className="h-4 w-4" />
+            New Ideation
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}

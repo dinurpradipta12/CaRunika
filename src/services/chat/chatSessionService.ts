@@ -1,3 +1,4 @@
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db, type ChatSessionRecord } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import { ensureAnonymousSession, getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
@@ -84,26 +85,32 @@ async function pushChatSessionToSupabase(record: ChatSessionRecord): Promise<boo
     if (!client || !user) return false;
 
     const workspaceKey = record.ownerId || localPrefs.ensureWorkspaceUserId();
-    const { error } = await client.from('chat_sessions').upsert(
-      {
-        id: record.id,
-        owner_id: user.id,
-        workspace_key: workspaceKey,
-        title: record.title,
-        messages: record.messages,
-        local_draft: {
-          ...record.localDraft,
-          ...(record.ideationTree ? { __ideationTree: record.ideationTree } : {}),
-        },
-        preview_data: record.previewData,
-        selected_template_id: record.selectedTemplateId,
-        aspect_ratio: record.aspectRatio,
-        created_at: record.createdAt,
-        updated_at: record.updatedAt,
-        expires_at: record.expiresAt,
+    const baseRow = {
+      id: record.id,
+      owner_id: user.id,
+      workspace_key: workspaceKey,
+      title: record.title,
+      messages: record.messages,
+      local_draft: {
+        ...record.localDraft,
+        ...(record.ideationTree ? { __ideationTree: record.ideationTree } : {}),
+        __brandId: record.brandId ?? null,
       },
-      { onConflict: 'id' }
-    );
+      preview_data: record.previewData,
+      selected_template_id: record.selectedTemplateId,
+      aspect_ratio: record.aspectRatio,
+      created_at: record.createdAt,
+      updated_at: record.updatedAt,
+      expires_at: record.expiresAt,
+    };
+
+    let { error } = await client
+      .from('chat_sessions')
+      .upsert({ ...baseRow, brand_id: record.brandId ?? null }, { onConflict: 'id' });
+
+    if (error && /brand_id/i.test(error.message)) {
+      ({ error } = await client.from('chat_sessions').upsert(baseRow, { onConflict: 'id' }));
+    }
 
     if (!error) {
       await db.chatSessions.update(record.id, { syncStatus: 'synced' });
@@ -146,7 +153,9 @@ export async function saveChatSession(
   return record;
 }
 
-export async function loadActiveChatSessions(): Promise<ChatSessionRecord[]> {
+export async function loadActiveChatSessions(
+  brandId?: string | null
+): Promise<ChatSessionRecord[]> {
   const activeOwnerId = localPrefs.getWorkspaceUserId();
   await pruneExpiredChatSessions();
   const localActive = await db.chatSessions.toArray();
@@ -175,7 +184,7 @@ export async function loadActiveChatSessions(): Promise<ChatSessionRecord[]> {
           .eq('owner_id', user.id)
           .gt('expires_at', nowIso)
           .order('updated_at', { ascending: false })
-          .limit(20);
+          .limit(30);
 
         if (!error && Array.isArray(data)) {
           for (const row of data) {
@@ -185,7 +194,10 @@ export async function loadActiveChatSessions(): Promise<ChatSessionRecord[]> {
                 : {};
             const restoredTree =
               (rawDraft.__ideationTree as ChatSessionRecord['ideationTree']) || null;
+            const embeddedBrandId =
+              typeof rawDraft.__brandId === 'string' ? rawDraft.__brandId : null;
             delete rawDraft.__ideationTree;
+            delete rawDraft.__brandId;
 
             const cloudRec: ChatSessionRecord = {
               id: String(row.id),
@@ -193,6 +205,10 @@ export async function loadActiveChatSessions(): Promise<ChatSessionRecord[]> {
                 typeof row.workspace_key === 'string' && row.workspace_key
                   ? row.workspace_key
                   : activeOwnerId,
+              brandId:
+                typeof row.brand_id === 'string' && row.brand_id
+                  ? row.brand_id
+                  : embeddedBrandId,
               title: String(row.title || 'Sesi Cozel'),
               messages: Array.isArray(row.messages) ? row.messages : [],
               localDraft: rawDraft as ChatSessionRecord['localDraft'],
@@ -219,9 +235,13 @@ export async function loadActiveChatSessions(): Promise<ChatSessionRecord[]> {
     }
   }
 
-  return [...mergedMap.values()].sort(
+  const allOwned = [...mergedMap.values()].sort(
     (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
   );
+  if (brandId !== undefined) {
+    return allOwned.filter((s) => matchesActiveBrandScope(s.brandId, brandId));
+  }
+  return allOwned;
 }
 
 export async function deleteChatSession(sessionId: string): Promise<void> {

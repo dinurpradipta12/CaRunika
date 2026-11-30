@@ -16,6 +16,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { TeleprompterModal } from '@/features/reels/TeleprompterModal';
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import {
   convertProjectToVideoScript,
   estimateSpeechMetrics,
@@ -70,22 +71,23 @@ export default function ReelsScriptStudioPage() {
   const [teleprompterOpen, setTeleprompterOpen] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
 
-  const reloadScripts = async (preferId?: string) => {
-    const list = await listVideoScripts();
+  const reloadScripts = async (preferId?: string, resetSelection = false) => {
+    const list = await listVideoScripts(activeBrandId ?? null);
     setSavedScripts(list);
     if (preferId) {
       const match = list.find((s) => s.id === preferId);
-      if (match) setActiveScript(match);
-    } else if (!activeScript && list.length > 0) {
-      setActiveScript(list[0]);
+      setActiveScript(match || list[0] || null);
+    } else if (resetSelection || !activeScript) {
+      setActiveScript(list[0] || null);
     }
   };
 
   useEffect(() => {
     const requestedId = searchParams.get('script') || undefined;
-    void reloadScripts(requestedId);
+    setSourceDeckId('');
+    void reloadScripts(requestedId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, activeBrandId]);
 
   const handleGenerate = async () => {
     if (!topic.trim()) {
@@ -331,7 +333,7 @@ export default function ReelsScriptStudioPage() {
                 >
                   <option value="">Pilih Deck Carousel / Teks...</option>
                   {projects
-                    .filter((p) => p.status !== 'archived')
+                    .filter((p) => p.status !== 'archived' && matchesActiveBrandScope(p.brandId, activeBrandId))
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.title} ({p.slides.length} slide)

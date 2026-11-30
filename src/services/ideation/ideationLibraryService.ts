@@ -1,4 +1,5 @@
 import { computeIdeationAudit } from '@/services/ai/ideationEngine';
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db, type SavedIdeationRecord, type StoredChatMessage } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import { ensureAnonymousSession, getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
@@ -34,12 +35,14 @@ function isOwnedByActiveUser(ownerId: string | undefined, activeOwnerId: string)
 
 interface StoredTreePayload extends ContentIdeationTree {
   __phasingPlan?: ContentPhasingTimelinePlan | null;
+  __brandId?: string | null;
 }
 
 interface CloudIdeationBoardRow {
   id: string;
   owner_id: string;
   workspace_key: string | null;
+  brand_id?: string | null;
   title: string;
   main_niche: string;
   brand_objective: string;
@@ -56,11 +59,13 @@ interface CloudIdeationBoardRow {
 function unwrapTreePayload(raw: StoredTreePayload): {
   tree: ContentIdeationTree;
   phasingPlan: ContentPhasingTimelinePlan | null;
+  brandId: string | null;
 } {
-  const { __phasingPlan, ...pureTree } = raw;
+  const { __phasingPlan, __brandId, ...pureTree } = raw;
   return {
     tree: pureTree,
     phasingPlan: __phasingPlan ?? null,
+    brandId: typeof __brandId === 'string' && __brandId.trim() ? __brandId.trim() : null,
   };
 }
 
@@ -74,33 +79,40 @@ async function pushIdeationToCloud(record: SavedIdeationRecord, workspaceKey: st
     const payloadTree: StoredTreePayload = {
       ...record.tree,
       __phasingPlan: record.phasingPlan ?? null,
+      __brandId: record.brandId ?? null,
     };
 
-    await client.from('ideation_boards').upsert(
-      {
-        id: record.id,
-        owner_id: user.id,
-        workspace_key: workspaceKey,
-        title: record.title,
-        main_niche: record.mainNiche,
-        brand_objective: record.brandObjective,
-        status: record.status,
-        total_ideas: record.totalIdeas,
-        scripted_ideas: record.scriptedIdeas,
-        tree_data: payloadTree,
-        chat_session_id: record.chatSessionId || null,
-        chat_messages: record.chatMessages,
-        created_at: record.createdAt,
-        updated_at: record.updatedAt,
-      },
-      { onConflict: 'id' }
-    );
+    const baseRow = {
+      id: record.id,
+      owner_id: user.id,
+      workspace_key: workspaceKey,
+      title: record.title,
+      main_niche: record.mainNiche,
+      brand_objective: record.brandObjective,
+      status: record.status,
+      total_ideas: record.totalIdeas,
+      scripted_ideas: record.scriptedIdeas,
+      tree_data: payloadTree,
+      chat_session_id: record.chatSessionId || null,
+      chat_messages: record.chatMessages,
+      created_at: record.createdAt,
+      updated_at: record.updatedAt,
+    };
+
+    const { error } = await client
+      .from('ideation_boards')
+      .upsert({ ...baseRow, brand_id: record.brandId ?? null }, { onConflict: 'id' });
+    if (error && /brand_id/i.test(error.message)) {
+      await client.from('ideation_boards').upsert(baseRow, { onConflict: 'id' });
+    }
   } catch {
     // Non-fatal offline fallback
   }
 }
 
-export async function loadSavedIdeations(): Promise<SavedIdeationRecord[]> {
+export async function loadSavedIdeations(
+  brandId?: string | null
+): Promise<SavedIdeationRecord[]> {
   const activeOwnerId = localPrefs.getWorkspaceUserId();
   if (!activeOwnerId) return [];
 
@@ -126,10 +138,11 @@ export async function loadSavedIdeations(): Promise<SavedIdeationRecord[]> {
             if (!row.tree_data) continue;
             const localExisting = merged.get(row.id);
             if (!localExisting || Date.parse(row.updated_at) > Date.parse(localExisting.updatedAt)) {
-              const { tree, phasingPlan } = unwrapTreePayload(row.tree_data);
+              const { tree, phasingPlan, brandId: embeddedBrandId } = unwrapTreePayload(row.tree_data);
               const cloudRecord: SavedIdeationRecord = {
                 id: row.id,
                 ownerId: activeOwnerId,
+                brandId: row.brand_id || embeddedBrandId,
                 title: row.title,
                 mainNiche: row.main_niche,
                 brandObjective: row.brand_objective,
@@ -155,7 +168,11 @@ export async function loadSavedIdeations(): Promise<SavedIdeationRecord[]> {
     }
   }
 
-  return Array.from(merged.values()).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  const list = Array.from(merged.values()).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  if (brandId !== undefined) {
+    return list.filter((item) => matchesActiveBrandScope(item.brandId, brandId));
+  }
+  return list;
 }
 
 export async function getSavedIdeationById(id: string): Promise<SavedIdeationRecord | null> {
@@ -182,10 +199,11 @@ export async function getSavedIdeationById(id: string): Promise<SavedIdeationRec
 
         const row = data as CloudIdeationBoardRow | null;
         if (row?.tree_data) {
-          const { tree, phasingPlan } = unwrapTreePayload(row.tree_data);
+          const { tree, phasingPlan, brandId: embeddedBrandId } = unwrapTreePayload(row.tree_data);
           const restored: SavedIdeationRecord = {
             id: row.id,
             ownerId: activeOwnerId,
+            brandId: row.brand_id || embeddedBrandId,
             title: row.title,
             mainNiche: row.main_niche,
             brandObjective: row.brand_objective,
@@ -214,6 +232,7 @@ export async function getSavedIdeationById(id: string): Promise<SavedIdeationRec
 
 export async function saveIdeationBoard(input: {
   id?: string;
+  brandId?: string | null;
   title?: string;
   tree: ContentIdeationTree;
   phasingPlan?: ContentPhasingTimelinePlan | null;
@@ -234,6 +253,7 @@ export async function saveIdeationBoard(input: {
   const record: SavedIdeationRecord = {
     id: existing ? existing.id : input.id || createId('idea'),
     ownerId: activeOwnerId,
+    brandId: input.brandId !== undefined ? input.brandId : existing?.brandId ?? null,
     title:
       (input.title || input.tree.mainNiche || existing?.title || 'Peta Content Ideation').trim(),
     mainNiche: input.tree.mainNiche,

@@ -53,6 +53,7 @@ export default function BrandWorkspacePage() {
   const [forbiddenInput, setForbiddenInput] = useState('');
   const [description, setDescription] = useState('');
   const [visualGuidelines, setVisualGuidelines] = useState('');
+  const [customWritingStyle, setCustomWritingStyle] = useState('');
 
   useEffect(() => {
     void loadBrands();
@@ -79,6 +80,7 @@ export default function BrandWorkspacePage() {
     setForbiddenInput((brand?.forbiddenWords || []).join(', '));
     setDescription(brand?.description || '');
     setVisualGuidelines(brand?.visualGuidelines || '');
+    setCustomWritingStyle(brand?.customWritingStyle || '');
     setModalOpen(true);
   };
 
@@ -111,6 +113,7 @@ export default function BrandWorkspacePage() {
       forbiddenWords: parseTagList(forbiddenInput),
       description: description.trim(),
       visualGuidelines: visualGuidelines.trim(),
+      customWritingStyle: customWritingStyle.trim() || undefined,
     };
     if (editingBrand) {
       await updateBrand(editingBrand.id, payload);
@@ -550,6 +553,20 @@ export default function BrandWorkspacePage() {
               />
             </label>
           </div>
+
+          <label className="block text-xs text-[var(--text-secondary)]">
+            Aturan &amp; Gaya Penulisan Khusus Brand (Isolasi ChatGPT Project)
+            <textarea
+              rows={3}
+              value={customWritingStyle}
+              onChange={(e) => setCustomWritingStyle(e.target.value)}
+              placeholder="Contoh: Gunakan sapaan 'Kak/Sobat', hindari bahasa formal, wajib tutup slide dengan pertanyaan terbuka."
+              className="mt-1 w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs"
+            />
+            <span className="mt-1 block text-[10.5px] text-[var(--text-muted)]">
+              Aturan ini hanya berlaku saat brand ini aktif (aturan global Personal Workspace tidak akan bocor ke brand ini).
+            </span>
+          </label>
           <p className="text-[11px] text-[var(--text-muted)]">
             Catatan penyimpanan: Data teks Brand Voice Vault disinkronkan ringan sebagai JSON ke cloud, sedangkan file gambar logo hanya disimpan lokal di browser agar database tetap ringan.
           </p>

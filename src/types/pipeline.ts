@@ -85,6 +85,7 @@ export interface ClientReviewSlideSnapshot {
 export interface ClientReviewLinkRecord {
   id: string;
   ownerId: string;
+  brandId?: string | null;
   projectId: string;
   projectTitle: string;
   brandName?: string;

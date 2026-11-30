@@ -173,6 +173,7 @@ export interface BrandSnapshot {
   contentPillars?: string[];
   defaultTemplateId?: string;
   footerText?: string;
+  customWritingStyle?: string;
 }
 
 export interface ProjectExportPreferences {

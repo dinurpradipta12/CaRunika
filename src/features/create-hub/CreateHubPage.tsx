@@ -145,7 +145,10 @@ import {
   saveIdeationBoard,
 } from '@/services/ideation/ideationLibraryService';
 import type { ChatSessionRecord, StoredChatMessage } from '@/services/storage/db';
-import { buildDeckBrandingFromBrand } from '@/services/brands/brandVoiceService';
+import {
+  buildDeckBrandingFromBrand,
+  resolveEffectiveWritingStyle,
+} from '@/services/brands/brandVoiceService';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
@@ -459,6 +462,7 @@ export default function CreateHubPage() {
 
   // Conversational Agent + AI Skills + Content Ideation + 24h Session Memory state
   const [activeSessionId, setActiveSessionId] = useState<string>(() => createId('chat'));
+  const [sessionBrandId, setSessionBrandId] = useState<string | null>(() => activeBrandId ?? null);
   const [sessionCreatedAt, setSessionCreatedAt] = useState<string>(() => new Date().toISOString());
   const [chatHistory, setChatHistory] = useState<ChatSessionRecord[]>([]);
   const [historyMenuOpen, setHistoryMenuOpen] = useState(false);
@@ -693,6 +697,8 @@ export default function CreateHubPage() {
       setSelectedTimelineIdeaIds(saved.phasingPlan?.selectedIdeaIds || []);
       setMessages(fallbackSummary);
       setActiveSessionId(saved.chatSessionId || createId('chat'));
+      setSessionBrandId(saved.brandId ?? null);
+      useBrandsStore.getState().setActiveBrandId(saved.brandId ?? null);
       setRightView('ideation');
       setIdeationMode(false);
       pushToast({ title: 'Sesi ideation dilanjutkan', description: saved.title, variant: 'info' });
@@ -893,14 +899,43 @@ export default function CreateHubPage() {
     };
   }, [attachMenuOpen, modelMenuOpen, roleMenuOpen, historyMenuOpen]);
 
-  // Restore active (<24h) chat session on mount / browser refresh & pull cloud sessions
+  // Isolate & hydrate chat sessions whenever activeBrandId switches (ChatGPT Projects isolation)
   useEffect(() => {
+    const targetBrandId = activeBrandId ?? null;
+    const targetBrand = brands.find((b) => b.id === targetBrandId) || null;
     let alive = true;
-    void loadActiveChatSessions()
+
+    activeTurnTokenRef.current += 1;
+    clearAllTimers();
+    setGenerating(false);
+    setExpandingIdeation(false);
+    setPreparingCanvaPpt(false);
+    setHistoryHydrated(false);
+    setSessionBrandId(targetBrandId);
+
+    if (!urlIdeationId) {
+      setMessages([]);
+      setLocalDraft({});
+      setPreviewData(null);
+      setIdeationTree(null);
+      setActiveIdeationBoardId(null);
+      setPhasingPlan(null);
+      setSelectedTimelineIdeaIds([]);
+      setIdeationMode(false);
+      setEmbeddedEditorProjectId(null);
+      setSavedTextDeckIds({});
+      activeIdeationIdeaIdRef.current = null;
+      activeLocalAngleCtxRef.current = null;
+      setRightView('carousel');
+    }
+
+    void loadActiveChatSessions(targetBrandId)
       .then((sessions) => {
         if (!alive) return;
         setChatHistory(sessions);
-        if (sessions.length > 0 && messages.length === 0 && !previewData && !urlIdeationId) {
+        if (urlIdeationId) return;
+
+        if (sessions.length > 0) {
           const latest = sessions[0];
           const restoredMsgs: AssistantMessage[] = latest.messages
             .map((m): AssistantMessage | null => {
@@ -947,6 +982,17 @@ export default function CreateHubPage() {
           if (latest.aspectRatio) {
             setAspectRatio(latest.aspectRatio);
           }
+        } else {
+          setActiveSessionId(createId('chat'));
+          setSessionCreatedAt(new Date().toISOString());
+          if (
+            targetBrand?.defaultTemplateId &&
+            BUILT_IN_TEMPLATES.some((t) => t.id === targetBrand.defaultTemplateId)
+          ) {
+            setSelectedTemplateId(targetBrand.defaultTemplateId);
+          } else {
+            setSelectedTemplateId(BUILT_IN_TEMPLATES[0].id);
+          }
         }
       })
       .finally(() => {
@@ -955,13 +1001,14 @@ export default function CreateHubPage() {
     return () => {
       alive = false;
     };
-    // Run once on initial mount
+    // Intentionally keyed on activeBrandId so switching workspaces isolates & restores that brand's chat cleanly
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activeBrandId]);
 
-  // Auto-persist current chat session (24h TTL + background Supabase sync)
+  // Auto-persist current chat session (24h TTL + strict brandId scope + Supabase sync)
   useEffect(() => {
     if (!historyHydrated) return;
+    if (sessionBrandId !== (activeBrandId ?? null)) return;
     if (messages.some((m) => m.role === 'assistant' && m.kind === 'thinking')) return;
     if (messages.length === 0 && !previewData && !ideationTree) return;
 
@@ -996,6 +1043,7 @@ export default function CreateHubPage() {
       const title = deriveChatSessionTitle(serializableMessages, previewData);
       void saveChatSession({
         id: activeSessionId,
+        brandId: sessionBrandId,
         title,
         messages: serializableMessages,
         localDraft,
@@ -1005,13 +1053,17 @@ export default function CreateHubPage() {
         aspectRatio,
         createdAt: sessionCreatedAt,
       }).then((saved) => {
-        setChatHistory((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)].slice(0, 20));
+        if (saved.brandId === (activeBrandId ?? null) || (!saved.brandId && !activeBrandId)) {
+          setChatHistory((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)].slice(0, 20));
+        }
       });
     }, 350);
 
     return () => window.clearTimeout(timerId);
   }, [
     historyHydrated,
+    sessionBrandId,
+    activeBrandId,
     activeSessionId,
     sessionCreatedAt,
     messages,
@@ -1799,6 +1851,7 @@ export default function CreateHubPage() {
     try {
       const saved = await saveIdeationBoard({
         id: activeIdeationBoardId || undefined,
+        brandId: activeBrandId ?? null,
         title: ideationTree.mainNiche,
         tree: ideationTree,
         phasingPlan,
@@ -1835,6 +1888,7 @@ export default function CreateHubPage() {
     const timer = window.setTimeout(() => {
       void saveIdeationBoard({
         id: activeIdeationBoardId,
+        brandId: activeBrandId ?? null,
         title: ideationTree.mainNiche,
         tree: ideationTree,
         phasingPlan,
@@ -2034,7 +2088,10 @@ export default function CreateHubPage() {
             try {
               const ideationPrompt = buildIdeationSystemPrompt({
                 skills: skillsState.skills,
-                customWritingStyle: skillsState.customWritingStyle,
+                customWritingStyle: resolveEffectiveWritingStyle(
+                  activeBrand,
+                  skillsState.customWritingStyle
+                ),
                 creatorName: displayName,
                 roleId: activeRoleId,
                 activeBrand,
@@ -2159,7 +2216,10 @@ export default function CreateHubPage() {
           try {
             const systemPrompt = buildCarouselAgentSystemPrompt({
               skills: skillsState.skills,
-              customWritingStyle: skillsState.customWritingStyle,
+              customWritingStyle: resolveEffectiveWritingStyle(
+                activeBrand,
+                skillsState.customWritingStyle
+              ),
               creatorName: displayName,
               roleId: activeRoleId,
               targetPreviewMode: opts?.localAnglePlatform
@@ -2646,7 +2706,10 @@ export default function CreateHubPage() {
           try {
             const ideationPrompt = buildIdeationSystemPrompt({
               skills: skillsState.skills,
-              customWritingStyle: skillsState.customWritingStyle,
+              customWritingStyle: resolveEffectiveWritingStyle(
+                activeBrand,
+                skillsState.customWritingStyle
+              ),
               creatorName: displayName,
               roleId: activeRoleId,
               activeBrand,
@@ -2723,6 +2786,7 @@ export default function CreateHubPage() {
       setExpandingIdeation(false);
       setPreparingCanvaPpt(false);
       setActiveSessionId(createId('chat'));
+      setSessionBrandId(activeBrandId ?? null);
       setSessionCreatedAt(new Date().toISOString());
       setMessages([]);
       setLocalDraft({});
@@ -3270,6 +3334,7 @@ export default function CreateHubPage() {
                                     })
                                     .filter((m): m is AssistantMessage => m !== null);
                                   setActiveSessionId(sess.id);
+                                  setSessionBrandId(sess.brandId ?? activeBrandId ?? null);
                                   setSessionCreatedAt(sess.createdAt);
                                   setMessages(restoredMsgs);
                                   setLocalDraft(sess.localDraft || {});

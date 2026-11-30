@@ -48,6 +48,7 @@ export interface StoredChatMessage {
 export interface ChatSessionRecord {
   id: string;
   ownerId?: string;
+  brandId?: string | null;
   title: string;
   messages: StoredChatMessage[];
   localDraft: LocalDraftState;
@@ -74,6 +75,7 @@ export interface SyncConflictRecord {
 export interface SavedIdeationRecord {
   id: string;
   ownerId: string;
+  brandId?: string | null;
   title: string;
   mainNiche: string;
   brandObjective: string;
@@ -205,6 +207,26 @@ export class CarouselStudioDB extends Dexie {
       ideationBoards: 'id, ownerId, title, status, updatedAt, createdAt, syncStatus',
       analyticsAudits: 'id, ownerId, kind, platform, updatedAt, createdAt, syncStatus',
       clientReviewLinks: 'id, ownerId, projectId, shareToken, reviewStatus, updatedAt',
+      clientReviewComments: 'id, reviewLinkId, slideIndex, isResolved, createdAt',
+      videoScripts: 'id, ownerId, brandId, platform, pipelineStage, updatedAt, createdAt, syncStatus',
+    });
+    this.version(7).stores({
+      projects: 'id, ownerId, title, brandId, status, pipelineStage, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+      chatSessions: 'id, ownerId, brandId, updatedAt, expiresAt, syncStatus',
+      ideationBoards: 'id, ownerId, brandId, title, status, updatedAt, createdAt, syncStatus',
+      analyticsAudits: 'id, ownerId, brandId, kind, platform, updatedAt, createdAt, syncStatus',
+      clientReviewLinks: 'id, ownerId, brandId, projectId, shareToken, reviewStatus, updatedAt',
       clientReviewComments: 'id, reviewLinkId, slideIndex, isResolved, createdAt',
       videoScripts: 'id, ownerId, brandId, platform, pipelineStage, updatedAt, createdAt, syncStatus',
     });

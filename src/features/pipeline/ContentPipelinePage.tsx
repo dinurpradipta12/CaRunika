@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
+import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import {
   buildReviewShareUrl,
   listOwnerReviewLinks,
@@ -63,7 +64,6 @@ export default function ContentPipelinePage() {
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [viewTab, setViewTab] = useState<'kanban' | 'reviews'>('kanban');
-  const [brandOnly, setBrandOnly] = useState(false);
   const [typeFilter, setTypeFilter] = useState<'all' | 'project' | 'video'>('all');
   const [search, setSearch] = useState('');
 
@@ -76,7 +76,11 @@ export default function ContentPipelinePage() {
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
 
   const loadPipelineExtras = async () => {
-    const [scripts, reviews] = await Promise.all([listVideoScripts(), listOwnerReviewLinks()]);
+    const scopeBrandId = activeBrandId ?? null;
+    const [scripts, reviews] = await Promise.all([
+      listVideoScripts(scopeBrandId),
+      listOwnerReviewLinks(scopeBrandId),
+    ]);
     setVideoScripts(scripts);
     setReviewBundles(reviews);
 
@@ -96,7 +100,8 @@ export default function ContentPipelinePage() {
 
   useEffect(() => {
     void loadPipelineExtras();
-  }, [projects.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects.length, activeBrandId]);
 
   const reviewByProjectId = useMemo(() => {
     const map = new Map<string, { link: ClientReviewLinkRecord; comments: ClientReviewCommentRecord[] }>();
@@ -113,7 +118,7 @@ export default function ContentPipelinePage() {
     if (typeFilter !== 'video') {
       for (const p of projects) {
         if (p.status === 'archived') continue;
-        if (brandOnly && activeBrand && p.brandId !== activeBrand.id) continue;
+        if (!matchesActiveBrandScope(p.brandId, activeBrandId)) continue;
         if (q && !p.title.toLowerCase().includes(q)) continue;
 
         const channel = classifyDeckChannel(p.platform);
@@ -142,7 +147,7 @@ export default function ContentPipelinePage() {
 
     if (typeFilter !== 'project') {
       for (const v of videoScripts) {
-        if (brandOnly && activeBrand && v.brandId !== activeBrand.id) continue;
+        if (!matchesActiveBrandScope(v.brandId, activeBrandId)) continue;
         if (q && !v.title.toLowerCase().includes(q) && !v.topic.toLowerCase().includes(q)) continue;
 
         list.push({
@@ -163,7 +168,7 @@ export default function ContentPipelinePage() {
     }
 
     return list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [projects, videoScripts, typeFilter, brandOnly, activeBrand, search, reviewByProjectId]);
+  }, [projects, videoScripts, typeFilter, activeBrandId, search, reviewByProjectId]);
 
   const handleMoveStage = async (item: UnifiedPipelineItem, nextStage: PipelineStage) => {
     if (item.kind === 'project' && item.project) {
@@ -297,23 +302,13 @@ export default function ContentPipelinePage() {
               </button>
             ))}
 
-            {activeBrand ? (
-              <button
-                type="button"
-                onClick={() => setBrandOnly((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer ${
-                  brandOnly
-                    ? 'border-[var(--editorial-highlight)] bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold'
-                    : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
-                }`}
-              >
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: activeBrand.accentColor }}
-                />
-                {brandOnly ? `Brand: ${activeBrand.name}` : 'Semua Brand'}
-              </button>
-            ) : null}
+            <Badge tone="neutral" className="gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: activeBrand?.accentColor || 'var(--text-muted)' }}
+              />
+              {activeBrand ? `Workspace: ${activeBrand.name}` : 'Personal Workspace'}
+            </Badge>
           </div>
 
           <div className="relative w-full sm:w-64">
