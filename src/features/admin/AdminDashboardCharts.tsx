@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, Cpu, Layers, MessageSquare, PieChart, TrendingUp, Users } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import type {
@@ -134,18 +134,35 @@ export function AdminDashboardCharts({
   });
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [hoveredSliceKey, setHoveredSliceKey] = useState<string | null>(null);
+  const chartWrapRef = useRef<HTMLDivElement | null>(null);
+  const [chartWidth, setChartWidth] = useState(920);
+
+  useEffect(() => {
+    const el = chartWrapRef.current;
+    if (!el) return;
+    const syncWidth = () => {
+      if (el.clientWidth > 0) {
+        setChartWidth(Math.max(360, Math.round(el.clientWidth)));
+      }
+    };
+    syncWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const { points: seriesPoints, isDerivedFallback } = useMemo(
     () => buildSeriesPoints(platformAnalytics, localStats),
     [platformAnalytics, localStats]
   );
 
-  // Compute SVG line/area geometry
+  // Compute SVG line/area geometry matching container pixel width edge-to-edge
   const chartGeom = useMemo(() => {
-    const width = 680;
-    const height = 220;
+    const width = chartWidth;
+    const height = 240;
     const padL = 34;
-    const padR = 16;
+    const padR = 18;
     const padT = 18;
     const padB = 28;
     const plotW = width - padL - padR;
@@ -193,7 +210,7 @@ export function AdminDashboardCharts({
     }));
 
     return { width, height, padL, padR, padT, padB, plotW, plotH, maxY, xAt, yAt, lines, yTicks };
-  }, [seriesPoints, visibleSeries]);
+  }, [chartWidth, seriesPoints, visibleSeries]);
 
   const activeHoverIdx =
     hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < seriesPoints.length
@@ -416,12 +433,12 @@ export function AdminDashboardCharts({
         ) : null}
 
         {/* SVG Chart */}
-        <div className="mt-3 w-full overflow-hidden">
+        <div ref={chartWrapRef} className="mt-3 w-full overflow-hidden">
           <svg
             viewBox={`0 0 ${chartGeom.width} ${chartGeom.height}`}
             role="img"
             aria-label="Grafik Tren Total User dan Chat Aktif 14 Hari"
-            className="h-56 w-full select-none"
+            className="block h-[240px] w-full select-none"
             onMouseLeave={() => setHoveredIdx(null)}
           >
             <defs>
@@ -507,9 +524,10 @@ export function AdminDashboardCharts({
               </g>
             ))}
 
-            {/* X-Axis Dates (every 2nd day + first & last) */}
+            {/* X-Axis Dates (adapts density to container width) */}
             {seriesPoints.map((pt, idx) => {
-              const show = idx === 0 || idx === seriesPoints.length - 1 || idx % 3 === 0;
+              const step = chartGeom.width >= 760 ? 2 : 3;
+              const show = idx === 0 || idx === seriesPoints.length - 1 || idx % step === 0;
               if (!show) return null;
               return (
                 <text
