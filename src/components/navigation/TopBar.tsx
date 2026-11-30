@@ -331,18 +331,15 @@ export function TopBar({
               type="button"
               disabled={updatingApp}
               aria-label="Perbarui aplikasi ke versi terbaru"
-              title="Update tersedia — klik untuk memuat ulang ke versi terbaru"
+              title="Versi baru Cozel sudah live — klik untuk memuat ulang ke versi terbaru"
               onClick={() => {
                 setUpdatingApp(true);
                 void applyAppUpdate();
               }}
-              className="cs-panel-stack-in relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--editorial-highlight)]/55 bg-[var(--accent-soft)] text-[var(--editorial-highlight)] transition-opacity hover:opacity-90 disabled:opacity-60 cs-focus cursor-pointer"
+              className="cs-panel-stack-in inline-flex h-8 items-center gap-1.5 rounded-full bg-amber-500 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-600 disabled:opacity-60 cs-focus cursor-pointer"
             >
-              <RefreshCw className={cn('h-3.5 w-3.5', updatingApp && 'animate-spin')} />
-              <span
-                aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--surface-primary)] bg-[var(--editorial-highlight)]"
-              />
+              <RefreshCw className={cn('h-3.5 w-3.5 shrink-0', updatingApp && 'animate-spin')} />
+              <span>{updatingApp ? 'Memperbarui...' : 'Update Tersedia'}</span>
             </button>
           ) : null}
 
