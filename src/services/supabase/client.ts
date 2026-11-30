@@ -94,7 +94,7 @@ export function getSupabaseClient(): SupabaseClient | null {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: false,
+        detectSessionInUrl: true,
       },
     });
   }
@@ -102,39 +102,101 @@ export function getSupabaseClient(): SupabaseClient | null {
 }
 
 /**
- * Silent Anonymous Authentication:
- * Automatically establishes an anonymous owner identity in the background when Supabase is configured,
- * requiring zero manual login UI. Note: anonymous identity is tied to the browser session storage and
- * cannot automatically restore across devices without exporting a local backup or linking an identity later.
+ * Returns true only when the Supabase auth user is a permanent logged-in account
+ * (such as Google OAuth) and NOT an anonymous guest session.
+ */
+export function isPermanentAuthUser(user: User | null | undefined): user is User {
+  return Boolean(user && !user.is_anonymous);
+}
+
+/**
+ * Returns the currently signed-in permanent Supabase user without creating an anonymous session.
+ */
+export async function getCurrentPermanentUser(): Promise<User | null> {
+  const client = getSupabaseClient();
+  if (!client) {
+    cachedUser = null;
+    return null;
+  }
+
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    const user = sessionData.session?.user ?? null;
+    if (isPermanentAuthUser(user)) {
+      cachedUser = user;
+      return user;
+    }
+    cachedUser = null;
+    return null;
+  } catch {
+    cachedUser = null;
+    return null;
+  }
+}
+
+/**
+ * Initiates Google OAuth login via Supabase Auth.
+ */
+export async function signInWithGoogle(redirectPath?: string): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false, error: 'Supabase belum dikonfigurasi pada deployment ini.' };
+  }
+
+  const normalizedPath =
+    redirectPath && redirectPath.startsWith('/') ? redirectPath : '/';
+  const redirectTo =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${normalizedPath}`
+      : undefined;
+
+  const { error } = await client.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      queryParams: {
+        access_type: 'offline',
+        prompt: 'select_account',
+      },
+    },
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+/**
+ * Signs out the active Supabase session and clears the cached auth user.
+ */
+export async function signOutSupabase(): Promise<void> {
+  cachedUser = null;
+  const client = getSupabaseClient();
+  if (!client) return;
+  await client.auth.signOut();
+}
+
+/**
+ * Compatibility helper used across cloud-sync services: returns only a verified
+ * permanent Google/authenticated session and never silently creates anonymous cloud users.
  */
 export async function ensureAnonymousSession(): Promise<{
   user: User | null;
   error?: string;
 }> {
-  const client = getSupabaseClient();
-  if (!client) {
+  if (!isSupabaseConfigured()) {
     return { user: null };
   }
 
-  try {
-    const { data: sessionData } = await client.auth.getSession();
-    if (sessionData.session?.user) {
-      cachedUser = sessionData.session.user;
-      return { user: cachedUser };
-    }
-
-    const { data, error } = await client.auth.signInAnonymously();
-    if (error) {
-      return { user: null, error: error.message };
-    }
-    cachedUser = data.user ?? null;
-    return { user: cachedUser };
-  } catch (err) {
-    return {
-      user: null,
-      error: err instanceof Error ? err.message : 'Anonymous authentication failed',
-    };
+  const permanentUser = await getCurrentPermanentUser();
+  if (!permanentUser) {
+    return { user: null, error: 'Silakan masuk dengan Google terlebih dahulu.' };
   }
+  return { user: permanentUser };
 }
 
 export function getCachedSupabaseUser(): User | null {
@@ -148,25 +210,12 @@ export interface SupabaseConnectionTestResult {
   schemaMissing?: boolean;
 }
 
-/** Verify runtime/env Supabase credentials, anonymous auth session, and projects table readiness. */
+/** Verify runtime/env Supabase credentials, Google auth session, and projects table readiness. */
 export async function testSupabaseConnection(): Promise<SupabaseConnectionTestResult> {
   if (!isSupabaseConfigured()) {
     return {
       ok: false,
       message: 'URL Supabase atau Anon Key belum valid.',
-    };
-  }
-
-  const session = await ensureAnonymousSession();
-  if (session.error || !session.user) {
-    const rawError = session.error || 'Gagal membuat sesi anonim Supabase.';
-    const anonymousDisabled = /anonymous/i.test(rawError) && /disabled/i.test(rawError);
-    return {
-      ok: false,
-      anonymousDisabled,
-      message: anonymousDisabled
-        ? 'Anonymous Sign-Ins belum aktif di Supabase Dashboard (Authentication -> Providers -> Anonymous).'
-        : `Auth Supabase gagal: ${rawError}`,
     };
   }
 
@@ -186,13 +235,21 @@ export async function testSupabaseConnection(): Promise<SupabaseConnectionTestRe
       ok: schemaMissing,
       schemaMissing,
       message: schemaMissing
-        ? 'Auth terhubung, tapi tabel `projects` belum ada. Jalankan SQL `supabase/migrations/001_initial_schema.sql`.'
+        ? 'Terhubung ke Supabase, tapi tabel `projects` belum ada. Jalankan SQL `supabase/migrations/001_initial_schema.sql`.'
         : `Tabel projects bermasalah: ${tableError.message}`,
+    };
+  }
+
+  const user = await getCurrentPermanentUser();
+  if (!user) {
+    return {
+      ok: true,
+      message: 'Supabase & tabel projects siap. Masuk dengan Google untuk mulai sinkronisasi cloud.',
     };
   }
 
   return {
     ok: true,
-    message: 'Terhubung ke Supabase & tabel projects siap sync.',
+    message: `Terhubung sebagai ${user.email || user.id} & tabel projects siap sync.`,
   };
 }

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { RequireAuth } from '@/components/auth/RequireAuth';
 import { PageSkeleton } from '@/components/common/Skeleton';
 import { AppShell } from '@/components/layout/AppShell';
 
@@ -40,7 +41,9 @@ export function AppRouter() {
         path="/deck/:projectId"
         element={
           <WithShell>
-            <DeckStagePage />
+            <RequireAuth featureName="Deck Preview">
+              <DeckStagePage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -48,7 +51,9 @@ export function AppRouter() {
         path="/decks"
         element={
           <WithShell>
-            <DecksPage />
+            <RequireAuth featureName="Decks">
+              <DecksPage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -56,7 +61,9 @@ export function AppRouter() {
         path="/ideation"
         element={
           <WithShell>
-            <IdeationLibraryPage />
+            <RequireAuth featureName="Ideation">
+              <IdeationLibraryPage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -64,7 +71,9 @@ export function AppRouter() {
         path="/analytics"
         element={
           <WithShell>
-            <ContentAnalyticsPage />
+            <RequireAuth featureName="Analytics">
+              <ContentAnalyticsPage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -72,7 +81,9 @@ export function AppRouter() {
         path="/brands"
         element={
           <WithShell>
-            <BrandWorkspacePage />
+            <RequireAuth featureName="Brand Workspace">
+              <BrandWorkspacePage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -80,7 +91,9 @@ export function AppRouter() {
         path="/pipeline"
         element={
           <WithShell>
-            <ContentPipelinePage />
+            <RequireAuth featureName="Content Pipeline">
+              <ContentPipelinePage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -88,7 +101,9 @@ export function AppRouter() {
         path="/reels"
         element={
           <WithShell>
-            <ReelsScriptStudioPage />
+            <RequireAuth featureName="Reels Studio">
+              <ReelsScriptStudioPage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -104,7 +119,9 @@ export function AppRouter() {
         path="/style"
         element={
           <WithShell>
-            <StyleStudioPage />
+            <RequireAuth featureName="Templates & Fonts">
+              <StyleStudioPage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -112,7 +129,9 @@ export function AppRouter() {
         path="/settings"
         element={
           <WithShell>
-            <SettingsPage />
+            <RequireAuth featureName="Settings">
+              <SettingsPage />
+            </RequireAuth>
           </WithShell>
         }
       />
@@ -120,7 +139,9 @@ export function AppRouter() {
         path="/editor/:projectId"
         element={
           <Suspense fallback={<PageSkeleton />}>
-            <CarouselEditorPage />
+            <RequireAuth featureName="Visual Editor">
+              <CarouselEditorPage />
+            </RequireAuth>
           </Suspense>
         }
       />
@@ -128,7 +149,9 @@ export function AppRouter() {
         path="/text-editor/:projectId"
         element={
           <WithShell>
-            <TextContentEditorPage />
+            <RequireAuth featureName="Text Editor">
+              <TextContentEditorPage />
+            </RequireAuth>
           </WithShell>
         }
       />

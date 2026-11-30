@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { Building2, Check, ChevronDown, Copy, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
+import {
+  Building2,
+  Check,
+  ChevronDown,
+  Cloud,
+  Copy,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+} from 'lucide-react';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { applyAppUpdate, subscribeToAppUpdates } from '@/services/app/updateChecker';
@@ -8,6 +19,7 @@ import {
   buildInteractivePromptText,
   type PromptOutputFormat,
 } from '@/services/ai/prompts/promptBuilder';
+import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
@@ -30,6 +42,15 @@ export function TopBar({
 }) {
   const navigate = useNavigate();
   const displayName = useSettingsStore((s) => s.settings.displayName);
+  const authStatus = useAuthStore((s) => s.status);
+  const authUser = useAuthStore((s) => s.user);
+  const syncingCloud = useAuthStore((s) => s.syncingCloud);
+  const forceGateForTest = useAuthStore((s) => s.forceGateForTest);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+  const syncNow = useAuthStore((s) => s.syncNow);
+  const logout = useAuthStore((s) => s.logout);
+  const isGuestMode = isGuestRestricted({ status: authStatus, forceGateForTest });
+
   const brands = useBrandsStore((s) => s.brands);
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const loadBrands = useBrandsStore((s) => s.loadBrands);
@@ -38,17 +59,21 @@ export function TopBar({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => isAdminAuthenticated());
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updatingApp, setUpdatingApp] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const brandWrapRef = useRef<HTMLDivElement | null>(null);
+  const accountWrapRef = useRef<HTMLDivElement | null>(null);
 
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
 
   useEffect(() => {
-    void loadBrands();
-  }, [loadBrands]);
+    if (!isGuestMode) {
+      void loadBrands();
+    }
+  }, [isGuestMode, loadBrands]);
 
   useEffect(() => {
     return subscribeToAppUpdates(() => {
@@ -63,7 +88,7 @@ export function TopBar({
   }, []);
 
   useEffect(() => {
-    if (!menuOpen && !brandMenuOpen) return;
+    if (!menuOpen && !brandMenuOpen && !accountMenuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
@@ -71,11 +96,15 @@ export function TopBar({
       if (brandWrapRef.current && !brandWrapRef.current.contains(e.target as Node)) {
         setBrandMenuOpen(false);
       }
+      if (accountWrapRef.current && !accountWrapRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenuOpen(false);
         setBrandMenuOpen(false);
+        setAccountMenuOpen(false);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
@@ -84,7 +113,7 @@ export function TopBar({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [menuOpen, brandMenuOpen]);
+  }, [menuOpen, brandMenuOpen, accountMenuOpen]);
 
   const handleCopyPrompt = async (fmt: PromptOutputFormat) => {
     const prompt = buildInteractivePromptText(fmt, 'id');
@@ -125,7 +154,10 @@ export function TopBar({
 
           <span className="hidden md:inline-block h-4 w-px bg-[var(--border-color)]" />
           <span className="hidden md:inline-block truncate text-xs text-[var(--text-muted)]">
-            {getTimeGreeting()}, <strong className="font-medium text-[var(--text-primary)]">{displayName || 'Creator'}</strong>
+            {getTimeGreeting()},{' '}
+            <strong className="font-medium text-[var(--text-primary)]">
+              {authUser?.displayName || displayName || (isGuestMode ? 'Tamu' : 'Creator')}
+            </strong>
           </span>
         </div>
 
@@ -185,6 +217,13 @@ export function TopBar({
               aria-expanded={brandMenuOpen}
               onClick={() => {
                 setMenuOpen(false);
+                setAccountMenuOpen(false);
+                if (isGuestMode) {
+                  openAuthModal(
+                    'Masuk dengan Google untuk mengakses Multi-Brand Workspace dan memisahkan project antar brand.'
+                  );
+                  return;
+                }
                 setBrandMenuOpen((v) => !v);
               }}
               className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
@@ -346,12 +385,115 @@ export function TopBar({
             type="button"
             aria-label="Workspace Settings"
             aria-expanded={settingsOpen}
-            onClick={onOpenSettings}
+            onClick={() => {
+              if (isGuestMode) {
+                openAuthModal(
+                  'Masuk dengan Google untuk membuka Settings dan menyimpan pengaturan workspace.'
+                );
+                return;
+              }
+              onOpenSettings();
+            }}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cs-focus cursor-pointer"
           >
             <Settings className="h-3.5 w-3.5" />
             <span className="hidden lg:inline">Settings</span>
           </button>
+
+          {authStatus === 'authenticated' && authUser ? (
+            <div ref={accountWrapRef} className="relative flex items-center">
+              <button
+                type="button"
+                aria-label="Menu Akun Google"
+                aria-expanded={accountMenuOpen}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setBrandMenuOpen(false);
+                  setAccountMenuOpen((v) => !v);
+                }}
+                className="inline-flex min-h-8 items-center gap-2 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] py-1 pl-1.5 pr-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
+              >
+                {authUser.avatarUrl ? (
+                  <img
+                    src={authUser.avatarUrl}
+                    alt={authUser.displayName}
+                    referrerPolicy="no-referrer"
+                    className="h-6 w-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-color)] text-[11px] font-semibold text-[var(--accent-foreground)]">
+                    {authUser.displayName.charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="hidden max-w-[96px] truncate xl:inline">{authUser.displayName}</span>
+                <ChevronDown className="h-3 w-3 text-[var(--text-muted)]" />
+              </button>
+
+              {accountMenuOpen ? (
+                <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2 shadow-lg">
+                  <div className="border-b border-[var(--border-color)]/70 px-2.5 pb-2.5 pt-1">
+                    <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {authUser.displayName}
+                    </p>
+                    <p className="truncate text-[11px] text-[var(--text-muted)]">
+                      {authUser.email || 'Akun Google Terhubung'}
+                    </p>
+                  </div>
+
+                  <div className="mt-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      disabled={syncingCloud}
+                      onClick={() => {
+                        void syncNow().then(() => {
+                          pushToast({
+                            title: 'Sinkronisasi cloud selesai',
+                            description: 'Semua deck, brand, pipeline, & ide sudah disinkronkan.',
+                            variant: 'success',
+                          });
+                        });
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--surface-secondary)] disabled:opacity-60 cursor-pointer"
+                    >
+                      <Cloud className={cn('h-3.5 w-3.5 text-[var(--editorial-highlight)]', syncingCloud && 'animate-pulse')} />
+                      <span>{syncingCloud ? 'Menyinkronkan cloud...' : 'Sinkronkan Cloud'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        void logout().then(() => {
+                          pushToast({
+                            title: 'Berhasil keluar',
+                            description: 'Anda sekarang berada di Mode Tamu.',
+                            variant: 'info',
+                          });
+                        });
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Keluar (Mode Tamu)</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : isGuestMode ? (
+            <button
+              type="button"
+              onClick={() =>
+                openAuthModal(
+                  'Masuk dengan Google untuk membuka semua menu Cozel dan menyimpan project Anda antar browser.'
+                )
+              }
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--accent-color)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] shadow-xs transition hover:opacity-90 cs-focus cursor-pointer"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>Masuk Google</span>
+            </button>
+          ) : null}
         </div>
       </div>
     </header>

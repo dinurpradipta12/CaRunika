@@ -4,6 +4,12 @@ import { applyTemplateToCanonicalSlides, resolveThemeSlideAppearance } from '@/c
 import { buildLayoutElements, buildPaletteFromBrand, buildSlidesFromCanonical } from '@/features/templates/layoutEngine';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
+import { getCurrentPermanentUser, isSupabaseConfigured } from '@/services/supabase/client';
+import {
+  deleteProjectFromCloud,
+  pullProjectsFromCloud,
+  syncProjectToCloud,
+} from '@/services/sync/syncEngine';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { Brand, CarouselTemplate } from '@/types/domain';
@@ -76,6 +82,30 @@ interface ProjectsState {
   setSaveStatus: (status: SaveIndicatorStatus) => void;
 }
 
+async function triggerProjectCloudSync(
+  project: Project,
+  set: (
+    partial:
+      | Partial<ProjectsState>
+      | ((state: ProjectsState) => Partial<ProjectsState>)
+  ) => void
+): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const user = await getCurrentPermanentUser();
+  if (!user) return;
+
+  const res = await syncProjectToCloud(project);
+  if (res.status === 'synced' && res.updatedProject) {
+    const synced = res.updatedProject;
+    set((s) => ({
+      projects: s.projects.map((p) => (p.id === synced.id ? synced : p)),
+      saveStatus: 'synced',
+    }));
+  } else if (res.status === 'failed') {
+    set({ saveStatus: 'sync-failed' });
+  }
+}
+
 export const useProjectsStore = create<ProjectsState>((set, get) => ({
   projects: [],
   loading: false,
@@ -86,12 +116,24 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
   loadProjects: async () => {
     set({ loading: true });
+    const filterOwned = (rows: Project[], activeOwnerId: string) =>
+      rows.filter((p) => (activeOwnerId ? !p.ownerId || p.ownerId === activeOwnerId : !p.ownerId));
+
     const activeOwnerId = localPrefs.getWorkspaceUserId();
     const rows = await db.projects.orderBy('updatedAt').reverse().toArray();
-    const ownedRows = rows.filter((p) =>
-      activeOwnerId ? !p.ownerId || p.ownerId === activeOwnerId : !p.ownerId
-    );
-    set({ projects: ownedRows, loading: false });
+    set({ projects: filterOwned(rows, activeOwnerId), loading: false });
+
+    if (isSupabaseConfigured()) {
+      const user = await getCurrentPermanentUser();
+      if (user) {
+        const pulled = await pullProjectsFromCloud();
+        if (pulled.pulledCount > 0) {
+          const nextOwnerId = localPrefs.getWorkspaceUserId() || `sb_${user.id}`;
+          const nextRows = await db.projects.orderBy('updatedAt').reverse().toArray();
+          set({ projects: filterOwned(nextRows, nextOwnerId) });
+        }
+      }
+    }
   },
 
   createBlankProject: async (options = {}) => {
@@ -190,6 +232,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       lastSavedAt: now,
     }));
     await get().createVersionSnapshot(project, 'Initial version');
+    void triggerProjectCloudSync(project, set);
     return project;
   },
 
@@ -282,6 +325,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       lastSavedAt: now,
     }));
     await get().createVersionSnapshot(project, `Created from ${template.name}`);
+    void triggerProjectCloudSync(project, set);
     return project;
   },
 
@@ -372,6 +416,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       lastSavedAt: now,
     }));
     await get().createVersionSnapshot(project, 'Imported / AI Generated');
+    void triggerProjectCloudSync(project, set);
     return project;
   },
 
@@ -402,6 +447,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
         lastSavedAt: now,
       };
     });
+    void triggerProjectCloudSync(nextProject, set);
     return nextProject;
   },
 
@@ -485,6 +531,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
     };
     await db.projects.put(copy);
     set((s) => ({ projects: [copy, ...s.projects] }));
+    void triggerProjectCloudSync(copy, set);
     return copy;
   },
 
@@ -510,6 +557,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       localPrefs.setLastProjectId(null);
     }
     set((s) => ({ projects: s.projects.filter((p) => p.id !== id) }));
+    void deleteProjectFromCloud(id);
   },
 
   getProjectById: async (id) => {

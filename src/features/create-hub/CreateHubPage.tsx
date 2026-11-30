@@ -149,6 +149,7 @@ import {
   buildDeckBrandingFromBrand,
   resolveEffectiveWritingStyle,
 } from '@/services/brands/brandVoiceService';
+import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
@@ -450,6 +451,10 @@ export default function CreateHubPage() {
   const getProjectById = useProjectsStore((s) => s.getProjectById);
   const saveProject = useProjectsStore((s) => s.saveProject);
   const pushToast = useToastStore((s) => s.pushToast);
+  const authStatus = useAuthStore((s) => s.status);
+  const forceGateForTest = useAuthStore((s) => s.forceGateForTest);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+  const isGuestMode = isGuestRestricted({ status: authStatus, forceGateForTest });
 
   const activeBrand = useMemo(
     () => brands.find((b) => b.id === activeBrandId) || null,
@@ -929,6 +934,17 @@ export default function CreateHubPage() {
       setRightView('carousel');
     }
 
+    if (isGuestMode) {
+      setChatHistory([]);
+      setActiveSessionId(createId('guest_chat'));
+      setSessionCreatedAt(new Date().toISOString());
+      setSelectedTemplateId(BUILT_IN_TEMPLATES[0].id);
+      setHistoryHydrated(true);
+      return () => {
+        alive = false;
+      };
+    }
+
     void loadActiveChatSessions(targetBrandId)
       .then((sessions) => {
         if (!alive) return;
@@ -1001,12 +1017,13 @@ export default function CreateHubPage() {
     return () => {
       alive = false;
     };
-    // Intentionally keyed on activeBrandId so switching workspaces isolates & restores that brand's chat cleanly
+    // Intentionally keyed on activeBrandId & isGuestMode so switching workspaces or logging in hydrates clean state
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBrandId]);
+  }, [activeBrandId, isGuestMode]);
 
   // Auto-persist current chat session (24h TTL + strict brandId scope + Supabase sync)
   useEffect(() => {
+    if (isGuestMode) return;
     if (!historyHydrated) return;
     if (sessionBrandId !== (activeBrandId ?? null)) return;
     if (messages.some((m) => m.role === 'assistant' && m.kind === 'thinking')) return;
@@ -1072,6 +1089,7 @@ export default function CreateHubPage() {
     ideationTree,
     selectedTemplateId,
     aspectRatio,
+    isGuestMode,
   ]);
 
   useLayoutEffect(() => {
@@ -1436,6 +1454,12 @@ export default function CreateHubPage() {
 
   const buildCurrentDeckProject = async () => {
     if (!previewData) return null;
+    if (isGuestMode) {
+      openAuthModal(
+        'Masuk dengan Google untuk menyimpan deck ke workspace, membuka editor, atau mengekspor hasil.'
+      );
+      return null;
+    }
     const payload: CanonicalCarouselPayload = {
       ...previewData,
       project: {
@@ -1466,6 +1490,12 @@ export default function CreateHubPage() {
     targetMode: 'threads' | 'linkedin',
     options?: { silent?: boolean; forceNew?: boolean }
   ) => {
+    if (isGuestMode) {
+      if (!options?.silent) {
+        openAuthModal('Masuk dengan Google untuk menyimpan konten ke Decks.');
+      }
+      return undefined;
+    }
     const platformName = targetMode === 'threads' ? 'Threads' : 'LinkedIn';
     const normalizedPayload: CanonicalCarouselPayload = {
       ...payloadToSave,
@@ -1559,6 +1589,12 @@ export default function CreateHubPage() {
 
   const handlePrepareCanvaPptProduction = (triggerMessage?: string) => {
     if (preparingCanvaPpt || generating) return;
+    if (isGuestMode) {
+      openAuthModal(
+        'Masuk dengan Google untuk membuat, menyimpan, atau mengekspor versi Canva (PPTX).'
+      );
+      return;
+    }
     const userText = triggerMessage?.trim() || 'Buatkan versi Canva (PPT editable) untuk carousel ini';
     setRawInput('');
 
@@ -1652,6 +1688,12 @@ export default function CreateHubPage() {
 
   const handleExportCanvaPptx = async () => {
     if (!previewData || exportingPptx) return;
+    if (isGuestMode) {
+      openAuthModal(
+        'Masuk dengan Google untuk mengunduh file PPTX editable dan menyimpan deck ke workspace.'
+      );
+      return;
+    }
     setExportingPptx(true);
     try {
       const targetProject = preparedPptProjectRef.current || (await buildCurrentDeckProject());
@@ -1677,6 +1719,10 @@ export default function CreateHubPage() {
   };
 
   const handleStartBlank = async () => {
+    if (isGuestMode) {
+      openAuthModal('Masuk dengan Google untuk membuat project blank baru di Decks.');
+      return;
+    }
     const created = await createBlankProject({
       title: 'Untitled Editorial Carousel',
       aspectRatio,
@@ -1690,7 +1736,9 @@ export default function CreateHubPage() {
   const updateSkillsAndPersist = (updater: (prev: AgentSkillsState) => AgentSkillsState) => {
     setSkillsState((prev) => {
       const next = updater(prev);
-      saveAgentSkillsState(next);
+      if (!isGuestMode) {
+        saveAgentSkillsState(next);
+      }
       return next;
     });
   };
@@ -1847,6 +1895,10 @@ export default function CreateHubPage() {
 
   const handleSaveCurrentIdeation = useCallback(async () => {
     if (!ideationTree || savingIdeationBoard) return;
+    if (isGuestMode) {
+      openAuthModal('Masuk dengan Google untuk menyimpan Ideation Board ke library Anda.');
+      return;
+    }
     setSavingIdeationBoard(true);
     try {
       const saved = await saveIdeationBoard({
@@ -1880,11 +1932,13 @@ export default function CreateHubPage() {
     activeSessionId,
     serializeMessagesForStorage,
     pushToast,
+    isGuestMode,
+    openAuthModal,
   ]);
 
   // Keep already-saved ideation board synced when user drills down, updates phasing, or marks scripted
   useEffect(() => {
-    if (!activeIdeationBoardId || !ideationTree) return;
+    if (isGuestMode || !activeIdeationBoardId || !ideationTree) return;
     const timer = window.setTimeout(() => {
       void saveIdeationBoard({
         id: activeIdeationBoardId,
@@ -3114,6 +3168,10 @@ export default function CreateHubPage() {
 
   const handleGenerateBatch = async () => {
     if (batchPreviewEntries.length === 0) return;
+    if (isGuestMode) {
+      openAuthModal('Masuk dengan Google untuk membuat dan menyimpan batch deck ke workspace Anda.');
+      return;
+    }
     setBatchBusy(true);
     try {
       const list: Project[] = [];
@@ -3142,6 +3200,26 @@ export default function CreateHubPage() {
 
   return (
     <div className="w-full px-1.5 py-1.5 sm:px-2 sm:py-2">
+      {isGuestMode ? (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-[var(--text-primary)]">
+          <p className="leading-relaxed">
+            <strong>Mode Tamu (Sementara):</strong> Anda bebas mencoba AI di halaman Create, namun chat
+            dan hasil tidak disimpan. Masuk dengan Google untuk menyimpan deck, mengakses
+            Decks/Pipeline/Reels/Analytics, dan sinkron lintas browser.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              openAuthModal(
+                'Masuk dengan Google untuk menyimpan semua project dan membuka seluruh fitur Cozel.'
+              )
+            }
+            className="shrink-0 rounded-full bg-[var(--accent-color)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] transition hover:opacity-90 cursor-pointer"
+          >
+            Masuk dengan Google
+          </button>
+        </div>
+      ) : null}
       <div
         ref={splitContainerRef}
         style={{ '--cozel-left-pane': `${splitRatio}%` } as CSSProperties}

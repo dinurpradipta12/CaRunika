@@ -1,12 +1,14 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { AuthModal } from '@/components/auth/AuthModal';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { EarlyAccessGate } from '@/components/modals/EarlyAccessGate';
 import { SetupTutorialModal } from '@/components/modals/SetupTutorialModal';
 import { WelcomeModal } from '@/components/modals/WelcomeModal';
 import { ToastContainer } from '@/components/notifications/ToastContainer';
 import { hydrateUploadedFonts } from '@/services/fonts/fontService';
-import { ensureAnonymousSession } from '@/services/supabase/client';
+import { isSupabaseConfigured } from '@/services/supabase/client';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -19,6 +21,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const loadBrands = useBrandsStore((s) => s.loadBrands);
   const loadProjects = useProjectsStore((s) => s.loadProjects);
   const loadItems = useLibraryStore((s) => s.loadItems);
+  const initAuth = useAuthStore((s) => s.initAuth);
+  const authStatus = useAuthStore((s) => s.status);
+
+  const allowWelcomeModal = !isSupabaseConfigured() || authStatus === 'authenticated';
 
   useEffect(() => {
     // Public Client Review view only needs theme settings without creator workspace modals
@@ -26,8 +32,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
       void hydrateSettings();
       return;
     }
-    // Priority 1 — settings & session (needed immediately for UI)
-    void Promise.all([hydrateSettings(), ensureAnonymousSession()]).then(() => {
+    // Priority 1 — settings & permanent auth session
+    void Promise.all([hydrateSettings(), initAuth()]).then(() => {
       // Priority 2 — projects (needed as soon as app shell renders)
       void loadProjects();
     });
@@ -36,16 +42,17 @@ export function AppProviders({ children }: { children: ReactNode }) {
       void Promise.all([loadBrands(), loadItems(), hydrateUploadedFonts()]);
     }, 400);
     return () => clearTimeout(timer);
-  }, [hydrateSettings, loadBrands, loadProjects, loadItems, isPublicClientReview]);
+  }, [hydrateSettings, initAuth, loadBrands, loadProjects, loadItems, isPublicClientReview]);
 
   return (
     <ErrorBoundary fallbackTitle="Cozel encountered a display issue">
       {children}
       {!isPublicClientReview ? (
         <>
-          <WelcomeModal />
+          {allowWelcomeModal ? <WelcomeModal /> : null}
           <SetupTutorialModal />
           <EarlyAccessGate />
+          <AuthModal />
         </>
       ) : null}
       <ToastContainer />
