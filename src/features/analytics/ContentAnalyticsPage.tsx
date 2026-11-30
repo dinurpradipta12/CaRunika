@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Download,
   FileSpreadsheet,
+  HelpCircle,
   History,
   ImagePlus,
   Loader2,
@@ -141,6 +142,7 @@ export default function ContentAnalyticsPage() {
   const [csvDefaultPlatform, setCsvDefaultPlatform] = useState<AnalyticsPlatform>('instagram');
   const [accountSummary, setAccountSummary] = useState<AccountDashboardSummary | null>(null);
   const [csvWarnings, setCsvWarnings] = useState<string[]>([]);
+  const [showCsvGuide, setShowCsvGuide] = useState<boolean>(true);
 
   // Tab 3: Pre-Publish Audit state
   const [prePlatform, setPrePlatform] = useState<AnalyticsPlatform>('instagram');
@@ -853,8 +855,104 @@ export default function ContentAnalyticsPage() {
                 <Download className="h-3.5 w-3.5" />
                 <span>Template CSV</span>
               </Button>
+              <Button
+                size="sm"
+                variant={showCsvGuide ? 'secondary' : 'ghost'}
+                onClick={() => setShowCsvGuide((v) => !v)}
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+                <span>{showCsvGuide ? 'Sembunyikan Panduan' : 'Panduan CSV'}</span>
+              </Button>
             </div>
           </div>
+
+          {showCsvGuide ? (
+            <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    CSV Apa yang Bisa Di-upload &amp; Di Mana Mendapatkannya?
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Ini adalah <strong>CSV riwayat performa postingan akun</strong> (bukan CSV isi slide carousel). Urutan kolom bebas selama nama header sesuai standar ekspor platform di bawah ini.
+                  </p>
+                </div>
+                <Badge tone="neutral">Format: .CSV (UTF-8)</Badge>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {/* Card 1: Meta Business Suite */}
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                    <InstagramIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span>1. Instagram (Meta Business Suite)</span>
+                  </div>
+                  <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    <li>
+                      Buka <strong>business.facebook.com</strong> di browser desktop (pastikan akun IG sudah mode Business/Creator &amp; terhubung ke Page FB).
+                    </li>
+                    <li>
+                      Masuk ke menu <strong>Insights</strong> (Statistik) → pilih tab <strong>Content</strong> (Konten).
+                    </li>
+                    <li>
+                      Pilih rentang tanggal (misal 30 atau 90 hari terakhir), lalu klik <strong>Export data → Export as CSV</strong> di pojok kanan atas tabel.
+                    </li>
+                  </ol>
+                </div>
+
+                {/* Card 2: LinkedIn */}
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                    <LinkedInIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span>2. LinkedIn Analytics</span>
+                  </div>
+                  <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    <li>
+                      Di <strong>LinkedIn Profile / Company Page</strong>, buka menu <strong>Analytics → Post impressions</strong> (atau tab <strong>Content</strong> di Page Admin).
+                    </li>
+                    <li>
+                      Klik tombol <strong>Export</strong> di kanan atas untuk mengunduh laporan performa postingan.
+                    </li>
+                    <li>
+                      Jika file yang terunduh berformat <strong>.xlsx</strong>, buka di Excel / Google Sheets lalu pilih <strong>File → Download / Save As → CSV (.csv)</strong>.
+                    </li>
+                  </ol>
+                </div>
+
+                {/* Card 3: Threads & Rekap Manual */}
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                    <ThreadsIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span>3. Threads / Rekap Excel Manual</span>
+                  </div>
+                  <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    <li>
+                      Threads saat ini belum menyediakan tombol export CSV massal. Untuk analisa 1 post cepat, pakai tab <strong>Analisa Postingan</strong> &amp; tempel screenshot Insights.
+                    </li>
+                    <li>
+                      Untuk rekap banyak post, klik tombol <strong>Template CSV</strong> di kanan atas lalu buka di Google Sheets atau Excel.
+                    </li>
+                    <li>
+                      Isi data Reach, Likes, Comments, Saves, Shares, lalu simpan sebagai <strong>.CSV</strong> dan upload kembali ke sini.
+                    </li>
+                  </ol>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/35 px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                <strong className="text-[var(--text-primary)]">Kolom yang dibaca otomatis:</strong>{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Title / Caption / Judul</code>,{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Publish time / Tanggal</code>,{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Post type / Format</code> (Carousel, Reels, Threads, LinkedIn),{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Reach / Accounts reached</code>,{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Impressions / Views</code>,{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Likes</code>,{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Comments</code>,{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Saves</code>, dan{' '}
+                <code className="rounded bg-[var(--surface-primary)] px-1 py-0.5 text-[10.5px]">Shares</code>.
+              </div>
+            </div>
+          ) : null}
 
           {csvWarnings.length > 0 ? (
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800">
