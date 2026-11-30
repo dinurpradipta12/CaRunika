@@ -139,14 +139,24 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
   const displayW = Math.round(logicalW * renderScale);
   const displayH = Math.round(logicalH * renderScale);
 
-  const handleWheelZoom = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    const base = typeof zoom === 'number' ? zoom : renderScale;
-    const zoomFactor = Math.exp(-e.deltaY * 0.0022);
-    const next = Math.min(2.0, Math.max(0.2, Math.round(base * zoomFactor * 1000) / 1000));
-    setZoom(next);
-  };
+  const zoomStateRef = useRef({ zoom, renderScale });
+  zoomStateRef.current = { zoom, renderScale };
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const { zoom: currentZoom, renderScale: currentScale } = zoomStateRef.current;
+      const base = typeof currentZoom === 'number' ? currentZoom : currentScale;
+      const zoomFactor = Math.exp(-e.deltaY * 0.0022);
+      const next = Math.min(2.0, Math.max(0.2, Math.round(base * zoomFactor * 1000) / 1000));
+      setZoom(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [setZoom]);
 
   // Initialize Fabric Canvas cleanly (React 19 StrictMode-safe)
   useEffect(() => {
@@ -448,7 +458,6 @@ export function FabricCanvasStage({ toolMode = 'select' }: { toolMode?: 'select'
   return (
     <div
       ref={containerRef}
-      onWheel={handleWheelZoom}
       onPointerDown={handlePanPointerDown}
       onPointerMove={handlePanPointerMove}
       onPointerUp={handlePanPointerEnd}
