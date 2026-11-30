@@ -41,10 +41,12 @@ import {
   Presentation,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Terminal,
   Trash2,
+  Type,
   X,
 } from 'lucide-react';
 import { ClarifyQuestionForm, FormattedChatText } from '@/components/chat/ChatMessageContent';
@@ -5190,11 +5192,20 @@ export default function CreateHubPage() {
 
             {/* Collapsible Slide Layout & CSV Column Editor when previewData exists on Carousel visual mode */}
             {previewData && rightView === 'carousel' && livePreviewMode === 'carousel' ? (
-              <details className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2">
-                <summary className="cursor-pointer text-[11px] font-semibold text-[var(--text-primary)]">
-                  Preview &amp; Edit Judul / Layout / Column Mapping (Opsional)
+              <details className="group rounded-xl border border-[var(--border-color)]/80 bg-[var(--surface-secondary)]/55 px-3 py-1.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--editorial-highlight)]" />
+                    <span className="truncate">Edit Judul, Layout &amp; Column Mapping</span>
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5">
+                    <span className="rounded-full bg-[var(--surface-primary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                      {previewData.slides.length} slide
+                    </span>
+                    <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)] transition-transform group-open:rotate-90" />
+                  </span>
                 </summary>
-                <div className="mt-2 space-y-2">
+                <div className="cs-scroller mt-2 max-h-52 space-y-2 overflow-y-auto pr-0.5">
                   {detectedFormat === 'csv' && csvHeaders.length > 0 && csvMapping ? (
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {(Object.keys(csvMapping) as Array<keyof CsvColumnMapping>).map((field) => (
@@ -5281,38 +5292,40 @@ export default function CreateHubPage() {
             ) : null}
           </div>
 
-          {/* Horizontal Theme Gallery + Bottom Fonts/Ratio + Generate CTA (hidden in guest mode) */}
+          {/* Horizontal Theme Gallery + Bottom Fonts/Ratio + Unified Studio Action Bar (hidden in guest mode) */}
           {!isGuestMode && rightView === 'carousel' && livePreviewMode === 'carousel' ? (
-            <div className="space-y-2 border-t border-[var(--border-color)] pt-2">
+            <div className="space-y-2.5 rounded-2xl border border-[var(--border-color)]/80 bg-[var(--surface-secondary)]/35 p-3">
+              {/* Header: Theme Gallery Title + Palette Toggle + Scroll Arrows */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     Theme Gallery
                   </span>
-                  <span className="rounded-full bg-[var(--surface-secondary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
+                  <span className="rounded-full border border-[var(--border-color)]/70 bg-[var(--surface-primary)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text-primary)]">
                     {selectedTemplate.name}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2.5">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-primary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                     <input
                       type="checkbox"
+                      aria-label="Terapkan warna tema"
                       checked={applyThemePalette}
                       onChange={(e) => setApplyThemePalette(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
+                      className="h-3 w-3 rounded accent-[var(--accent-color)]"
                     />
-                    <span>Terapkan warna tema</span>
+                    <span>Warna tema</span>
                   </label>
 
-                  <div className="hidden sm:inline-flex items-center gap-0.5">
+                  <div className="hidden sm:inline-flex items-center gap-1">
                     <button
                       type="button"
                       aria-label="Geser galeri tema ke kiri"
                       onClick={() =>
                         themeGalleryRef.current?.scrollBy({ left: -240, behavior: 'smooth' })
                       }
-                      className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+                      className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                     </button>
@@ -5322,7 +5335,7 @@ export default function CreateHubPage() {
                       onClick={() =>
                         themeGalleryRef.current?.scrollBy({ left: 240, behavior: 'smooth' })
                       }
-                      className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+                      className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
                     >
                       <ChevronRight className="h-3.5 w-3.5" />
                     </button>
@@ -5330,42 +5343,51 @@ export default function CreateHubPage() {
                 </div>
               </div>
 
-              <div
-                ref={themeGalleryRef}
-                role="radiogroup"
-                aria-label="Visual style preset"
-                className="cs-scroller flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 pt-0.5"
-              >
-                {BUILT_IN_TEMPLATES.map((tpl) => (
-                  <ThemeGalleryCard
-                    key={tpl.id}
-                    template={tpl}
-                    selected={selectedTemplateId === tpl.id}
-                    onSelect={() => {
-                      setSelectedTemplateId(tpl.id);
-                      setPreviewData((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.layoutLocked ? { ...s, layoutLocked: false } : s
-                              ),
-                            }
-                          : prev
-                      );
-                    }}
-                  />
-                ))}
+              {/* Theme Strip with soft right fade */}
+              <div className="relative">
+                <div
+                  ref={themeGalleryRef}
+                  role="radiogroup"
+                  aria-label="Visual style preset"
+                  className="cs-scroller flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 pr-6 pt-0.5"
+                >
+                  {BUILT_IN_TEMPLATES.map((tpl) => (
+                    <ThemeGalleryCard
+                      key={tpl.id}
+                      template={tpl}
+                      selected={selectedTemplateId === tpl.id}
+                      onSelect={() => {
+                        setSelectedTemplateId(tpl.id);
+                        setPreviewData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                slides: prev.slides.map((s) =>
+                                  s.layoutLocked ? { ...s, layoutLocked: false } : s
+                                ),
+                              }
+                            : prev
+                        );
+                      }}
+                    />
+                  ))}
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--surface-primary)]/95 to-transparent"
+                />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                  <span className="shrink-0">Fonts:</span>
+              {/* Compact Style Controls Row: Font Selector + Aspect Ratio */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex min-w-0 w-full items-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1 text-xs text-[var(--text-secondary)] sm:w-auto sm:min-w-[240px] sm:max-w-[320px]">
+                  <Type className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  <span className="sr-only">Fonts</span>
                   <select
                     aria-label="Font pairing"
                     value={selectedFontPreset}
                     onChange={(e) => setSelectedFontPreset(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+                    className="min-w-0 flex-1 bg-transparent py-0.5 text-xs font-medium text-[var(--text-primary)] focus:outline-none"
                   >
                     <option value="default">Theme Default ({selectedTemplate.fonts.heading})</option>
                     {FONT_PAIRING_PRESETS.map((p) => (
@@ -5381,7 +5403,7 @@ export default function CreateHubPage() {
                   </select>
                 </label>
 
-                <div className="inline-flex shrink-0 items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-xs">
+                <div className="inline-flex shrink-0 items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-0.5 text-xs">
                   {(['4:5', '1:1', '9:16'] as const).map((r) => (
                     <button
                       key={r}
@@ -5390,7 +5412,7 @@ export default function CreateHubPage() {
                       className={cn(
                         'rounded-lg px-2.5 py-1 font-medium transition-colors cursor-pointer',
                         aspectRatio === r
-                          ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       )}
                     >
@@ -5400,92 +5422,93 @@ export default function CreateHubPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="md"
-                  variant="outline"
-                  className="flex-1 min-w-[140px]"
-                  disabled={!previewData || generating || preparingCanvaPpt}
-                  onClick={() => void handleGenerateAndEditInline()}
-                >
-                  {generating ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Pencil className="h-4 w-4" />
-                  )}
-                  <span>Generate &amp; Edit</span>
-                </Button>
-
-                <Button
-                  size="md"
-                  className="flex-1 min-w-[160px]"
-                  disabled={!previewData || generating || preparingCanvaPpt}
-                  onClick={() => void handleGenerateFromPaste()}
-                >
-                  {generating ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-4 w-4" />
-                  )}
-                  <span>
-                    {previewData
-                      ? `Generate ${previewData.slides.length} Slides`
-                      : 'Menunggu Script untuk Generate'}
-                  </span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </div>
-
-              {previewData ? (
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  {!canvaPptReady ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="w-full"
-                      disabled={preparingCanvaPpt || generating}
-                      onClick={() => handlePrepareCanvaPptProduction()}
-                    >
-                      {preparingCanvaPpt ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Presentation className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
-                      )}
-                      <span>
-                        {preparingCanvaPpt
-                          ? 'AI sedang menyiapkan versi Canva (PPT)...'
-                          : 'Proses Versi Canva (PPT Editable)'}
-                      </span>
-                    </Button>
-                  ) : (
-                    <div className="cs-panel-stack-in flex w-full flex-wrap items-center gap-2">
+              {/* Unified Single Action Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)]/70 pt-2.5">
+                {previewData ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!canvaPptReady ? (
                       <Button
                         size="sm"
-                        variant="primary"
-                        className="flex-1 min-w-[170px]"
-                        disabled={exportingPptx}
-                        onClick={() => void handleExportCanvaPptx()}
+                        variant="outline"
+                        aria-label="Proses Versi Canva (PPT Editable)"
+                        title="Proses Versi Canva (PPT Editable)"
+                        disabled={preparingCanvaPpt || generating}
+                        onClick={() => handlePrepareCanvaPptProduction()}
                       >
-                        {exportingPptx ? (
+                        {preparingCanvaPpt ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <Presentation className="h-3.5 w-3.5" />
+                          <Presentation className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
                         )}
-                        <span>{exportingPptx ? 'Mengunduh PPTX...' : 'Export PPTX (Canva)'}</span>
+                        <span>{preparingCanvaPpt ? 'Menyiapkan PPT...' : 'Canva PPT'}</span>
                       </Button>
-                      <a
-                        href="https://www.canva.com"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-secondary)] cs-focus"
-                      >
-                        <span>Buka Canva</span>
-                        <ExternalLink className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
-                      </a>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="cs-panel-stack-in flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={exportingPptx}
+                          onClick={() => void handleExportCanvaPptx()}
+                        >
+                          {exportingPptx ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Presentation className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                          )}
+                          <span>{exportingPptx ? 'Mengunduh PPTX...' : 'Export PPTX'}</span>
+                        </Button>
+                        <a
+                          href="https://www.canva.com"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Buka Canva di tab baru"
+                          className="inline-flex min-h-8 items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-secondary)] cs-focus"
+                        >
+                          <span>Canva</span>
+                          <ExternalLink className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <span />
+                )}
+
+                <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!previewData || generating || preparingCanvaPpt}
+                    onClick={() => void handleGenerateAndEditInline()}
+                  >
+                    {generating ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Pencil className="h-3.5 w-3.5" />
+                    )}
+                    <span>Generate &amp; Edit</span>
+                  </Button>
+
+                  <Button
+                    size="sm"
+                    className="flex-1 sm:flex-initial sm:min-w-[176px]"
+                    disabled={!previewData || generating || preparingCanvaPpt}
+                    onClick={() => void handleGenerateFromPaste()}
+                  >
+                    {generating ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {previewData
+                        ? `Generate ${previewData.slides.length} Slides`
+                        : 'Menunggu Script untuk Generate'}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
                 </div>
-              ) : null}
+              </div>
             </div>
           ) : null}
             </div>
