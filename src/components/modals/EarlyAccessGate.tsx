@@ -4,6 +4,8 @@ import { BrandLogo } from '@/components/common/BrandLogo';
 import { Button } from '@/components/common/Button';
 import {
   checkVisitorAllowedAsync,
+  clearEarlyAccessGrant,
+  isAdminAuthenticated,
   isCurrentVisitorAllowed,
   loadEarlyAccessConfig,
   syncEarlyAccessFromCloud,
@@ -22,10 +24,17 @@ const AdminLoginModal = lazy(() =>
  */
 export function EarlyAccessGate() {
   const [config, setConfig] = useState<EarlyAccessConfig>(() => loadEarlyAccessConfig());
-  const [allowed, setAllowed] = useState<boolean>(() => isCurrentVisitorAllowed());
+  const [allowed, setAllowed] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && !isAdminAuthenticated()) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('ea')) return false;
+    }
+    return isCurrentVisitorAllowed();
+  });
   const [codeInput, setCodeInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [blockedInviteError, setBlockedInviteError] = useState<string | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
 
   useEffect(() => {
@@ -44,17 +53,30 @@ export function EarlyAccessGate() {
       const params = new URLSearchParams(window.location.search);
       const eaCode = params.get('ea');
       if (eaCode) {
-        const res = await validateAndConsumeEarlyAccessCodeAsync(eaCode);
-        if (!active) return;
-        if (!res.ok) {
-          setError(res.reason || 'Link Early Access tidak valid.');
-        } else {
-          setError(null);
-        }
         params.delete('ea');
         const nextQuery = params.toString();
         const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', nextUrl);
+
+        if (isAdminAuthenticated()) {
+          setError(null);
+          setBlockedInviteError(null);
+          await refreshAccess();
+          return;
+        }
+
+        const res = await validateAndConsumeEarlyAccessCodeAsync(eaCode);
+        if (!active) return;
+        if (!res.ok) {
+          clearEarlyAccessGrant();
+          const reason = res.reason || 'Link Early Access ini telah ditutup atau tidak valid.';
+          setError(reason);
+          setBlockedInviteError(reason);
+          setAllowed(false);
+          return;
+        }
+        setError(null);
+        setBlockedInviteError(null);
         await refreshAccess();
       }
     };
@@ -71,6 +93,9 @@ export function EarlyAccessGate() {
     });
 
     const onEventRefresh = () => {
+      if (isAdminAuthenticated()) {
+        setBlockedInviteError(null);
+      }
       void refreshAccess();
     };
 
@@ -83,7 +108,7 @@ export function EarlyAccessGate() {
     };
   }, []);
 
-  if (allowed) return null;
+  if (allowed && !blockedInviteError) return null;
 
   const handleSubmitCode = async (e: FormEvent) => {
     e.preventDefault();
@@ -96,6 +121,7 @@ export function EarlyAccessGate() {
         return;
       }
       setError(null);
+      setBlockedInviteError(null);
       setCodeInput('');
       const latest = loadEarlyAccessConfig();
       setConfig(latest);
@@ -104,6 +130,9 @@ export function EarlyAccessGate() {
       setSubmitting(false);
     }
   };
+
+  const displayHeadline = blockedInviteError ? 'Link Early Access Ditutup' : config.headline;
+  const displayMessage = blockedInviteError || config.message;
 
   return (
     <div
@@ -121,11 +150,11 @@ export function EarlyAccessGate() {
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--editorial-highlight)]">
               Cozel — Pre-Release
             </p>
-            <h1 className="text-base font-bold text-[var(--text-primary)]">{config.headline}</h1>
+            <h1 className="text-base font-bold text-[var(--text-primary)]">{displayHeadline}</h1>
           </div>
         </div>
 
-        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{config.message}</p>
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{displayMessage}</p>
 
         <form onSubmit={handleSubmitCode} className="space-y-3">
           <label className="block space-y-1 text-xs">
@@ -173,6 +202,8 @@ export function EarlyAccessGate() {
             open={loginOpen}
             onClose={() => setLoginOpen(false)}
             onSuccess={async () => {
+              setError(null);
+              setBlockedInviteError(null);
               const latest = loadEarlyAccessConfig();
               setConfig(latest);
               setAllowed(await checkVisitorAllowedAsync(latest));

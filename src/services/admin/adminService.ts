@@ -14,6 +14,12 @@ const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 const EARLY_ACCESS_CONFIG_KEY = 'cozel_early_access_config_v1';
 const EARLY_ACCESS_GRANT_KEY = 'cozel_early_access_grant_v1';
 
+const REVOKED_EARLY_ACCESS_CODES = new Set(['COZEL-BKV4A2']);
+
+export function isRevokedEarlyAccessCode(code: string): boolean {
+  return REVOKED_EARLY_ACCESS_CODES.has(code.trim().toUpperCase());
+}
+
 interface StoredAdminSessionPayload {
   t: string;
   exp: number;
@@ -720,6 +726,13 @@ export function validateAndConsumeEarlyAccessCode(rawCode: string): {
   if (!normalized) {
     return { ok: false, reason: 'Masukkan kode Early Access terlebih dahulu.' };
   }
+  if (isRevokedEarlyAccessCode(normalized)) {
+    clearEarlyAccessGrant();
+    return {
+      ok: false,
+      reason: 'Link Early Access ini telah ditutup oleh pemilik workspace dan tidak dapat digunakan lagi.',
+    };
+  }
   const config = loadEarlyAccessConfig();
   const target = config.links.find((l) => l.code.toUpperCase() === normalized);
   if (!target) {
@@ -762,6 +775,13 @@ export async function validateAndConsumeEarlyAccessCodeAsync(rawCode: string): P
   const normalized = rawCode.trim().toUpperCase();
   if (!normalized) {
     return { ok: false, reason: 'Masukkan kode Early Access terlebih dahulu.' };
+  }
+  if (isRevokedEarlyAccessCode(normalized)) {
+    clearEarlyAccessGrant();
+    return {
+      ok: false,
+      reason: 'Link Early Access ini telah ditutup oleh pemilik workspace dan tidak dapat digunakan lagi.',
+    };
   }
 
   if (isSupabaseConfigured()) {
@@ -806,8 +826,12 @@ export async function validateAndConsumeEarlyAccessCodeAsync(rawCode: string): P
 
 export function isCurrentVisitorAllowed(config = loadEarlyAccessConfig()): boolean {
   if (isAdminAuthenticated()) return true;
-  if (!config.gateEnabled) return true;
   const grant = loadStoredEarlyAccessGrant();
+  if (grant && isRevokedEarlyAccessCode(grant.code)) {
+    clearEarlyAccessGrant();
+    return false;
+  }
+  if (!config.gateEnabled) return true;
   if (!grant) return false;
   const match = config.links.find((l) => l.code.toUpperCase() === grant.code.toUpperCase());
   if (!match) return false;
@@ -818,8 +842,12 @@ export function isCurrentVisitorAllowed(config = loadEarlyAccessConfig()): boole
 
 export async function checkVisitorAllowedAsync(config = loadEarlyAccessConfig()): Promise<boolean> {
   if (isAdminAuthenticated()) return true;
-  if (!config.gateEnabled) return true;
   const grant = loadStoredEarlyAccessGrant();
+  if (grant && isRevokedEarlyAccessCode(grant.code)) {
+    clearEarlyAccessGrant();
+    return false;
+  }
+  if (!config.gateEnabled) return true;
   if (!grant) return false;
 
   if (isSupabaseConfigured()) {

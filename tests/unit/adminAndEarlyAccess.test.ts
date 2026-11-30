@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { EarlyAccessGate } from '@/components/modals/EarlyAccessGate';
 import {
   buildEarlyAccessUrl,
   clearEarlyAccessGrant,
@@ -7,6 +10,7 @@ import {
   deleteEarlyAccessLink,
   isAdminAuthenticated,
   isCurrentVisitorAllowed,
+  isRevokedEarlyAccessCode,
   loadAdminSession,
   loadEarlyAccessConfig,
   loginAdmin,
@@ -15,6 +19,7 @@ import {
   setEarlyAccessGateEnabled,
   toggleEarlyAccessLink,
   validateAndConsumeEarlyAccessCode,
+  validateAndConsumeEarlyAccessCodeAsync,
   verifyAdminCredentials,
 } from '@/services/admin/adminService';
 
@@ -24,6 +29,12 @@ describe('Admin Mode & Early Access Gate', () => {
     sessionStorage.clear();
     logoutAdmin();
     clearEarlyAccessGrant();
+    window.history.replaceState({}, '', '/');
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState({}, '', '/');
   });
 
   it('authenticates only valid administrator credentials and rejects forged or expired sessions', () => {
@@ -170,5 +181,26 @@ describe('Admin Mode & Early Access Gate', () => {
     });
     expect(cloudCleared.shouldPushLocalToCloud).toBe(false);
     expect(cloudCleared.merged.links).toEqual([]);
+  });
+
+  it('permanently revokes COZEL-BKV4A2 and blocks invalid ?ea= invite URLs even when gate is off', async () => {
+    expect(isRevokedEarlyAccessCode('cozel-bkv4a2')).toBe(true);
+    expect(validateAndConsumeEarlyAccessCode('COZEL-BKV4A2').ok).toBe(false);
+    expect((await validateAndConsumeEarlyAccessCodeAsync('COZEL-BKV4A2')).ok).toBe(false);
+
+    // Even if a visitor had COZEL-BKV4A2 cached locally and gateEnabled is false, access is revoked
+    localStorage.setItem(
+      'cozel_early_access_grant_v1',
+      JSON.stringify({ code: 'COZEL-BKV4A2', label: 'Legacy', grantedAt: new Date().toISOString() })
+    );
+    expect(isCurrentVisitorAllowed()).toBe(false);
+    expect(localStorage.getItem('cozel_early_access_grant_v1')).toBeNull();
+
+    // Opening /?ea=COZEL-BKV4A2 when Gate is OFF renders the closed Early Access barrier
+    window.history.replaceState({}, '', '/?ea=COZEL-BKV4A2');
+    render(createElement(EarlyAccessGate));
+
+    expect(await screen.findByText('Link Early Access Ditutup')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(/Link Early Access ini telah ditutup/i);
   });
 });
