@@ -8,7 +8,6 @@ import {
   Shapes,
   Sparkles,
   Square,
-  Trash2,
   Type,
   Upload,
   Wand2,
@@ -196,9 +195,6 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
   const updateSlideProperties = useEditorStore((s) => s.updateSlideProperties);
   const applyLayoutToSlides = useEditorStore((s) => s.applyLayoutToSlides);
   const applyTemplateStyleToDeck = useEditorStore((s) => s.applyTemplateStyleToDeck);
-  const addSlide = useEditorStore((s) => s.addSlide);
-  const duplicateSlide = useEditorStore((s) => s.duplicateSlide);
-  const deleteSlide = useEditorStore((s) => s.deleteSlide);
 
   const pushToast = useToastStore((s) => s.pushToast);
 
@@ -875,39 +871,6 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
         ) : null}
 
         {activeLeftTab === 'ai' ? <EditorAssistantPanel /> : null}
-      </div>
-
-      {/* Bottom Studio Quick Actions Footer */}
-      <div className="flex items-center justify-between gap-1 border-t border-[var(--border-color)] bg-[var(--sidebar-background)]/65 px-2.5 py-1.5 text-[11px]">
-        <button
-          type="button"
-          onClick={() => addSlide(activeSlideIndex)}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cursor-pointer"
-          title="Tambah Slide Baru"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>Slide</span>
-        </button>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => duplicateSlide(activeSlideIndex)}
-            className="rounded-lg px-2 py-1 font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-primary)] hover:text-[var(--text-primary)] cursor-pointer"
-            title="Duplikat Slide Aktif"
-          >
-            Duplicate
-          </button>
-          <button
-            type="button"
-            disabled={project.slides.length <= 1}
-            onClick={() => deleteSlide(activeSlideIndex)}
-            className="rounded-lg p-1 text-[var(--danger-color)] hover:bg-[var(--danger-soft)] disabled:opacity-35 cursor-pointer"
-            title="Hapus Slide Aktif"
-            aria-label="Hapus Slide Aktif"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
       </div>
     </aside>
   );
