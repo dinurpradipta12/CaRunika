@@ -464,20 +464,8 @@ export async function deleteAnnouncementImage(storagePath?: string): Promise<voi
   const clean = storagePath?.trim();
   if (!clean || !isSupabaseConfigured()) return;
 
-  const session = loadAdminSession();
   const client = getSupabaseClient();
   if (!client) return;
-
-  if (session?.token) {
-    try {
-      await client.rpc('admin_delete_announcement_image', {
-        p_token: session.token,
-        p_storage_path: clean,
-      });
-    } catch {
-      // ignore RPC fallback and try Storage remove below
-    }
-  }
 
   try {
     await ensureAnonymousSession();
@@ -617,7 +605,7 @@ export async function saveAndBroadcastAnnouncement(
   if (session?.token && isSupabaseConfigured()) {
     const client = getSupabaseClient();
     if (client) {
-      const { error } = await client.rpc('admin_save_announcement', {
+      const { data, error } = await client.rpc('admin_save_announcement', {
         p_token: session.token,
         p_is_active: nextConfig.isActive,
         p_broadcast_id: nextConfig.broadcastId,
@@ -628,7 +616,28 @@ export async function saveAndBroadcastAnnouncement(
         p_items: nextConfig.items,
       });
       if (error) {
-        throw new Error(error.message || 'Gagal menyimpan broadcast ke Supabase.');
+        const msg = String(error.message || '');
+        if (/42501|insufficient_privilege|permission|storage\.objects|forbidden/i.test(msg)) {
+          throw new Error(
+            'Supabase menolak akses (403). Jalankan SQL migration 021_fix_admin_save_announcement_403.sql di Supabase SQL Editor lalu coba lagi.'
+          );
+        }
+        throw new Error(msg || 'Gagal menyimpan broadcast ke Supabase.');
+      }
+
+      const returnedOrphans =
+        data && typeof data === 'object' && Array.isArray((data as { orphan_paths?: unknown }).orphan_paths)
+          ? ((data as { orphan_paths: unknown[] }).orphan_paths.filter(
+              (p): p is string => typeof p === 'string' && p.trim().length > 0
+            ))
+          : [];
+      if (returnedOrphans.length > 0) {
+        try {
+          await ensureAnonymousSession();
+          await client.storage.from(ANNOUNCEMENT_BUCKET).remove(returnedOrphans);
+        } catch {
+          // Best-effort Storage cleanup; never fail broadcast save
+        }
       }
     }
   }
