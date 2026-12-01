@@ -85,6 +85,7 @@ export function buildDeckBrandingFromBrand(
   return {
     footerText,
     footerAlign: 'left',
+    showLogo: false,
     ...(brand.logoDataUrl
       ? {
           logoDataUrl: brand.logoDataUrl,

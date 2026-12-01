@@ -478,21 +478,96 @@ export function RightPropertiesPanel({ compact = false }: { compact?: boolean })
                     </div>
                   </div>
 
-                  <label className="block text-xs text-[var(--text-secondary)]">
-                    Posisi Logo Brand
-                    <select
-                      value={project.deckBranding?.logoPlacement || 'top-right'}
-                      onChange={(e) =>
-                        updateDeckBranding({ logoPlacement: e.target.value as BrandLogoPlacement })
-                      }
-                      className="mt-1 w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-                    >
-                      <option value="top-right">Pojok Kanan Atas</option>
-                      <option value="top-left">Pojok Kiri Atas</option>
-                      <option value="top-center">Tengah Atas</option>
-                      <option value="footer">Sejajar Footer Bawah</option>
-                    </select>
+                  <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 px-2.5 py-1.5 text-xs text-[var(--text-primary)] cursor-pointer">
+                    <span>Sertakan Logo Brand</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(project.deckBranding?.showLogo && project.deckBranding?.logoDataUrl)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const fallbackLogo = project.deckBranding?.logoDataUrl || project.brandSnapshot?.logoDataUrl;
+                        updateDeckBranding({
+                          showLogo: checked,
+                          ...(checked && fallbackLogo ? { logoDataUrl: fallbackLogo } : {}),
+                        });
+                      }}
+                    />
                   </label>
+
+                  {project.deckBranding?.showLogo && project.deckBranding?.logoDataUrl ? (
+                    <div className="space-y-2 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)]/35 p-2.5">
+                      <label className="block text-xs text-[var(--text-secondary)]">
+                        Posisi Logo Brand
+                        <select
+                          value={project.deckBranding?.logoPlacement || 'top-right'}
+                          onChange={(e) =>
+                            updateDeckBranding({ logoPlacement: e.target.value as BrandLogoPlacement })
+                          }
+                          className="mt-1 w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                        >
+                          <option value="top-right">Pojok Kanan Atas</option>
+                          <option value="top-left">Pojok Kiri Atas</option>
+                          <option value="top-center">Tengah Atas</option>
+                          <option value="footer">Sejajar Footer Bawah</option>
+                        </select>
+                      </label>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                          <span>Ukuran Logo</span>
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {project.deckBranding?.logoWidth || 140}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={48}
+                          max={280}
+                          step={8}
+                          value={project.deckBranding?.logoWidth || 140}
+                          onChange={(e) => {
+                            const w = Number(e.target.value);
+                            const ratio =
+                              project.deckBranding?.logoWidth && project.deckBranding?.logoHeight
+                                ? project.deckBranding.logoHeight / project.deckBranding.logoWidth
+                                : 0.35;
+                            updateDeckBranding({
+                              logoWidth: w,
+                              logoHeight: Math.max(24, Math.round(w * ratio)),
+                            });
+                          }}
+                          className="w-full"
+                        />
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              ['Kecil', 88],
+                              ['Sedang', 144],
+                              ['Besar', 216],
+                            ] as const
+                          ).map(([label, w]) => (
+                            <Button
+                              key={label}
+                              size="xs"
+                              variant={(project.deckBranding?.logoWidth || 140) === w ? 'primary' : 'outline'}
+                              onClick={() => {
+                                const ratio =
+                                  project.deckBranding?.logoWidth && project.deckBranding?.logoHeight
+                                    ? project.deckBranding.logoHeight / project.deckBranding.logoWidth
+                                    : 0.35;
+                                updateDeckBranding({
+                                  logoWidth: w,
+                                  logoHeight: Math.max(24, Math.round(w * ratio)),
+                                });
+                              }}
+                            >
+                              {label}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
                 </InspectorModalCard>
               );
             }

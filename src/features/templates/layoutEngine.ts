@@ -426,7 +426,7 @@ function buildSyncedTopLogoElement(meta: ResolvedSlideMeta): {
   placement: BrandLogoPlacement | null;
   reservedTopY: number;
 } {
-  const logoSrc = meta.deckBranding?.logoDataUrl;
+  const logoSrc = meta.deckBranding?.showLogo !== false ? meta.deckBranding?.logoDataUrl : undefined;
   if (!logoSrc) {
     return { element: null, placement: null, reservedTopY: 0 };
   }
@@ -499,7 +499,9 @@ function buildSyncedFooterBrandingElements(opts: FooterBrandingBuildOptions): {
   const { width, padX, contentW, scale, bodyFont, deckBranding } = meta;
   const footerAlign: FooterBrandingAlign = deckBranding?.footerAlign || 'left';
   const text = deckBranding?.footerText?.trim() || defaultText;
-  const hasFooterLogo = Boolean(deckBranding?.logoDataUrl && deckBranding?.logoPlacement === 'footer');
+  const hasFooterLogo = Boolean(
+    deckBranding?.showLogo !== false && deckBranding?.logoDataUrl && deckBranding?.logoPlacement === 'footer'
+  );
 
   const logoSize = hasFooterLogo
     ? computeAspectLockedSize(deckBranding?.logoWidth, deckBranding?.logoHeight, 124, 40, scale)
@@ -1247,7 +1249,11 @@ function buildMonochromeInkSlide(meta: ResolvedSlideMeta): SlideElement[] {
   const hasCustomFooter =
     Boolean(meta.deckBranding?.footerText?.trim()) ||
     Boolean(meta.deckBranding?.footerAlign && meta.deckBranding.footerAlign !== 'left') ||
-    Boolean(meta.deckBranding?.logoDataUrl && meta.deckBranding.logoPlacement === 'footer');
+    Boolean(
+      meta.deckBranding?.showLogo !== false &&
+        meta.deckBranding?.logoDataUrl &&
+        meta.deckBranding.logoPlacement === 'footer'
+    );
 
   const isCtaWithCustomFooter = layout === 'cta-closing' && hasCustomFooter;
   const footerY = height - Math.round(88 * scale);
@@ -9416,7 +9422,9 @@ export function buildLayoutElements(
     body: (slide.body || '').trim(),
     supporting: (slide.supportingText || '').trim(),
     imagePrompt: (slide.imagePrompt || '').trim(),
-    author: toInitialsAndHandle(authorName || brandName || 'Creator'),
+    author: toInitialsAndHandle(
+      ctx.deckBranding?.footerText?.trim() || brandName?.trim() || 'Creator'
+    ),
     projectTitle: projectTitle || 'Carousel Deck',
     deckBranding: ctx.deckBranding,
     existingImage: slide.elements?.find(

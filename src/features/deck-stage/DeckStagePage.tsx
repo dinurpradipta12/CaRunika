@@ -355,6 +355,7 @@ export default function DeckStagePage() {
     try {
       const parsedLogo = await readBrandLogoFile(file, 640);
       updateDeckBranding({
+        showLogo: true,
         logoDataUrl: parsedLogo.dataUrl,
         logoWidth: parsedLogo.width,
         logoHeight: parsedLogo.height,
@@ -883,19 +884,65 @@ export default function DeckStagePage() {
               />
             </label>
 
-            <select
-              aria-label="Brand logo placement"
-              value={project.deckBranding?.logoPlacement || 'top-right'}
-              onChange={(e) =>
-                updateDeckBranding({ logoPlacement: e.target.value as BrandLogoPlacement })
-              }
-              className="rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] cs-focus"
-            >
-              <option value="top-right">Atas Kanan</option>
-              <option value="top-center">Atas Tengah</option>
-              <option value="top-left">Atas Kiri</option>
-              <option value="footer">Footer</option>
-            </select>
+            <label className="inline-flex min-h-8 items-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(project.deckBranding?.showLogo && project.deckBranding?.logoDataUrl)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  const fallbackLogo = project.deckBranding?.logoDataUrl || project.brandSnapshot?.logoDataUrl;
+                  updateDeckBranding({
+                    showLogo: checked,
+                    ...(checked && fallbackLogo ? { logoDataUrl: fallbackLogo } : {}),
+                  });
+                }}
+              />
+              <span>Logo Brand</span>
+            </label>
+
+            {project.deckBranding?.showLogo && project.deckBranding?.logoDataUrl ? (
+              <>
+                <select
+                  aria-label="Brand logo placement"
+                  value={project.deckBranding?.logoPlacement || 'top-right'}
+                  onChange={(e) =>
+                    updateDeckBranding({ logoPlacement: e.target.value as BrandLogoPlacement })
+                  }
+                  className="rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] cs-focus"
+                >
+                  <option value="top-right">Atas Kanan</option>
+                  <option value="top-center">Atas Tengah</option>
+                  <option value="top-left">Atas Kiri</option>
+                  <option value="footer">Footer</option>
+                </select>
+
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
+                  <span>Ukuran</span>
+                  <input
+                    type="range"
+                    min={48}
+                    max={280}
+                    step={8}
+                    value={project.deckBranding?.logoWidth || 140}
+                    onChange={(e) => {
+                      const w = Number(e.target.value);
+                      const ratio =
+                        project.deckBranding?.logoWidth && project.deckBranding?.logoHeight
+                          ? project.deckBranding.logoHeight / project.deckBranding.logoWidth
+                          : 0.35;
+                      updateDeckBranding({
+                        logoWidth: w,
+                        logoHeight: Math.max(24, Math.round(w * ratio)),
+                      });
+                    }}
+                    className="w-20"
+                  />
+                  <span className="w-10 text-right font-medium text-[var(--text-primary)]">
+                    {project.deckBranding?.logoWidth || 140}px
+                  </span>
+                </label>
+              </>
+            ) : null}
 
             {project.deckBranding?.logoDataUrl ? (
               <button

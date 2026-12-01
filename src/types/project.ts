@@ -219,6 +219,7 @@ export type BrandLogoPlacement = 'top-right' | 'top-center' | 'top-left' | 'foot
 export interface DeckBrandingConfig {
   footerText?: string;
   footerAlign?: FooterBrandingAlign;
+  showLogo?: boolean;
   logoDataUrl?: string;
   logoWidth?: number;
   logoHeight?: number;

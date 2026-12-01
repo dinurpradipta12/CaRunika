@@ -1187,7 +1187,7 @@ export default function CreateHubPage() {
       bodyFont,
       themeStyle: selectedTemplate.themeStyle,
       brandName: activeBrand?.name,
-      authorName: displayName || 'Creator',
+      authorName: activeBrand?.handle || activeBrand?.name || 'Creator',
       projectTitle: previewData.project.title,
       deckBranding: activeDeckBranding,
     });
