@@ -1,31 +1,74 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ComponentType } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { RequireAdmin } from '@/components/auth/RequireAdmin';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { PageSkeleton } from '@/components/common/Skeleton';
 import { AppShell } from '@/components/layout/AppShell';
 
-const AdminConsolePage = lazy(() => import('@/features/admin/AdminConsolePage'));
-const AdminQuickPaymentActionPage = lazy(
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyWithChunkRetry<T extends ComponentType<any>>(
+  importer: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      const mod = await importer();
+      if (!mod || !mod.default) {
+        throw new Error("Cannot read properties of undefined (reading 'default')");
+      }
+      return mod;
+    } catch (err) {
+      if (typeof window !== 'undefined') {
+        try {
+          const lastReload = Number(window.sessionStorage.getItem('cozel_chunk_reload_at') || '0');
+          if (Date.now() - lastReload > 15_000) {
+            window.sessionStorage.setItem('cozel_chunk_reload_at', String(Date.now()));
+            window.location.reload();
+            return new Promise<never>(() => {});
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
+      throw err;
+    }
+  });
+}
+
+const AdminConsolePage = lazyWithChunkRetry(() => import('@/features/admin/AdminConsolePage'));
+const AdminQuickPaymentActionPage = lazyWithChunkRetry(
   () => import('@/features/admin/AdminQuickPaymentActionPage')
 );
-const CreateHubPage = lazy(() => import('@/features/create-hub/CreateHubPage'));
-const DeckStagePage = lazy(() => import('@/features/deck-stage/DeckStagePage'));
-const DecksPage = lazy(() => import('@/features/decks/DecksPage'));
-const IdeationLibraryPage = lazy(() => import('@/features/ideation/IdeationLibraryPage'));
-const IdeationPublicPreviewPage = lazy(
+const CreateHubPage = lazyWithChunkRetry(() => import('@/features/create-hub/CreateHubPage'));
+const DeckStagePage = lazyWithChunkRetry(() => import('@/features/deck-stage/DeckStagePage'));
+const DecksPage = lazyWithChunkRetry(() => import('@/features/decks/DecksPage'));
+const IdeationLibraryPage = lazyWithChunkRetry(
+  () => import('@/features/ideation/IdeationLibraryPage')
+);
+const IdeationPublicPreviewPage = lazyWithChunkRetry(
   () => import('@/features/ideation/IdeationPublicPreviewPage')
 );
-const ContentAnalyticsPage = lazy(() => import('@/features/analytics/ContentAnalyticsPage'));
-const BrandWorkspacePage = lazy(() => import('@/features/brands/BrandWorkspacePage'));
-const ContentPipelinePage = lazy(() => import('@/features/pipeline/ContentPipelinePage'));
-const ClientReviewPage = lazy(() => import('@/features/pipeline/ClientReviewPage'));
-const ReelsScriptStudioPage = lazy(() => import('@/features/reels/ReelsScriptStudioPage'));
-const StyleStudioPage = lazy(() => import('@/features/style-studio/StyleStudioPage'));
-const CarouselEditorPage = lazy(() => import('@/features/carousel-editor/CarouselEditorPage'));
-const TextContentEditorPage = lazy(() => import('@/features/text-editor/TextContentEditorPage'));
-const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
-const LegalDocumentPage = lazy(() => import('@/features/legal/LegalDocumentPage'));
+const ContentAnalyticsPage = lazyWithChunkRetry(
+  () => import('@/features/analytics/ContentAnalyticsPage')
+);
+const BrandWorkspacePage = lazyWithChunkRetry(
+  () => import('@/features/brands/BrandWorkspacePage')
+);
+const ContentPipelinePage = lazyWithChunkRetry(
+  () => import('@/features/pipeline/ContentPipelinePage')
+);
+const ClientReviewPage = lazyWithChunkRetry(() => import('@/features/pipeline/ClientReviewPage'));
+const ReelsScriptStudioPage = lazyWithChunkRetry(
+  () => import('@/features/reels/ReelsScriptStudioPage')
+);
+const StyleStudioPage = lazyWithChunkRetry(() => import('@/features/style-studio/StyleStudioPage'));
+const CarouselEditorPage = lazyWithChunkRetry(
+  () => import('@/features/carousel-editor/CarouselEditorPage')
+);
+const TextContentEditorPage = lazyWithChunkRetry(
+  () => import('@/features/text-editor/TextContentEditorPage')
+);
+const SettingsPage = lazyWithChunkRetry(() => import('@/features/settings/SettingsPage'));
+const LegalDocumentPage = lazyWithChunkRetry(() => import('@/features/legal/LegalDocumentPage'));
 
 function WithShell({ children }: { children: React.ReactNode }) {
   return (
