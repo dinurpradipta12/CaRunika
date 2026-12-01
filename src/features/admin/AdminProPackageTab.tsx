@@ -274,10 +274,16 @@ export function AdminProPackageTab() {
     setGranting(true);
     try {
       const matchedTier = config.packages.find((p) => p.id === grantTierId);
+      const resolvedTierName =
+        grantDurationDays < 0
+          ? 'Free'
+          : grantTierId === 'pro_lifetime'
+            ? matchedTier?.name || 'Pro Lifetime'
+            : matchedTier?.name || 'Pro';
       await grantAdminUserSubscriptionByEmail({
         email: grantEmail.trim(),
         tierId: grantDurationDays < 0 ? 'free' : grantTierId,
-        tierName: grantDurationDays < 0 ? 'Free' : matchedTier?.name || 'Pro',
+        tierName: resolvedTierName,
         durationDays: grantDurationDays,
         notes: grantNotes.trim(),
       });
@@ -796,7 +802,18 @@ export function AdminProPackageTab() {
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={grantTierId}
-                  onChange={(e) => setGrantTierId(e.target.value)}
+                  onChange={(e) => {
+                    const nextTierId = e.target.value;
+                    setGrantTierId(nextTierId);
+                    if (nextTierId === 'pro_lifetime') {
+                      setGrantDurationDays(0);
+                    } else {
+                      const matched = config.packages.find((p) => p.id === nextTierId);
+                      if (matched) {
+                        setGrantDurationDays(matched.durationDays);
+                      }
+                    }
+                  }}
                   className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-1.5 text-xs"
                 >
                   {config.packages
@@ -806,6 +823,11 @@ export function AdminProPackageTab() {
                         {p.name}
                       </option>
                     ))}
+                  {!config.packages.some(
+                    (p) => p.id === 'pro_lifetime' || (p.id !== 'free' && p.durationDays === 0)
+                  ) ? (
+                    <option value="pro_lifetime">Pro Lifetime</option>
+                  ) : null}
                 </select>
                 <select
                   value={grantDurationDays}
