@@ -159,7 +159,11 @@ import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
-import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
+import {
+  formatCooldownRemaining,
+  FREE_TIER_LIMITS,
+  getTodayQuotaDateKey,
+} from '@/services/monetization/monetizationService';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { CanonicalCarouselPayload } from '@/types/ai';
@@ -4818,6 +4822,104 @@ export default function CreateHubPage() {
                                 );
                               })}
                           </div>
+
+                          {/* Usage / Quota Strip (Free shows remaining limits; Pro shows Unlimited) */}
+                          {(() => {
+                            const mon = useMonetizationStore.getState();
+                            const restricted = mon.isFreeRestricted();
+                            if (!restricted) {
+                              return (
+                                <div className="mt-1.5 flex items-center justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[10.5px]">
+                                  <span className="font-semibold text-emerald-800">
+                                    {mon.config.isEnabled
+                                      ? mon.subscription.tierName !== 'Free'
+                                        ? `Paket ${mon.subscription.tierName}`
+                                        : 'Akses Penuh'
+                                      : 'Akses Penuh'}
+                                  </span>
+                                  <span className="rounded-full bg-emerald-600/15 px-2 py-0.5 font-bold text-emerald-800">
+                                    Unlimited
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            const msgCounter = mon.counters['assistant_msg'];
+                            const msgUsed = msgCounter?.usedCount ?? 0;
+                            const msgLimit = FREE_TIER_LIMITS.assistantMessagesPerWindow;
+                            const msgPct = Math.min(100, Math.round((msgUsed / msgLimit) * 100));
+                            const cooldownText =
+                              msgUsed >= msgLimit && msgCounter?.cooldownUntil
+                                ? formatCooldownRemaining(msgCounter.cooldownUntil)
+                                : '';
+                            const deckUsed =
+                              mon.counters[`deck_daily:${getTodayQuotaDateKey()}`]?.usedCount ?? 0;
+                            const textUsed = mon.counters['text_generate']?.usedCount ?? 0;
+                            const ideationUsed = mon.counters['ideation_create']?.usedCount ?? 0;
+
+                            return (
+                              <div className="mt-1.5 space-y-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/65 p-2.5 text-[10.5px]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[var(--text-primary)]">
+                                    Usage Paket Free
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setModelMenuOpen(false);
+                                      mon.openUpgradeModal();
+                                    }}
+                                    className="font-bold text-amber-700 hover:underline cursor-pointer"
+                                  >
+                                    Upgrade Pro →
+                                  </button>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
+                                    <span>Pesan Assistant</span>
+                                    <span className="font-mono font-semibold text-[var(--text-primary)]">
+                                      {msgUsed}/{msgLimit}
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-color)]">
+                                    <div
+                                      className={`h-full rounded-full transition-all ${
+                                        msgPct >= 90 ? 'bg-amber-600' : 'bg-[var(--accent-color)]'
+                                      }`}
+                                      style={{ width: `${msgPct}%` }}
+                                    />
+                                  </div>
+                                  {cooldownText ? (
+                                    <p className="text-[9.5px] font-medium text-amber-700">
+                                      Reset kuota dalam {cooldownText}
+                                    </p>
+                                  ) : null}
+                                </div>
+
+                                <div className="grid grid-cols-3 gap-1 pt-0.5 text-center text-[9.5px] text-[var(--text-secondary)]">
+                                  <div className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-1 py-1">
+                                    <p className="text-[var(--text-muted)]">Deck/hr</p>
+                                    <p className="font-mono font-bold text-[var(--text-primary)]">
+                                      {deckUsed}/{FREE_TIER_LIMITS.maxDecksPerDay}
+                                    </p>
+                                  </div>
+                                  <div className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-1 py-1">
+                                    <p className="text-[var(--text-muted)]">Teks</p>
+                                    <p className="font-mono font-bold text-[var(--text-primary)]">
+                                      {textUsed}/{FREE_TIER_LIMITS.maxTextPlatformGenerates}
+                                    </p>
+                                  </div>
+                                  <div className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-1 py-1">
+                                    <p className="text-[var(--text-muted)]">Ideation</p>
+                                    <p className="font-mono font-bold text-[var(--text-primary)]">
+                                      {ideationUsed}/{FREE_TIER_LIMITS.maxIdeations}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           <div className="mt-1 border-t border-[var(--border-color)] pt-1">
                             <button
