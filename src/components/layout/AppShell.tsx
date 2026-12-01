@@ -64,8 +64,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [navigate]);
 
+  const isCreateHubRoute = location.pathname === '/';
+
   return (
-    <div className="flex min-h-screen w-full flex-col bg-[var(--app-background)] text-[var(--text-primary)]">
+    <div
+      className={
+        isCreateHubRoute
+          ? 'flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[var(--app-background)] text-[var(--text-primary)] lg:h-auto lg:min-h-screen lg:overflow-visible'
+          : 'flex min-h-screen w-full flex-col bg-[var(--app-background)] text-[var(--text-primary)]'
+      }
+    >
       <TopBar
         settingsOpen={settingsOpen}
         onOpenSettings={() => {
@@ -74,10 +82,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         }}
       />
 
-      <main className="flex-1">{children}</main>
+      <main
+        className={
+          isCreateHubRoute
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden lg:block lg:overflow-visible'
+            : 'flex-1'
+        }
+      >
+        {children}
+      </main>
 
       {isGuestMode ? (
-        <footer className="border-t border-[var(--border-color)]/60 bg-[var(--surface-primary)]/70 px-4 py-2 text-center text-[11px] text-[var(--text-muted)]">
+        <footer className="shrink-0 border-t border-[var(--border-color)]/60 bg-[var(--surface-primary)]/70 px-4 py-1.5 text-center text-[10.5px] text-[var(--text-muted)]">
           <span>Cozel App</span>
           <span className="mx-2">&bull;</span>
           <a href="/privacy" className="underline hover:text-[var(--text-primary)]">

@@ -3653,7 +3653,7 @@ export default function CreateHubPage() {
   const hasCloudModels = connectedModels.some((m) => m.provider !== 'prompt-only');
 
   return (
-    <div className="w-full p-0 sm:px-2 sm:py-2">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden p-0 sm:px-2 sm:py-2 lg:block lg:h-auto lg:overflow-visible">
       <div
         ref={splitContainerRef}
         style={{ '--cozel-left-pane': `${splitRatio}%` } as CSSProperties}
@@ -3664,8 +3664,7 @@ export default function CreateHubPage() {
         onDragLeave={() => setIsDragging(false)}
         onDrop={(e) => void handleDropFile(e)}
         className={cn(
-          'cs-assistant-shell flex flex-col gap-0 rounded-none border-0 p-0 shadow-none transition-colors sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:h-[calc(100svh-4.1rem)] lg:flex-row lg:items-stretch lg:gap-0',
-          isGuestMode ? 'h-[calc(100dvh-3.35rem)]' : 'h-[100dvh]',
+          'cs-assistant-shell flex h-full min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none transition-colors sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:h-[calc(100svh-4.1rem)] lg:flex-none lg:flex-row lg:items-stretch lg:gap-0',
           isResizingSplit && 'select-none cursor-col-resize',
           isDragging
             ? 'border-[var(--editorial-highlight)] ring-2 ring-[var(--editorial-highlight)]/25'
@@ -3681,8 +3680,13 @@ export default function CreateHubPage() {
               'lg:transition-[width] lg:duration-500 lg:ease-[cubic-bezier(0.22,1,0.36,1)]'
           )}
         >
-          {/* Agent Top Header Bar */}
-          <header className="flex items-center justify-between gap-2.5 border-b border-[var(--border-color)]/70 bg-[var(--surface-primary)]/80 px-3 py-2 sm:px-4">
+          {/* Agent Top Header Bar (on mobile: shown when logged in, hidden in Guest Mode so only TopBar Login header shows) */}
+          <header
+            className={cn(
+              'shrink-0 items-center justify-between gap-2.5 border-b border-[var(--border-color)]/70 bg-[var(--surface-primary)]/80 px-3 py-2 sm:px-4',
+              isGuestMode ? 'hidden lg:flex' : 'flex'
+            )}
+          >
             <div className="flex min-w-0 flex-1 items-center gap-2">
               {!isGuestMode ? (
                 <button
