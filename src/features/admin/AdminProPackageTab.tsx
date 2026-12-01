@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
 import {
+  BellRing,
   CheckCircle2,
   Clock,
   Crown,
+  Eye,
   Loader2,
   Plus,
   QrCode,
   RefreshCw,
   Save,
+  Send,
   ShieldCheck,
   Trash2,
   Upload,
@@ -18,12 +21,17 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import {
+  consumeAdminPaymentProof,
   DEFAULT_MONETIZATION_CONFIG,
+  fetchAdminBotConfig,
   fetchAdminMonetizationOverview,
   formatIdr,
   grantAdminUserSubscriptionByEmail,
   reviewAdminPaymentSubmission,
+  saveAdminBotConfig,
   saveAdminMonetizationConfig,
+  sendAdminTestBotNotification,
+  type AdminBotNotificationConfig,
   type AdminUserSubscriptionRow,
   type MonetizationConfig,
   type MonetizationPackageTier,
@@ -46,8 +54,23 @@ export function AdminProPackageTab() {
   const [subscriptions, setSubscriptions] = useState<AdminUserSubscriptionRow[]>([]);
 
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
+  const [loadingProofId, setLoadingProofId] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [rejectReasonById, setRejectReasonById] = useState<Record<string, string>>({});
+
+  // Bot Notification Config state
+  const [botConfig, setBotConfig] = useState<AdminBotNotificationConfig>({
+    isEnabled: false,
+    telegramBotToken: '',
+    telegramChatId: '',
+    webhookUrl: '',
+    notifyNewMember: true,
+    notifyProSubmission: true,
+    notifyProApproved: true,
+    notifyClientReview: false,
+  });
+  const [savingBot, setSavingBot] = useState(false);
+  const [testingBot, setTestingBot] = useState(false);
 
   // Manual Grant form
   const [grantEmail, setGrantEmail] = useState('');
@@ -60,20 +83,115 @@ export function AdminProPackageTab() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const data = await fetchAdminMonetizationOverview();
+      const [data, botCfg] = await Promise.all([
+        fetchAdminMonetizationOverview(),
+        fetchAdminBotConfig().catch(() => null),
+      ]);
       setConfig(data.config);
       setSubmissions(data.submissions);
       setSubscriptions(data.subscriptions);
+      if (botCfg) setBotConfig(botCfg);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Gagal memuat konfigurasi Pro Package. Pastikan migrasi SQL 024 sudah dijalankan.'
+          : 'Gagal memuat konfigurasi Pro Package. Pastikan migrasi SQL 024 & 025 sudah dijalankan.'
       );
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleViewProofOnce = async (sub: PaymentSubmissionRecord) => {
+    setLoadingProofId(sub.id);
+    try {
+      const res = await consumeAdminPaymentProof(sub.id);
+      if (!res.proofImageDataUrl) {
+        pushToast({
+          title: 'Bukti sudah pernah dilihat & dihapus',
+          description: 'Gambar bukti transfer otomatis terhapus dari database setelah dilihat.',
+          variant: 'info',
+        });
+      } else {
+        setPreviewProofUrl(res.proofImageDataUrl);
+        pushToast({
+          title: 'Bukti dibuka & otomatis dihapus dari database',
+          description: 'Storage database tetap ringan.',
+          variant: 'success',
+        });
+      }
+      setSubmissions((prev) =>
+        prev.map((item) =>
+          item.id === sub.id
+            ? {
+                ...item,
+                hasProofImage: false,
+                proofImageDataUrl: undefined,
+                proofViewedAt: res.viewedAt,
+              }
+            : item
+        )
+      );
+    } catch (err) {
+      // Fallback if migration 025 not yet run and inline proofImageDataUrl exists
+      if (sub.proofImageDataUrl) {
+        setPreviewProofUrl(sub.proofImageDataUrl);
+      } else {
+        pushToast({
+          title: 'Gagal memuat bukti transfer',
+          description: err instanceof Error ? err.message : 'Pastikan migrasi SQL 025 sudah dijalankan.',
+          variant: 'error',
+        });
+      }
+    } finally {
+      setLoadingProofId(null);
+    }
+  };
+
+  const handleSaveBotConfig = async (override?: AdminBotNotificationConfig) => {
+    const target = override || botConfig;
+    setSavingBot(true);
+    try {
+      await saveAdminBotConfig(target);
+      pushToast({
+        title: 'Pengaturan Bot Notifikasi tersimpan',
+        description: target.isEnabled
+          ? 'Notifikasi real-time aktif.'
+          : 'Bot notifikasi dinonaktifkan.',
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal menyimpan konfigurasi bot',
+        description: err instanceof Error ? err.message : 'Pastikan migrasi SQL 025 sudah dijalankan.',
+        variant: 'error',
+      });
+    } finally {
+      setSavingBot(false);
+    }
+  };
+
+  const handleSendTestBot = async () => {
+    setTestingBot(true);
+    try {
+      await saveAdminBotConfig({ ...botConfig, isEnabled: true });
+      setBotConfig((prev) => ({ ...prev, isEnabled: true }));
+      await sendAdminTestBotNotification();
+      pushToast({
+        title: 'Test notifikasi terkirim!',
+        description: 'Cek Telegram / Webhook kamu dalam beberapa detik.',
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal mengirim test notifikasi',
+        description: err instanceof Error ? err.message : 'Periksa Bot Token & Chat ID.',
+        variant: 'error',
+      });
+    } finally {
+      setTestingBot(false);
+    }
+  };
 
   useEffect(() => {
     void loadOverview();
@@ -561,22 +679,7 @@ export function AdminProPackageTab() {
                     key={sub.id}
                     className="space-y-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/35 p-3"
                   >
-                    <div className="flex items-start gap-3">
-                      {sub.proofImageDataUrl ? (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewProofUrl(sub.proofImageDataUrl || null)}
-                          className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-[var(--border-color)] bg-white cursor-pointer hover:opacity-90"
-                          title="Klik untuk memperbesar bukti transfer"
-                        >
-                          <img
-                            src={sub.proofImageDataUrl}
-                            alt="Bukti bayar"
-                            className="h-full w-full object-cover"
-                          />
-                        </button>
-                      ) : null}
-
+                    <div className="flex items-start justify-between gap-2.5">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate font-bold text-[var(--text-primary)]">
@@ -606,6 +709,28 @@ export function AdminProPackageTab() {
                           Pengirim: {sub.senderName}
                           {sub.notes ? ` • ${sub.notes}` : ''}
                         </p>
+                        <div className="pt-1">
+                          {sub.hasProofImage || sub.proofImageDataUrl ? (
+                            <button
+                              type="button"
+                              disabled={loadingProofId === sub.id}
+                              onClick={() => void handleViewProofOnce(sub)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-color)]/40 bg-[var(--accent-soft)]/50 px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] cursor-pointer disabled:opacity-50"
+                            >
+                              {loadingProofId === sub.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Eye className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                              )}
+                              <span>Lihat Bukti (1x Lihat &amp; Auto-Hapus)</span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10.5px] text-[var(--text-muted)]">
+                              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                              Bukti sudah dilihat &amp; dihapus dari database
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -775,27 +900,186 @@ export function AdminProPackageTab() {
               </p>
             )}
           </section>
+
+          {/* Section 5: Bot Notifikasi Real-Time (Telegram & Webhook) */}
+          <section className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
+                  <BellRing className="h-4 w-4 text-[var(--editorial-highlight)]" />
+                  <span>Setup Bot Notifikasi (Telegram &amp; Webhook)</span>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Terima notif otomatis ke HP saat ada member baru daftar atau user kirim bukti bayar Pro QRIS.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={botConfig.isEnabled}
+                onClick={() => {
+                  const next = { ...botConfig, isEnabled: !botConfig.isEnabled };
+                  setBotConfig(next);
+                  void handleSaveBotConfig(next);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                  botConfig.isEnabled ? 'bg-[var(--accent-color)]' : 'bg-[var(--border-color)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    botConfig.isEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              <p className="font-semibold text-[var(--text-primary)]">Cara cepat buat Bot Telegram (1 menit):</p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                <li>Buka Telegram → cari <strong>@BotFather</strong> → kirim <code>/newbot</code> → salin <strong>Bot Token</strong>.</li>
+                <li>Cari <strong>@userinfobot</strong> → klik Start → salin angka <strong>Chat ID</strong> kamu.</li>
+                <li>Buka bot baru kamu di Telegram lalu klik <strong>Start</strong> sekali agar bot boleh mengirim pesan.</li>
+              </ol>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block space-y-0.5">
+                <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                  Telegram Bot Token
+                </span>
+                <input
+                  type="password"
+                  value={botConfig.telegramBotToken}
+                  onChange={(e) =>
+                    setBotConfig((prev) => ({ ...prev, telegramBotToken: e.target.value }))
+                  }
+                  placeholder="123456789:AAHxxxxxxxxxxxxxxxxxxxx"
+                  className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
+                />
+              </label>
+
+              <label className="block space-y-0.5">
+                <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                  Telegram Chat ID
+                </span>
+                <input
+                  type="text"
+                  value={botConfig.telegramChatId}
+                  onChange={(e) =>
+                    setBotConfig((prev) => ({ ...prev, telegramChatId: e.target.value }))
+                  }
+                  placeholder="Contoh: 512345678"
+                  className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
+                />
+              </label>
+
+              <label className="block space-y-0.5">
+                <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                  Webhook URL Opsional (Discord / n8n / Make)
+                </span>
+                <input
+                  type="url"
+                  value={botConfig.webhookUrl}
+                  onChange={(e) =>
+                    setBotConfig((prev) => ({ ...prev, webhookUrl: e.target.value }))
+                  }
+                  placeholder="https://discord.com/api/webhooks/..."
+                  className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
+                />
+              </label>
+
+              <div className="flex flex-wrap gap-3 pt-1 text-[11px] text-[var(--text-primary)]">
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={botConfig.notifyNewMember}
+                    onChange={(e) =>
+                      setBotConfig((prev) => ({ ...prev, notifyNewMember: e.target.checked }))
+                    }
+                  />
+                  <span>Member Baru</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={botConfig.notifyProSubmission}
+                    onChange={(e) =>
+                      setBotConfig((prev) => ({ ...prev, notifyProSubmission: e.target.checked }))
+                    }
+                  />
+                  <span>Pengajuan Pro QRIS</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={botConfig.notifyProApproved}
+                    onChange={(e) =>
+                      setBotConfig((prev) => ({ ...prev, notifyProApproved: e.target.checked }))
+                    }
+                  />
+                  <span>Pro Aktif</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={testingBot}
+                onClick={() => void handleSendTestBot()}
+              >
+                {testingBot ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                <span>Kirim Test Notif</span>
+              </Button>
+              <Button
+                size="xs"
+                disabled={savingBot}
+                onClick={() => void handleSaveBotConfig()}
+              >
+                {savingBot ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>Simpan Bot</span>
+              </Button>
+            </div>
+          </section>
         </div>
       </div>
 
-      {/* Lightbox Preview for Payment Proof */}
+      {/* Lightbox Preview for Payment Proof (Already Purged from DB) */}
       {previewProofUrl ? (
         <div
           onClick={() => setPreviewProofUrl(null)}
           className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4"
         >
-          <div className="relative max-h-[85vh] max-w-2xl" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => setPreviewProofUrl(null)}
-              className="absolute -right-3 -top-3 rounded-full bg-white p-1.5 text-black shadow-lg cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          <div
+            className="relative max-h-[88vh] max-w-2xl space-y-2 rounded-2xl bg-white p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-color)] pb-2 text-xs">
+              <span className="font-semibold text-emerald-700">
+                Bukti Transfer (Sudah otomatis dihapus dari database setelah dibuka)
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewProofUrl(null)}
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
             <img
               src={previewProofUrl}
               alt="Bukti Transfer QRIS"
-              className="max-h-[82vh] rounded-2xl bg-white object-contain shadow-2xl"
+              className="mx-auto max-h-[76vh] rounded-xl object-contain"
             />
           </div>
         </div>

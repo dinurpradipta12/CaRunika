@@ -166,11 +166,25 @@ export interface PaymentSubmissionRecord {
   durationDays: number;
   senderName: string;
   proofImageDataUrl?: string;
+  hasProofImage?: boolean;
+  proofViewedAt?: string | null;
   notes?: string | null;
   status: 'pending' | 'approved' | 'rejected';
   adminNote?: string | null;
   reviewedAt?: string | null;
   createdAt: string;
+}
+
+export interface AdminBotNotificationConfig {
+  isEnabled: boolean;
+  telegramBotToken: string;
+  telegramChatId: string;
+  webhookUrl: string;
+  notifyNewMember: boolean;
+  notifyProSubmission: boolean;
+  notifyProApproved: boolean;
+  notifyClientReview: boolean;
+  updatedAt?: string;
 }
 
 export interface AdminUserSubscriptionRow {
@@ -551,4 +565,71 @@ export async function grantAdminUserSubscriptionByEmail(params: {
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function consumeAdminPaymentProof(
+  submissionId: string
+): Promise<{ proofImageDataUrl: string | null; viewedAt: string }> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+  const token = requireAdminToken();
+  const { data, error } = await client.rpc('admin_consume_payment_proof', {
+    p_token: token,
+    p_submission_id: submissionId,
+  });
+  if (error) throw new Error(error.message);
+  const raw = (data || {}) as Record<string, unknown>;
+  return {
+    proofImageDataUrl:
+      typeof raw.proofImageDataUrl === 'string' && raw.proofImageDataUrl.trim()
+        ? raw.proofImageDataUrl
+        : null,
+    viewedAt: String(raw.viewedAt || new Date().toISOString()),
+  };
+}
+
+export async function fetchAdminBotConfig(): Promise<AdminBotNotificationConfig> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+  const token = requireAdminToken();
+  const { data, error } = await client.rpc('admin_get_bot_config', { p_token: token });
+  if (error) throw new Error(error.message);
+  const raw = (data || {}) as Record<string, unknown>;
+  return {
+    isEnabled: Boolean(raw.isEnabled),
+    telegramBotToken: String(raw.telegramBotToken || ''),
+    telegramChatId: String(raw.telegramChatId || ''),
+    webhookUrl: String(raw.webhookUrl || ''),
+    notifyNewMember: raw.notifyNewMember !== false,
+    notifyProSubmission: raw.notifyProSubmission !== false,
+    notifyProApproved: raw.notifyProApproved !== false,
+    notifyClientReview: Boolean(raw.notifyClientReview),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
+}
+
+export async function saveAdminBotConfig(cfg: AdminBotNotificationConfig): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+  const token = requireAdminToken();
+  const { error } = await client.rpc('admin_save_bot_config', {
+    p_token: token,
+    p_is_enabled: cfg.isEnabled,
+    p_telegram_bot_token: cfg.telegramBotToken,
+    p_telegram_chat_id: cfg.telegramChatId,
+    p_webhook_url: cfg.webhookUrl,
+    p_notify_new_member: cfg.notifyNewMember,
+    p_notify_pro_submission: cfg.notifyProSubmission,
+    p_notify_pro_approved: cfg.notifyProApproved,
+    p_notify_client_review: cfg.notifyClientReview,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function sendAdminTestBotNotification(): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+  const token = requireAdminToken();
+  const { error } = await client.rpc('admin_send_test_bot_notification', { p_token: token });
+  if (error) throw new Error(error.message);
 }
