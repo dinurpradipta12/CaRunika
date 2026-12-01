@@ -1,3 +1,4 @@
+import { getCurrentPermanentUser, getSupabaseClient } from '@/services/supabase/client';
 import { AIProviderError, type AIChatTurn } from './types';
 
 export type CloudProviderId =
@@ -495,7 +496,8 @@ export function listConnectedProviderRecords(): Array<{
 
 export function setStoredProviderRecord(
   provider: CloudProviderId,
-  record: StoredProviderRecord
+  record: StoredProviderRecord,
+  options?: { skipCloudPush?: boolean }
 ): void {
   const cleanKey = record.apiKey.trim();
   if (!cleanKey) {
@@ -515,15 +517,22 @@ export function setStoredProviderRecord(
   current[provider] = cleanRecord;
   writeStorageMap(current);
   notifyKeysUpdated();
+  if (!options?.skipCloudPush) {
+    void upsertProviderKeyToCloud(provider, cleanRecord);
+  }
 }
 
 function updateStoredProviderQuota(provider: CloudProviderId, quota: ProviderUsageQuota): void {
   const existing = getStoredProviderRecord(provider);
   if (!existing) return;
-  setStoredProviderRecord(provider, {
-    ...existing,
-    quota,
-  });
+  setStoredProviderRecord(
+    provider,
+    {
+      ...existing,
+      quota,
+    },
+    { skipCloudPush: true }
+  );
 }
 
 export function disconnectProviderKey(provider: CloudProviderId): void {
@@ -532,6 +541,7 @@ export function disconnectProviderKey(provider: CloudProviderId): void {
   delete current[provider];
   writeStorageMap(current);
   notifyKeysUpdated();
+  void deleteProviderKeyFromCloud(provider);
 }
 
 export function clearAllStoredProviderKeys(): void {
@@ -540,6 +550,147 @@ export function clearAllStoredProviderKeys(): void {
     window.localStorage.removeItem(STORAGE_KEY);
   }
   notifyKeysUpdated();
+}
+
+const VALID_PROVIDER_IDS = new Set<CloudProviderId>([
+  'gemini',
+  'openai',
+  'anthropic',
+  'grok',
+  'deepseek',
+  'groq',
+  'openrouter',
+  'mistral',
+]);
+
+async function upsertProviderKeyToCloud(
+  provider: CloudProviderId,
+  record: StoredProviderRecord
+): Promise<void> {
+  try {
+    const supabase = getSupabaseClient();
+    const user = await getCurrentPermanentUser();
+    if (!supabase || !user) return;
+    await supabase.from('user_ai_provider_keys').upsert(
+      {
+        user_id: user.id,
+        provider,
+        api_key: record.apiKey,
+        verified: Boolean(record.verified),
+        verified_at: record.verifiedAt || null,
+        models_refreshed_at: record.modelsRefreshedAt || null,
+        available_models: Array.isArray(record.availableModels) ? record.availableModels : [],
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,provider' }
+    );
+  } catch {
+    // Non-blocking best-effort cloud sync
+  }
+}
+
+async function deleteProviderKeyFromCloud(provider: CloudProviderId): Promise<void> {
+  try {
+    const supabase = getSupabaseClient();
+    const user = await getCurrentPermanentUser();
+    if (!supabase || !user) return;
+    await supabase
+      .from('user_ai_provider_keys')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('provider', provider);
+  } catch {
+    // Non-blocking best-effort cloud sync
+  }
+}
+
+/**
+ * Bi-directional per-user BYOK cloud sync via Supabase (`user_ai_provider_keys` with strict RLS).
+ * - Pulls keys saved from other devices (e.g. PC -> HP) into local storage & notifies UI.
+ * - Pushes any local verified keys not yet in cloud (e.g. existing PC keys) so mobile gets them automatically.
+ */
+export async function syncProviderKeysWithCloud(): Promise<{
+  pulled: number;
+  pushed: number;
+}> {
+  try {
+    const supabase = getSupabaseClient();
+    const user = await getCurrentPermanentUser();
+    if (!supabase || !user) return { pulled: 0, pushed: 0 };
+
+    const { data, error } = await supabase
+      .from('user_ai_provider_keys')
+      .select('provider, api_key, verified, verified_at, models_refreshed_at, available_models, updated_at')
+      .eq('user_id', user.id);
+
+    if (error || !Array.isArray(data)) {
+      return { pulled: 0, pushed: 0 };
+    }
+
+    const localMap = readStorageMap();
+    const cloudByProvider = new Map<CloudProviderId, Record<string, unknown>>();
+    for (const row of data) {
+      const pid = String(row.provider || '') as CloudProviderId;
+      if (VALID_PROVIDER_IDS.has(pid) && typeof row.api_key === 'string' && row.api_key.trim()) {
+        cloudByProvider.set(pid, row as Record<string, unknown>);
+      }
+    }
+
+    let pulled = 0;
+    let pushed = 0;
+
+    // 1. Pull cloud keys that are missing locally or have newer/richer models
+    for (const [pid, row] of cloudByProvider.entries()) {
+      const localRec = localMap[pid];
+      const cloudKey = String(row.api_key || '').trim();
+      const cloudModels = Array.isArray(row.available_models)
+        ? (row.available_models as DiscoveredModelOption[])
+        : undefined;
+      const cloudVerified = row.verified !== false;
+      const cloudVerifiedAt = typeof row.verified_at === 'string' ? row.verified_at : undefined;
+      const cloudRefreshedAt =
+        typeof row.models_refreshed_at === 'string' ? row.models_refreshed_at : undefined;
+
+      const localHasDifferentOrMissing =
+        !localRec?.apiKey ||
+        localRec.apiKey.trim() !== cloudKey ||
+        (!localRec.verified && cloudVerified) ||
+        ((cloudModels?.length || 0) > (localRec.availableModels?.length || 0));
+
+      if (localHasDifferentOrMissing) {
+        const nextRecord: StoredProviderRecord = {
+          apiKey: cloudKey,
+          verified: cloudVerified,
+          verifiedAt: cloudVerifiedAt || localRec?.verifiedAt || new Date().toISOString(),
+          modelsRefreshedAt: cloudRefreshedAt || localRec?.modelsRefreshedAt,
+          availableModels:
+            cloudModels && cloudModels.length > 0 ? cloudModels : localRec?.availableModels,
+          quota: localRec?.quota,
+        };
+        memoryStore.set(pid, nextRecord);
+        localMap[pid] = nextRecord;
+        pulled++;
+      }
+    }
+
+    if (pulled > 0) {
+      writeStorageMap(localMap);
+      notifyKeysUpdated();
+    }
+
+    // 2. Push any local verified keys not yet present in cloud
+    for (const pid of VALID_PROVIDER_IDS) {
+      const localRec = localMap[pid];
+      if (localRec?.apiKey?.trim() && localRec.verified && !cloudByProvider.has(pid)) {
+        await upsertProviderKeyToCloud(pid, localRec);
+        pushed++;
+      }
+    }
+
+    return { pulled, pushed };
+  } catch {
+    return { pulled: 0, pushed: 0 };
+  }
 }
 
 function getOpenAICompatibleBaseUrl(

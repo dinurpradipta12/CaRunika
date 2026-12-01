@@ -5,6 +5,7 @@ import { SettingsDrawer } from '@/components/modals/SettingsDrawer';
 import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { TopBar } from '@/components/navigation/TopBar';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
+import { syncProviderKeysWithCloud } from '@/services/ai/byokStorage';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useRemoteSyncStore } from '@/stores/useRemoteSyncStore';
 
@@ -20,10 +21,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const connectRemote = useRemoteSyncStore((s) => s.connect);
   const disconnectRemote = useRemoteSyncStore((s) => s.disconnect);
 
-  // Connect HP <-> PC Supabase Realtime bridge whenever signed in
+  // Connect HP <-> PC Supabase Realtime bridge & sync per-user BYOK AI keys whenever signed in
   useEffect(() => {
     if (!isGuestMode && authUserId) {
       connectRemote(authUserId);
+      void syncProviderKeysWithCloud();
     } else {
       disconnectRemote();
     }

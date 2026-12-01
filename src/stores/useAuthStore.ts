@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
+import { syncProviderKeysWithCloud } from '@/services/ai/byokStorage';
 import { localPrefs } from '@/services/storage/localPrefs';
 import {
   getCurrentPermanentUser,
@@ -366,6 +367,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await Promise.allSettled([
         useBrandsStore.getState().loadBrands(),
         useProjectsStore.getState().loadProjects(),
+        syncProviderKeysWithCloud(),
       ]);
       set({
         syncingCloud: false,
