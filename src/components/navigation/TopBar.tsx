@@ -331,7 +331,7 @@ export function TopBar({
             </button>
           ) : (
             <>
-          {isFreeRestricted ? (
+          {isFreeRestricted && !isAdmin ? (
             <button
               type="button"
               onClick={() => openUpgradeModal()}

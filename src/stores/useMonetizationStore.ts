@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isAdminAuthenticated } from '@/services/admin/adminService';
 import {
   consumeServerUserQuota,
   DEFAULT_MONETIZATION_CONFIG,
@@ -100,6 +101,7 @@ export const useMonetizationStore = create<MonetizationState>((set, get) => ({
     }),
 
   isFreeRestricted: () => {
+    if (isAdminAuthenticated()) return false;
     const { config, isProActive } = get();
     return Boolean(config.isEnabled && !isProActive);
   },
