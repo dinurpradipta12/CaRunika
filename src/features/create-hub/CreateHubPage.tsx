@@ -35,6 +35,7 @@ import {
   History,
   Layers,
   Loader2,
+  Menu,
   Monitor,
   Paperclip,
   Pencil,
@@ -3663,7 +3664,8 @@ export default function CreateHubPage() {
         onDragLeave={() => setIsDragging(false)}
         onDrop={(e) => void handleDropFile(e)}
         className={cn(
-          'cs-assistant-shell flex h-[calc(100dvh-3.35rem)] flex-col gap-0 rounded-none border-0 p-0 shadow-none transition-colors sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:h-[calc(100svh-4.1rem)] lg:flex-row lg:items-stretch lg:gap-0',
+          'cs-assistant-shell flex flex-col gap-0 rounded-none border-0 p-0 shadow-none transition-colors sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:h-[calc(100svh-4.1rem)] lg:flex-row lg:items-stretch lg:gap-0',
+          isGuestMode ? 'h-[calc(100dvh-3.35rem)]' : 'h-[100dvh]',
           isResizingSplit && 'select-none cursor-col-resize',
           isDragging
             ? 'border-[var(--editorial-highlight)] ring-2 ring-[var(--editorial-highlight)]/25'
@@ -3680,8 +3682,20 @@ export default function CreateHubPage() {
           )}
         >
           {/* Agent Top Header Bar */}
-          <header className="flex items-center justify-between gap-2.5 border-b border-[var(--border-color)]/70 bg-[var(--surface-primary)]/60 px-3.5 py-2 sm:px-4">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <header className="flex items-center justify-between gap-2.5 border-b border-[var(--border-color)]/70 bg-[var(--surface-primary)]/80 px-3 py-2 sm:px-4">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {!isGuestMode ? (
+                <button
+                  type="button"
+                  aria-label="Buka menu navigasi"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('cozel:open-mobile-left-sidebar'))
+                  }
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] lg:hidden cursor-pointer"
+                >
+                  <Menu className="h-4 w-4" />
+                </button>
+              ) : null}
               <span
                 className={cn(
                   'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-primary)] p-1.5 shadow-2xs transition-shadow',

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Building2,
@@ -52,6 +52,8 @@ export function TopBar({
   onOpenSettings: () => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isCreateHubRoute = location.pathname === '/';
   const authStatus = useAuthStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
   const syncingCloud = useAuthStore((s) => s.syncingCloud);
@@ -97,8 +99,13 @@ export function TopBar({
 
   useEffect(() => {
     const syncAdmin = () => setIsAdmin(isAdminAuthenticated());
+    const onOpenLeftSidebar = () => setMobileSidebarOpen(true);
     window.addEventListener('carousel:admin-updated', syncAdmin);
-    return () => window.removeEventListener('carousel:admin-updated', syncAdmin);
+    window.addEventListener('cozel:open-mobile-left-sidebar', onOpenLeftSidebar);
+    return () => {
+      window.removeEventListener('carousel:admin-updated', syncAdmin);
+      window.removeEventListener('cozel:open-mobile-left-sidebar', onOpenLeftSidebar);
+    };
   }, []);
 
   useEffect(() => {
@@ -149,7 +156,13 @@ export function TopBar({
     );
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border-color)] bg-[var(--surface-primary)]/90 backdrop-blur-md">
+    <>
+    <header
+      className={cn(
+        'sticky top-0 z-30 border-b border-[var(--border-color)] bg-[var(--surface-primary)]/90 backdrop-blur-md',
+        isCreateHubRoute && !isGuestMode && 'hidden lg:block'
+      )}
+    >
       <div className="flex w-full flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:px-4">
         {/* Left: Mobile Hamburger + Monogram + Brand + Workspace Switcher */}
         <div className="flex items-center gap-2 min-w-0">
@@ -384,25 +397,6 @@ export function TopBar({
             </button>
           ) : null}
 
-          {!isGuestMode ? (
-            <span
-              title={
-                desktopPeersCount > 0
-                  ? `${desktopPeersCount} PC terhubung — hasil chat bisa langsung dikirim ke PC`
-                  : 'Buka Cozel di PC dengan akun sama untuk terhubung otomatis'
-              }
-              className={cn(
-                'inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10.5px] font-semibold lg:hidden',
-                desktopPeersCount > 0
-                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800'
-                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-muted)]'
-              )}
-            >
-              <Monitor className="h-3 w-3 shrink-0" />
-              <span>{desktopPeersCount > 0 ? 'PC Online' : 'PC Offline'}</span>
-            </span>
-          ) : null}
-
           <div ref={menuWrapRef} className="relative hidden lg:flex items-center">
             <div className="inline-flex h-8 items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5">
               <button
@@ -443,6 +437,8 @@ export function TopBar({
             ) : null}
           </div>
 
+          {/* Desktop-only Settings & Account Avatar (moved into Mobile Left Sidebar footer on mobile) */}
+          <div className="hidden lg:flex items-center gap-1.5">
           <button
             type="button"
             aria-label="Workspace Settings"
@@ -542,17 +538,19 @@ export function TopBar({
               ) : null}
             </div>
           ) : null}
+          </div>
             </>
           )}
         </div>
       </div>
+    </header>
 
-      {/* Mobile Left Navigation Sidebar (ChatGPT / Gemini / Claude style) */}
+      {/* Mobile Left Navigation Sidebar — outside <header> so backdrop-blur never breaks fixed full-height viewport */}
       {!isGuestMode && mobileSidebarOpen ? (
         <div
           aria-hidden="true"
           onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] lg:hidden"
         />
       ) : null}
       {!isGuestMode ? (
@@ -560,7 +558,7 @@ export function TopBar({
           aria-label="Mobile Sidebar Menu"
           aria-hidden={!mobileSidebarOpen}
           className={cn(
-            'fixed inset-y-0 left-0 z-50 flex w-[82vw] max-w-[300px] flex-col border-r border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl transition-transform duration-250 ease-out lg:hidden',
+            'fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[82vw] max-w-[300px] flex-col border-r border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl transition-transform duration-250 ease-out lg:hidden',
             mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
           )}
         >
@@ -673,8 +671,29 @@ export function TopBar({
             </div>
           </div>
 
-          {/* Sidebar Footer */}
-          <div className="border-t border-[var(--border-color)] p-3 space-y-1.5">
+          {/* Sidebar Footer: PC Status, Upgrade Pro, Settings, Sync, & User Profile */}
+          <div className="shrink-0 border-t border-[var(--border-color)] bg-[var(--surface-primary)] p-3 space-y-2">
+            {/* PC Remote Connection Status */}
+            <div
+              className={cn(
+                'flex items-center justify-between rounded-xl border px-3 py-2 text-[11px] font-semibold',
+                desktopPeersCount > 0
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800'
+                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)]/80 text-[var(--text-secondary)]'
+              )}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Monitor className="h-3.5 w-3.5 shrink-0" />
+                <span>{desktopPeersCount > 0 ? 'PC Terhubung' : 'PC Offline'}</span>
+              </span>
+              <span
+                className={cn(
+                  'h-2 w-2 rounded-full',
+                  desktopPeersCount > 0 ? 'bg-emerald-500' : 'bg-slate-400'
+                )}
+              />
+            </div>
+
             {isFreeRestricted && !isAdmin ? (
               <button
                 type="button"
@@ -689,38 +708,86 @@ export function TopBar({
               </button>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => {
-                setMobileSidebarOpen(false);
-                onOpenSettings();
-              }}
-              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-            >
-              <Settings className="h-4 w-4 text-[var(--text-secondary)]" />
-              <span>Pengaturan & Model AI</span>
-            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  onOpenSettings();
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/60 px-2.5 py-2 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+              >
+                <Settings className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                <span>Settings</span>
+              </button>
 
-            <button
-              type="button"
-              disabled={syncingCloud}
-              onClick={() => {
-                setMobileSidebarOpen(false);
-                void syncNow().then(() => {
-                  pushToast({
-                    title: 'Sinkronisasi cloud selesai',
-                    variant: 'success',
+              <button
+                type="button"
+                disabled={syncingCloud}
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  void syncNow().then(() => {
+                    pushToast({
+                      title: 'Sinkronisasi cloud selesai',
+                      variant: 'success',
+                    });
                   });
-                });
-              }}
-              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] disabled:opacity-60 cursor-pointer"
-            >
-              <Cloud className={cn('h-4 w-4 text-[var(--editorial-highlight)]', syncingCloud && 'animate-pulse')} />
-              <span>{syncingCloud ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}</span>
-            </button>
+                }}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/60 px-2.5 py-2 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] disabled:opacity-60 cursor-pointer"
+              >
+                <Cloud className={cn('h-3.5 w-3.5 text-[var(--editorial-highlight)]', syncingCloud && 'animate-pulse')} />
+                <span>{syncingCloud ? 'Sync...' : 'Sync Cloud'}</span>
+              </button>
+            </div>
+
+            {/* User Profile Card at Bottom */}
+            {authStatus === 'authenticated' && authUser ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/50 px-2.5 py-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  {authUser.avatarUrl ? (
+                    <img
+                      src={authUser.avatarUrl}
+                      alt={authUser.displayName}
+                      referrerPolicy="no-referrer"
+                      className="h-8 w-8 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-xs font-semibold text-[var(--accent-foreground)]">
+                      {authUser.displayName.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {authUser.displayName}
+                    </p>
+                    <p className="truncate text-[10px] text-[var(--text-muted)]">
+                      {authUser.email || 'Akun Google'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Keluar"
+                  title="Keluar (Mode Tamu)"
+                  onClick={() => {
+                    setMobileSidebarOpen(false);
+                    void logout().then(() => {
+                      pushToast({
+                        title: 'Berhasil keluar',
+                        description: 'Anda sekarang berada di Mode Tamu.',
+                        variant: 'info',
+                      });
+                    });
+                  }}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-red-600 hover:bg-red-500/10 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
           </div>
         </aside>
       ) : null}
-    </header>
+    </>
   );
 }
