@@ -124,7 +124,11 @@ declare
   v_user_name text;
   v_id text := 'pay_' || replace(gen_random_uuid()::text, '-', '');
   v_action_key text := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
-  v_origin text := rtrim(trim(coalesce(p_app_origin, '')), '/');
+  v_origin text := case
+    when rtrim(trim(coalesce(p_app_origin, '')), '/') ~* '^https://'
+    then rtrim(trim(coalesce(p_app_origin, '')), '/')
+    else 'https://cozel.app'
+  end;
   v_markup jsonb := null;
   now_utc timestamptz := timezone('utc'::text, now());
 begin
