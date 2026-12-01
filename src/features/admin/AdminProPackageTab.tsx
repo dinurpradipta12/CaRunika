@@ -69,6 +69,7 @@ export function AdminProPackageTab() {
     notifyProApproved: true,
     notifyClientReview: false,
   });
+  const [botChannelTab, setBotChannelTab] = useState<'telegram' | 'discord' | 'custom'>('telegram');
   const [savingBot, setSavingBot] = useState(false);
   const [testingBot, setTestingBot] = useState(false);
 
@@ -956,61 +957,136 @@ export function AdminProPackageTab() {
               </button>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              <p className="font-semibold text-[var(--text-primary)]">Cara cepat buat Bot Telegram (1 menit):</p>
-              <ol className="mt-1 list-decimal space-y-0.5 pl-4">
-                <li>Buka Telegram → cari <strong>@BotFather</strong> → kirim <code>/newbot</code> → salin <strong>Bot Token</strong>.</li>
-                <li>Cari <strong>@userinfobot</strong> → klik Start → salin angka <strong>Chat ID</strong> kamu.</li>
-                <li>Buka bot baru kamu di Telegram lalu klik <strong>Start</strong> sekali agar bot boleh mengirim pesan.</li>
-              </ol>
+            {/* Channel Selector Tabs */}
+            <div className="inline-flex w-full rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[11px]">
+              {(
+                [
+                  ['telegram', 'Telegram Bot (Otomatis)'],
+                  ['discord', 'Discord'],
+                  ['custom', 'n8n / Make / Lainnya'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setBotChannelTab(key)}
+                  className={`flex-1 rounded-lg px-2 py-1.5 font-semibold transition-colors cursor-pointer ${
+                    botChannelTab === key
+                      ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
+            {botChannelTab === 'telegram' ? (
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Setup Telegram (Tanpa perlu Webhook — langsung jalan otomatis):
+                  </p>
+                  <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                    <li>
+                      Buka Telegram → cari <strong>@BotFather</strong> → kirim <code>/newbot</code> → salin <strong>Bot Token</strong>.
+                    </li>
+                    <li>
+                      Cari <strong>@userinfobot</strong> → klik Start → salin angka <strong>Chat ID</strong> kamu.
+                    </li>
+                    <li>
+                      Buka bot baru kamu di Telegram lalu klik <strong>Start</strong> sekali, lalu klik <strong>Kirim Test Notif</strong>.
+                    </li>
+                  </ol>
+                </div>
+
+                <label className="block space-y-0.5">
+                  <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                    Telegram Bot Token
+                  </span>
+                  <input
+                    type="password"
+                    value={botConfig.telegramBotToken}
+                    onChange={(e) =>
+                      setBotConfig((prev) => ({ ...prev, telegramBotToken: e.target.value }))
+                    }
+                    placeholder="123456789:AAHxxxxxxxxxxxxxxxxxxxx"
+                    className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
+                  />
+                </label>
+
+                <label className="block space-y-0.5">
+                  <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                    Telegram Chat ID
+                  </span>
+                  <input
+                    type="text"
+                    value={botConfig.telegramChatId}
+                    onChange={(e) =>
+                      setBotConfig((prev) => ({ ...prev, telegramChatId: e.target.value }))
+                    }
+                    placeholder="Contoh: 512345678"
+                    className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
+                  />
+                </label>
+              </div>
+            ) : botChannelTab === 'discord' ? (
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Cara ambil Discord Webhook URL (opsional):
+                  </p>
+                  <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                    <li>Buka channel Discord tujuan → klik ikon <strong>Edit Channel (⚙️)</strong>.</li>
+                    <li>Masuk ke <strong>Integrations → Webhooks → New Webhook</strong>.</li>
+                    <li>Klik <strong>Copy Webhook URL</strong> lalu tempel di bawah.</li>
+                  </ol>
+                </div>
+
+                <label className="block space-y-0.5">
+                  <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                    Discord Webhook URL
+                  </span>
+                  <input
+                    type="url"
+                    value={botConfig.webhookUrl}
+                    onChange={(e) =>
+                      setBotConfig((prev) => ({ ...prev, webhookUrl: e.target.value }))
+                    }
+                    placeholder="https://discord.com/api/webhooks/..."
+                    className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
+                  />
+                </label>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Custom Webhook (n8n, Make, Zapier, Slack, WhatsApp Gateway):
+                  </p>
+                  <p className="mt-1">
+                    Cozel mengirim <code>POST JSON</code> berisi <code>{'{ content, event, title, body, timestamp }'}</code> setiap kali event terjadi. Tempel URL Webhook dari layanan automasi kamu di bawah.
+                  </p>
+                </div>
+
+                <label className="block space-y-0.5">
+                  <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                    Webhook Endpoint URL
+                  </span>
+                  <input
+                    type="url"
+                    value={botConfig.webhookUrl}
+                    onChange={(e) =>
+                      setBotConfig((prev) => ({ ...prev, webhookUrl: e.target.value }))
+                    }
+                    placeholder="https://hook.eu2.make.com/... atau https://n8n.domain.com/webhook/..."
+                    className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
+                  />
+                </label>
+              </div>
+            )}
+
             <div className="space-y-2">
-              <label className="block space-y-0.5">
-                <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
-                  Telegram Bot Token
-                </span>
-                <input
-                  type="password"
-                  value={botConfig.telegramBotToken}
-                  onChange={(e) =>
-                    setBotConfig((prev) => ({ ...prev, telegramBotToken: e.target.value }))
-                  }
-                  placeholder="123456789:AAHxxxxxxxxxxxxxxxxxxxx"
-                  className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
-                />
-              </label>
-
-              <label className="block space-y-0.5">
-                <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
-                  Telegram Chat ID
-                </span>
-                <input
-                  type="text"
-                  value={botConfig.telegramChatId}
-                  onChange={(e) =>
-                    setBotConfig((prev) => ({ ...prev, telegramChatId: e.target.value }))
-                  }
-                  placeholder="Contoh: 512345678"
-                  className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
-                />
-              </label>
-
-              <label className="block space-y-0.5">
-                <span className="text-[10.5px] font-semibold text-[var(--text-secondary)]">
-                  Webhook URL Opsional (Discord / n8n / Make)
-                </span>
-                <input
-                  type="url"
-                  value={botConfig.webhookUrl}
-                  onChange={(e) =>
-                    setBotConfig((prev) => ({ ...prev, webhookUrl: e.target.value }))
-                  }
-                  placeholder="https://discord.com/api/webhooks/..."
-                  className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 font-mono text-[11px]"
-                />
-              </label>
-
               <div className="flex flex-wrap gap-3 pt-1 text-[11px] text-[var(--text-primary)]">
                 <label className="inline-flex cursor-pointer items-center gap-1.5">
                   <input
