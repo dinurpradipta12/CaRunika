@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
+  CalendarRange,
   CheckCircle2,
   Clapperboard,
   Copy,
@@ -18,8 +19,15 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { ContentPhasingTimelineBoard } from '@/features/ideation/ContentPhasingTimelineBoard';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
+import {
+  buildFallbackPhasingPlanFromPlannedItems,
+  moveSavedPhasingItemDate,
+  removeSavedPhasingItem,
+  rescheduleSavedPhasingPlan,
+} from '@/services/ideation/phasingEngine';
 import {
   buildReviewShareUrl,
   createOrRefreshReviewLink,
@@ -31,6 +39,9 @@ import {
 import {
   deletePlannedContentItem,
   listPlannedContentItems,
+  loadExportedPhasingPlan,
+  saveExportedPhasingPlan,
+  syncPlannedContentItemsFromCloud,
   updatePlannedContentItem,
   type ContentPlanRow,
   type PlannedContentItem,
@@ -39,6 +50,11 @@ import { listVideoScripts, saveVideoScript } from '@/services/video/videoScriptS
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
+import type {
+  ContentPhasingTimelinePlan,
+  PhasingStrategyId,
+  ScheduledContentItem,
+} from '@/types/phasing';
 import {
   PIPELINE_STAGES,
   type ClientReviewCommentRecord,
@@ -80,11 +96,15 @@ export default function ContentPipelinePage() {
   const [viewTab, setViewTab] = useState<'kanban' | 'plan' | 'reviews'>(
     initialTab === 'plan' ? 'plan' : initialTab === 'reviews' ? 'reviews' : 'kanban'
   );
+  const [planSubView, setPlanSubView] = useState<'table' | 'phasing'>(
+    searchParams.get('view') === 'phasing' ? 'phasing' : 'table'
+  );
   const [typeFilter, setTypeFilter] = useState<'all' | 'project' | 'video'>('all');
   const [search, setSearch] = useState('');
 
   const [videoScripts, setVideoScripts] = useState<VideoScriptRecord[]>([]);
   const [plannedItems, setPlannedItems] = useState<PlannedContentItem[]>([]);
+  const [savedPhasingPlan, setSavedPhasingPlan] = useState<ContentPhasingTimelinePlan | null>(null);
   const [reviewBundles, setReviewBundles] = useState<
     Array<{ link: ClientReviewLinkRecord; comments: ClientReviewCommentRecord[] }>
   >([]);
@@ -95,13 +115,37 @@ export default function ContentPipelinePage() {
 
   const loadPipelineExtras = async () => {
     const scopeBrandId = activeBrandId ?? null;
-    const [scripts, reviews] = await Promise.all([
+    // Fast local hydration first
+    const localPlanItems = listPlannedContentItems(scopeBrandId);
+    setPlannedItems(localPlanItems);
+    const storedPhasing = loadExportedPhasingPlan(scopeBrandId);
+    if (storedPhasing && storedPhasing.items.length > 0) {
+      setSavedPhasingPlan(storedPhasing);
+    } else if (localPlanItems.length > 0) {
+      setSavedPhasingPlan(buildFallbackPhasingPlanFromPlannedItems(localPlanItems, activeBrand?.name));
+    } else {
+      setSavedPhasingPlan(null);
+    }
+
+    const [scripts, reviews, syncedPlanItems] = await Promise.all([
       listVideoScripts(scopeBrandId),
       listOwnerReviewLinks(scopeBrandId),
+      syncPlannedContentItemsFromCloud(scopeBrandId),
     ]);
     setVideoScripts(scripts);
     setReviewBundles(reviews);
-    setPlannedItems(listPlannedContentItems(scopeBrandId));
+    setPlannedItems(syncedPlanItems);
+
+    const latestStoredPhasing = loadExportedPhasingPlan(scopeBrandId);
+    if (latestStoredPhasing && latestStoredPhasing.items.length > 0) {
+      setSavedPhasingPlan(latestStoredPhasing);
+    } else if (syncedPlanItems.length > 0) {
+      setSavedPhasingPlan(
+        buildFallbackPhasingPlanFromPlannedItems(syncedPlanItems, activeBrand?.name)
+      );
+    } else {
+      setSavedPhasingPlan(null);
+    }
 
     // Sync any remote client approval / revision decisions onto local projects
     const currentProjects = useProjectsStore.getState().projects;
@@ -126,6 +170,10 @@ export default function ContentPipelinePage() {
     const t = searchParams.get('tab');
     if (t === 'plan' || t === 'reviews' || t === 'kanban') {
       setViewTab(t);
+    }
+    const v = searchParams.get('view');
+    if (v === 'phasing' || v === 'table') {
+      setPlanSubView(v);
     }
   }, [searchParams]);
 
@@ -351,6 +399,64 @@ export default function ContentPipelinePage() {
     } finally {
       setCreatingPreviewId(null);
     }
+  };
+
+  const syncRescheduledItemsToPlan = (nextPlan: ContentPhasingTimelinePlan) => {
+    const scopeBrandId = activeBrandId ?? null;
+    saveExportedPhasingPlan(nextPlan, scopeBrandId);
+    setSavedPhasingPlan(nextPlan);
+
+    const currentPlanItems = listPlannedContentItems(scopeBrandId);
+    for (const scheduled of nextPlan.items) {
+      const matched = currentPlanItems.find(
+        (p) => p.phasingItemId === scheduled.id || p.id === scheduled.id
+      );
+      if (matched && matched.scheduledDate !== scheduled.dateIso) {
+        updatePlannedContentItem(matched.id, { scheduledDate: scheduled.dateIso });
+      }
+    }
+    setPlannedItems(listPlannedContentItems(scopeBrandId));
+  };
+
+  const handleSavedPhasingMoveItemDate = (itemId: string, targetDateIso: string) => {
+    if (!savedPhasingPlan) return;
+    const nextPlan = moveSavedPhasingItemDate(savedPhasingPlan, itemId, targetDateIso);
+    syncRescheduledItemsToPlan(nextPlan);
+  };
+
+  const handleSavedPhasingRemoveItem = (itemId: string) => {
+    if (!savedPhasingPlan) return;
+    const scopeBrandId = activeBrandId ?? null;
+    const nextPlan = removeSavedPhasingItem(savedPhasingPlan, itemId);
+    saveExportedPhasingPlan(nextPlan, scopeBrandId);
+    setSavedPhasingPlan(nextPlan.items.length > 0 ? nextPlan : null);
+
+    const matched = plannedItems.find((p) => p.phasingItemId === itemId || p.id === itemId);
+    if (matched) {
+      deletePlannedContentItem(matched.id);
+      setPlannedItems(listPlannedContentItems(scopeBrandId));
+    }
+  };
+
+  const handleSavedPhasingChangeMonth = (year: number, month: number) => {
+    if (!savedPhasingPlan) return;
+    const nextPlan = rescheduleSavedPhasingPlan(savedPhasingPlan, { year, month });
+    syncRescheduledItemsToPlan(nextPlan);
+  };
+
+  const handleSavedPhasingChangeStrategy = (strategy: PhasingStrategyId) => {
+    if (!savedPhasingPlan) return;
+    const nextPlan = rescheduleSavedPhasingPlan(savedPhasingPlan, { strategy });
+    syncRescheduledItemsToPlan(nextPlan);
+  };
+
+  const handleSavedPhasingCreateScript = (item: ScheduledContentItem) => {
+    const matched = plannedItems.find((p) => p.phasingItemId === item.id || p.id === item.id);
+    if (matched) {
+      navigate(`/?planId=${encodeURIComponent(matched.id)}`);
+      return;
+    }
+    navigate('/?mode=ideation');
   };
 
   const visibleColumns = PIPELINE_STAGES;
@@ -604,7 +710,7 @@ export default function ContentPipelinePage() {
           })}
         </div>
       ) : viewTab === 'plan' ? (
-        /* Content Plan Table View */
+        /* Content Plan View (Table + Saved Phasing & Timeline) */
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 px-3.5 py-2.5 text-xs">
             <div className="space-y-0.5">
@@ -615,180 +721,264 @@ export default function ContentPipelinePage() {
                 Gabungan jadwal Phasing &amp; Timeline, Deck Carousel, dan Script Reels beserta status produksi dan link preview publik.
               </p>
             </div>
+
+            <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlanSubView('table');
+                  setSearchParams({ tab: 'plan' });
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium cursor-pointer ${
+                  planSubView === 'table'
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                Tabel Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlanSubView('phasing');
+                  setSearchParams({ tab: 'plan', view: 'phasing' });
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium cursor-pointer ${
+                  planSubView === 'phasing'
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <CalendarRange className="h-3.5 w-3.5" />
+                Phasing &amp; Timeline
+                {savedPhasingPlan && savedPhasingPlan.items.length > 0 ? (
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                      planSubView === 'phasing'
+                        ? 'bg-white/20 text-[var(--accent-foreground)]'
+                        : 'bg-[var(--surface-secondary)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {savedPhasingPlan.items.length}
+                  </span>
+                ) : null}
+              </button>
+            </div>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)]">
-            <table className="w-full min-w-[860px] border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[var(--border-color)] bg-[var(--surface-secondary)]/65 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  <th className="px-3 py-2.5">Tanggal Posting</th>
-                  <th className="px-3 py-2.5">Pillar</th>
-                  <th className="px-3 py-2.5">Ide Konten &amp; Catatan</th>
-                  <th className="px-3 py-2.5">Format</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5">Link Preview Cozel</th>
-                  <th className="px-3 py-2.5 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-color)]">
-                {contentPlanRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-xs text-[var(--text-muted)]">
-                      Belum ada item Content Plan. Export dari tab <strong>Content Phasing &amp; Timeline</strong> atau buat deck/script baru.
-                    </td>
+          {planSubView === 'phasing' ? (
+            <div className="min-h-[680px]">
+              <ContentPhasingTimelineBoard
+                plan={savedPhasingPlan}
+                hideExportToPlan
+                onGoToIdeation={() => navigate('/?mode=ideation')}
+                onChangeMonth={handleSavedPhasingChangeMonth}
+                onChangeStrategy={handleSavedPhasingChangeStrategy}
+                onMoveItemDate={handleSavedPhasingMoveItemDate}
+                onRemoveItem={handleSavedPhasingRemoveItem}
+                onCreateScriptFromItem={handleSavedPhasingCreateScript}
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)]">
+              <table className="w-full min-w-[860px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-color)] bg-[var(--surface-secondary)]/65 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <th className="px-3 py-2.5">Tanggal Posting</th>
+                    <th className="px-3 py-2.5">Pillar</th>
+                    <th className="px-3 py-2.5">Ide Konten &amp; Catatan</th>
+                    <th className="px-3 py-2.5">Format</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Link Preview Cozel</th>
+                    <th className="px-3 py-2.5 text-right">Aksi</th>
                   </tr>
-                ) : (
-                  contentPlanRows.map((row) => {
-                    const matchedUnified = unifiedItems.find((u) => u.id === row.id);
-                    const matchedProject =
-                      row.sourceKind === 'project' ? projects.find((p) => p.id === row.id) : undefined;
-                    return (
-                      <tr key={row.id} className="hover:bg-[var(--surface-secondary)]/40">
-                        <td className="px-3 py-2 align-top">
-                          <input
-                            type="date"
-                            value={row.scheduledDate}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              if (matchedUnified) {
-                                void handleScheduleDate(matchedUnified, val);
-                              } else {
-                                updatePlannedContentItem(row.id, { scheduledDate: val });
-                                setPlannedItems(listPlannedContentItems(activeBrandId));
-                              }
-                            }}
-                            className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
-                          />
-                        </td>
-                        <td className="px-3 py-2 align-top">
-                          <div className="space-y-1">
-                            <span className="inline-block rounded-md bg-[var(--surface-secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
-                              {row.pillar}
-                            </span>
-                            {row.funnel ? (
-                              <span className="block text-[10px] font-semibold text-[var(--text-muted)]">
-                                {row.funnel}
-                              </span>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="max-w-[260px] px-3 py-2 align-top">
-                          <p className="font-semibold text-[var(--text-primary)]">{row.title}</p>
-                          {row.notes ? (
-                            <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-muted)]">
-                              {row.notes}
-                            </p>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-2 align-top">
-                          <Badge tone="neutral">{row.format}</Badge>
-                        </td>
-                        <td className="px-3 py-2 align-top">
-                          <select
-                            value={row.status}
-                            onChange={(e) => {
-                              const next = e.target.value as PipelineStage;
-                              if (matchedUnified) {
-                                void handleMoveStage(matchedUnified, next);
-                              } else {
-                                updatePlannedContentItem(row.id, { status: next });
-                                setPlannedItems(listPlannedContentItems(activeBrandId));
-                              }
-                            }}
-                            className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)]"
-                          >
-                            {PIPELINE_STAGES.map((st) => (
-                              <option key={st.id} value={st.id}>
-                                {st.label}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-3 py-2 align-top">
-                          {row.previewUrl ? (
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void navigator.clipboard?.writeText(row.previewUrl);
-                                  pushToast({ title: 'Link preview disalin', variant: 'success' });
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
-                              >
-                                <Copy className="h-3 w-3" />
-                                Salin Link
-                              </button>
-                              <a
-                                href={row.previewUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                                title="Buka Preview Publik"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            </div>
-                          ) : matchedProject ? (
-                            <button
-                              type="button"
-                              disabled={creatingPreviewId === matchedProject.id}
-                              onClick={() => void handleGenerateProjectPreviewLink(matchedProject)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-1 text-[10.5px] font-semibold text-[var(--accent-color)] hover:opacity-90 cursor-pointer disabled:opacity-50"
-                            >
-                              {creatingPreviewId === matchedProject.id ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <Link2 className="h-3 w-3" />
-                              )}
-                              Buat Link Publik
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-[var(--text-muted)]">
-                              Belum ada deck/script
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right align-top">
-                          {matchedUnified ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenItem(matchedUnified)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-                            >
-                              Buka
-                              <ExternalLink className="h-2.5 w-2.5" />
-                            </button>
-                          ) : (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => navigate(`/?planId=${encodeURIComponent(row.id)}`)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-color)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--accent-foreground)] hover:opacity-90 cursor-pointer"
-                              >
-                                <Sparkles className="h-3 w-3" />
-                                Buat Script
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  deletePlannedContentItem(row.id);
+                </thead>
+                <tbody className="divide-y divide-[var(--border-color)]">
+                  {contentPlanRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-10 text-center text-xs text-[var(--text-muted)]">
+                        Belum ada item Content Plan. Export dari tab <strong>Content Phasing &amp; Timeline</strong> atau buat deck/script baru.
+                      </td>
+                    </tr>
+                  ) : (
+                    contentPlanRows.map((row) => {
+                      const matchedUnified = unifiedItems.find((u) => u.id === row.id);
+                      const matchedProject =
+                        row.sourceKind === 'project' ? projects.find((p) => p.id === row.id) : undefined;
+                      const matchedPlan =
+                        row.sourceKind === 'plan' ? plannedItems.find((p) => p.id === row.id) : undefined;
+                      return (
+                        <tr key={row.id} className="hover:bg-[var(--surface-secondary)]/40">
+                          <td className="px-3 py-2 align-top">
+                            <input
+                              type="date"
+                              value={row.scheduledDate}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (matchedUnified) {
+                                  void handleScheduleDate(matchedUnified, val);
+                                } else {
+                                  updatePlannedContentItem(row.id, { scheduledDate: val });
                                   setPlannedItems(listPlannedContentItems(activeBrandId));
-                                }}
-                                title="Hapus dari Content Plan"
-                                className="rounded-lg p-1 text-[var(--danger-color)] hover:bg-[var(--danger-soft)] cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                                  if (savedPhasingPlan && val) {
+                                    const phasingKey = matchedPlan?.phasingItemId || row.id;
+                                    const nextPlan = moveSavedPhasingItemDate(
+                                      savedPhasingPlan,
+                                      phasingKey,
+                                      val
+                                    );
+                                    if (nextPlan !== savedPhasingPlan) {
+                                      saveExportedPhasingPlan(nextPlan, activeBrandId);
+                                      setSavedPhasingPlan(nextPlan);
+                                    }
+                                  }
+                                }
+                              }}
+                              className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                            />
+                          </td>
+                          <td className="px-3 py-2 align-top">
+                            <div className="space-y-1">
+                              <span className="inline-block rounded-md bg-[var(--surface-secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
+                                {row.pillar}
+                              </span>
+                              {row.funnel ? (
+                                <span className="block text-[10px] font-semibold text-[var(--text-muted)]">
+                                  {row.funnel}
+                                </span>
+                              ) : null}
                             </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                          </td>
+                          <td className="max-w-[260px] px-3 py-2 align-top">
+                            <p className="font-semibold text-[var(--text-primary)]">{row.title}</p>
+                            {row.notes ? (
+                              <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-muted)]">
+                                {row.notes}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 align-top">
+                            <Badge tone="neutral">{row.format}</Badge>
+                          </td>
+                          <td className="px-3 py-2 align-top">
+                            <select
+                              value={row.status}
+                              onChange={(e) => {
+                                const next = e.target.value as PipelineStage;
+                                if (matchedUnified) {
+                                  void handleMoveStage(matchedUnified, next);
+                                } else {
+                                  updatePlannedContentItem(row.id, { status: next });
+                                  setPlannedItems(listPlannedContentItems(activeBrandId));
+                                }
+                              }}
+                              className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                            >
+                              {PIPELINE_STAGES.map((st) => (
+                                <option key={st.id} value={st.id}>
+                                  {st.label}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-3 py-2 align-top">
+                            {row.previewUrl ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(row.previewUrl);
+                                    pushToast({ title: 'Link preview disalin', variant: 'success' });
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                  Salin Link
+                                </button>
+                                <a
+                                  href={row.previewUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                  title="Buka Preview Publik"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </div>
+                            ) : matchedProject ? (
+                              <button
+                                type="button"
+                                disabled={creatingPreviewId === matchedProject.id}
+                                onClick={() => void handleGenerateProjectPreviewLink(matchedProject)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-1 text-[10.5px] font-semibold text-[var(--accent-color)] hover:opacity-90 cursor-pointer disabled:opacity-50"
+                              >
+                                {creatingPreviewId === matchedProject.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Link2 className="h-3 w-3" />
+                                )}
+                                Buat Link Publik
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-[var(--text-muted)]">
+                                Belum ada deck/script
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right align-top">
+                            {matchedUnified ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenItem(matchedUnified)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                              >
+                                Buka
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </button>
+                            ) : (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/?planId=${encodeURIComponent(row.id)}`)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-color)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--accent-foreground)] hover:opacity-90 cursor-pointer"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  Buat Script
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    deletePlannedContentItem(row.id);
+                                    setPlannedItems(listPlannedContentItems(activeBrandId));
+                                    if (savedPhasingPlan) {
+                                      const phasingKey = matchedPlan?.phasingItemId || row.id;
+                                      const nextPlan = removeSavedPhasingItem(
+                                        savedPhasingPlan,
+                                        phasingKey
+                                      );
+                                      saveExportedPhasingPlan(nextPlan, activeBrandId);
+                                      setSavedPhasingPlan(
+                                        nextPlan.items.length > 0 ? nextPlan : null
+                                      );
+                                    }
+                                  }}
+                                  title="Hapus dari Content Plan"
+                                  className="rounded-lg p-1 text-[var(--danger-color)] hover:bg-[var(--danger-soft)] cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       ) : (
         /* Client Review Inbox */

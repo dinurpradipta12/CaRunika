@@ -49,6 +49,7 @@ function getValStyle(colorIndex: number) {
 export function ContentPhasingTimelineBoard({
   tree,
   plan,
+  hideExportToPlan = false,
   onGoToIdeation,
   onChangeMonth,
   onChangeStrategy,
@@ -56,8 +57,9 @@ export function ContentPhasingTimelineBoard({
   onRemoveItem,
   onCreateScriptFromItem,
 }: {
-  tree: ContentIdeationTree | null;
+  tree?: ContentIdeationTree | null;
   plan: ContentPhasingTimelinePlan | null;
+  hideExportToPlan?: boolean;
   onGoToIdeation: () => void;
   onChangeMonth: (year: number, month: number) => void;
   onChangeStrategy: (strategy: PhasingStrategyId) => void;
@@ -98,7 +100,7 @@ export function ContentPhasingTimelineBoard({
     [plan, activeItemId]
   );
 
-  if (!plan || !tree) {
+  if (!plan) {
     return (
       <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-4 overflow-y-auto rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-6 text-center">
         <div
@@ -211,23 +213,25 @@ export function ContentPhasingTimelineBoard({
             ))}
           </div>
 
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={plan.items.length === 0}
-            onClick={() => {
-              const res = exportPhasingPlanToContentPlan(plan, activeBrandId);
-              pushToast({
-                title: `${res.totalExported} konten dikirim ke Content Plan`,
-                description: `${res.addedCount} baru, ${res.updatedCount} diperbarui. Membuka Content Plan...`,
-                variant: 'success',
-              });
-              navigate('/pipeline?tab=plan');
-            }}
-          >
-            <Table2 className="h-3.5 w-3.5" />
-            <span>Export ke Content Plan</span>
-          </Button>
+          {!hideExportToPlan ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={plan.items.length === 0}
+              onClick={() => {
+                const res = exportPhasingPlanToContentPlan(plan, activeBrandId);
+                pushToast({
+                  title: `${res.totalExported} konten dikirim ke Content Plan`,
+                  description: `${res.addedCount} baru, ${res.updatedCount} diperbarui. Membuka Content Plan...`,
+                  variant: 'success',
+                });
+                navigate('/pipeline?tab=plan');
+              }}
+            >
+              <Table2 className="h-3.5 w-3.5" />
+              <span>Export ke Content Plan</span>
+            </Button>
+          ) : null}
 
           <Button size="xs" variant="primary" disabled={exportingPdf} onClick={() => void handleExportPdf()}>
             <Download className="h-3.5 w-3.5" />

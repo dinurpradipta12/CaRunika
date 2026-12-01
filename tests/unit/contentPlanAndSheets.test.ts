@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  buildFallbackPhasingPlanFromPlannedItems,
+  moveSavedPhasingItemDate,
+  removeSavedPhasingItem,
+  rescheduleSavedPhasingPlan,
+} from '@/services/ideation/phasingEngine';
+import {
   deletePlannedContentItem,
   exportPhasingPlanToContentPlan,
   getPlannedContentItemById,
   listPlannedContentItems,
+  loadExportedPhasingPlan,
   updatePlannedContentItem,
 } from '@/services/pipeline/contentPlanService';
 import type { ContentPhasingTimelinePlan } from '@/types/phasing';
@@ -81,5 +88,54 @@ describe('Content Plan Service', () => {
 
     deletePlannedContentItem(stored[0].id);
     expect(listPlannedContentItems('brand-1')).toHaveLength(0);
+  });
+
+  it('persists exported phasing snapshot and supports standalone move, reschedule, remove, and fallback reconstruction', () => {
+    const fallback = buildFallbackPhasingPlanFromPlannedItems(
+      [
+        {
+          id: 'cplan-1',
+          phasingItemId: 'ph-1',
+          title: 'Hook Edukasi',
+          pillar: 'Edukasi',
+          genericTopic: 'Mindset',
+          funnel: 'TOFU',
+          format: 'Carousel',
+          scheduledDate: '2026-12-03',
+        },
+        {
+          id: 'cplan-2',
+          phasingItemId: 'ph-2',
+          title: 'Studi Kasus Klien',
+          pillar: 'Proof',
+          genericTopic: 'Hasil',
+          funnel: 'BOFU',
+          format: 'LinkedIn',
+          scheduledDate: '2026-12-10',
+        },
+      ],
+      'Brand Demo'
+    );
+
+    expect(fallback).not.toBeNull();
+    expect(fallback!.items).toHaveLength(2);
+    expect(fallback!.weeks).toHaveLength(5);
+
+    exportPhasingPlanToContentPlan(fallback!, 'brand-2');
+    const loaded = loadExportedPhasingPlan('brand-2');
+    expect(loaded).not.toBeNull();
+    expect(loaded!.items.map((i) => i.title)).toEqual(['Hook Edukasi', 'Studi Kasus Klien']);
+
+    const moved = moveSavedPhasingItemDate(loaded!, 'ph-1', '2026-12-14');
+    expect(moved.items.find((i) => i.id === 'ph-1')?.dateIso).toBe('2026-12-14');
+
+    const rescheduled = rescheduleSavedPhasingPlan(moved, { year: 2027, month: 1, strategy: 'campaign-sprint' });
+    expect(rescheduled.year).toBe(2027);
+    expect(rescheduled.month).toBe(1);
+    expect(rescheduled.items.every((i) => i.dateIso.startsWith('2027-01-'))).toBe(true);
+
+    const trimmed = removeSavedPhasingItem(rescheduled, 'ph-1');
+    expect(trimmed.items).toHaveLength(1);
+    expect(trimmed.items[0].id).toBe('ph-2');
   });
 });

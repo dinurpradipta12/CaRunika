@@ -168,18 +168,20 @@ function resolveWeekFocus(weekNum: number, strategy: PhasingStrategyId): string 
   return map[weekNum - 1] || 'Evaluasi & Retention';
 }
 
-function recomputeWeeksAndProportions(
-  tree: ContentIdeationTree,
+interface ValueDefinition {
+  id: string;
+  name: string;
+  colorIndex: number;
+  targetPct: number;
+}
+
+function recomputeWeeksAndProportionsFromDefs(
+  valueDefs: ValueDefinition[],
   rawWeeks: CalendarDayCell[][],
   items: ScheduledContentItem[],
   month1Based: number,
   strategy: PhasingStrategyId
 ): { weeks: PhasingWeekGroup[]; valueProportions: ValueProportionSummary[] } {
-  const valueMeta = new Map<string, { name: string; colorIndex: number; targetPct: number }>();
-  tree.values.forEach((v, idx) => {
-    valueMeta.set(v.id, { name: v.name, colorIndex: idx, targetPct: v.percentage });
-  });
-
   const weeks: PhasingWeekGroup[] = rawWeeks.map((days, wIdx) => {
     const weekNumber = (wIdx + 1) as 1 | 2 | 3 | 4 | 5;
     const weekItems = items.filter((it) => it.weekNumber === weekNumber);
@@ -188,11 +190,11 @@ function recomputeWeeksAndProportions(
       countsByVal.set(it.valueId, (countsByVal.get(it.valueId) || 0) + 1);
     }
 
-    const valueCounts = tree.values
-      .map((v, vIdx) => ({
+    const valueCounts = valueDefs
+      .map((v) => ({
         valueId: v.id,
         valueName: v.name,
-        colorIndex: vIdx,
+        colorIndex: v.colorIndex,
         count: countsByVal.get(v.id) || 0,
       }))
       .filter((vc) => vc.count > 0);
@@ -214,20 +216,59 @@ function recomputeWeeksAndProportions(
     totalCountsByVal.set(it.valueId, (totalCountsByVal.get(it.valueId) || 0) + 1);
   }
 
-  const valueProportions: ValueProportionSummary[] = tree.values.map((v, vIdx) => {
+  const valueProportions: ValueProportionSummary[] = valueDefs.map((v) => {
     const actualCount = totalCountsByVal.get(v.id) || 0;
     const actualPct = totalScheduled > 0 ? Math.round((actualCount / totalScheduled) * 100) : 0;
     return {
       valueId: v.id,
       valueName: v.name,
-      colorIndex: vIdx,
-      targetPct: v.percentage,
+      colorIndex: v.colorIndex,
+      targetPct: v.targetPct,
       actualCount,
       actualPct,
     };
   });
 
   return { weeks, valueProportions };
+}
+
+function extractValueDefsFromPlan(plan: ContentPhasingTimelinePlan): ValueDefinition[] {
+  const map = new Map<string, ValueDefinition>();
+  for (const vp of plan.valueProportions) {
+    map.set(vp.valueId, {
+      id: vp.valueId,
+      name: vp.valueName,
+      colorIndex: vp.colorIndex,
+      targetPct: vp.targetPct,
+    });
+  }
+  for (const it of plan.items) {
+    if (!map.has(it.valueId)) {
+      map.set(it.valueId, {
+        id: it.valueId,
+        name: it.valueName || it.pillarName || 'Umum',
+        colorIndex: it.valueColorIndex ?? map.size,
+        targetPct: 0,
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+function recomputeWeeksAndProportions(
+  tree: ContentIdeationTree,
+  rawWeeks: CalendarDayCell[][],
+  items: ScheduledContentItem[],
+  month1Based: number,
+  strategy: PhasingStrategyId
+): { weeks: PhasingWeekGroup[]; valueProportions: ValueProportionSummary[] } {
+  const valueDefs: ValueDefinition[] = tree.values.map((v, idx) => ({
+    id: v.id,
+    name: v.name,
+    colorIndex: idx,
+    targetPct: v.percentage,
+  }));
+  return recomputeWeeksAndProportionsFromDefs(valueDefs, rawWeeks, items, month1Based, strategy);
 }
 
 function buildRecommendationNote(
@@ -480,5 +521,323 @@ export function removeScheduledItem(
     valueProportions,
     recommendationNote: buildRecommendationNote(nextItems, valueProportions, plan.strategy),
     updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Standalone helpers for mutating a persisted ContentPhasingTimelinePlan inside Content Plan
+ * without requiring the full ContentIdeationTree.
+ */
+export function moveSavedPhasingItemDate(
+  plan: ContentPhasingTimelinePlan,
+  itemId: string,
+  targetDateIso: string
+): ContentPhasingTimelinePlan {
+  const targetWeekGroup = plan.weeks.find((w) => w.days.some((d) => d.isoDate === targetDateIso));
+  const targetDay = targetWeekGroup?.days.find((d) => d.isoDate === targetDateIso);
+  if (!targetWeekGroup || !targetDay) return plan;
+
+  const nextItems = plan.items
+    .map((it) =>
+      it.id === itemId
+        ? {
+            ...it,
+            dateIso: targetDay.isoDate,
+            weekNumber: targetWeekGroup.weekNumber,
+            dayOfWeek: targetDay.dayOfWeek,
+          }
+        : it
+    )
+    .sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+
+  const rawWeeks = plan.weeks.map((w) => w.days);
+  const valueDefs = extractValueDefsFromPlan(plan);
+  const { weeks, valueProportions } = recomputeWeeksAndProportionsFromDefs(
+    valueDefs,
+    rawWeeks,
+    nextItems,
+    plan.month,
+    plan.strategy
+  );
+
+  return {
+    ...plan,
+    weeks,
+    items: nextItems,
+    valueProportions,
+    recommendationNote: buildRecommendationNote(nextItems, valueProportions, plan.strategy),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function removeSavedPhasingItem(
+  plan: ContentPhasingTimelinePlan,
+  itemId: string
+): ContentPhasingTimelinePlan {
+  const nextItems = plan.items.filter((it) => it.id !== itemId);
+  const rawWeeks = plan.weeks.map((w) => w.days);
+  const valueDefs = extractValueDefsFromPlan(plan);
+  const { weeks, valueProportions } = recomputeWeeksAndProportionsFromDefs(
+    valueDefs,
+    rawWeeks,
+    nextItems,
+    plan.month,
+    plan.strategy
+  );
+
+  return {
+    ...plan,
+    selectedIdeaIds: nextItems.map((it) => it.ideaId),
+    weeks,
+    items: nextItems,
+    valueProportions,
+    recommendationNote: buildRecommendationNote(nextItems, valueProportions, plan.strategy),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function rescheduleSavedPhasingPlan(
+  plan: ContentPhasingTimelinePlan,
+  options: { year?: number; month?: number; strategy?: PhasingStrategyId }
+): ContentPhasingTimelinePlan {
+  const year = options.year ?? plan.year;
+  const month = options.month ?? plan.month;
+  const strategy = options.strategy ?? plan.strategy;
+  const preferredDays =
+    plan.preferredDays && plan.preferredDays.length > 0 ? plan.preferredDays : [0, 2, 4];
+
+  const rawWeeks = buildMonthCalendarWeeks(year, month);
+  const valueDefs = extractValueDefsFromPlan(plan);
+  const valueIndexMap = new Map<string, number>();
+  valueDefs.forEach((v, idx) => valueIndexMap.set(v.id, idx));
+
+  const funnelRank = (f: ScheduledContentItem['funnel']) =>
+    f === 'TOFU' ? 0 : f === 'MOFU' ? 1 : f === 'BOFU' ? 2 : 3;
+
+  let ordered: ScheduledContentItem[] = [...plan.items];
+  if (strategy === 'funnel-progression' || strategy === 'campaign-sprint') {
+    ordered.sort((a, b) => {
+      const fDiff = funnelRank(a.funnel) - funnelRank(b.funnel);
+      if (fDiff !== 0) return fDiff;
+      return (valueIndexMap.get(a.valueId) || 0) - (valueIndexMap.get(b.valueId) || 0);
+    });
+  } else {
+    const buckets = new Map<string, ScheduledContentItem[]>();
+    for (const it of plan.items) {
+      const list = buckets.get(it.valueId) || [];
+      list.push(it);
+      buckets.set(it.valueId, list);
+    }
+    const bucketLists = Array.from(buckets.values());
+    const interleaved: ScheduledContentItem[] = [];
+    let added = true;
+    let round = 0;
+    while (added) {
+      added = false;
+      for (const b of bucketLists) {
+        if (round < b.length) {
+          interleaved.push(b[round]);
+          added = true;
+        }
+      }
+      round++;
+    }
+    ordered = interleaved;
+  }
+
+  const slots: Array<{ isoDate: string; weekNumber: 1 | 2 | 3 | 4 | 5; dayOfWeek: number }> = [];
+  const allInMonthSlots: Array<{
+    isoDate: string;
+    weekNumber: 1 | 2 | 3 | 4 | 5;
+    dayOfWeek: number;
+  }> = [];
+
+  rawWeeks.forEach((weekDays, wIdx) => {
+    const weekNum = (wIdx + 1) as 1 | 2 | 3 | 4 | 5;
+    const inMonthDays = weekDays.filter((d) => d.inMonth);
+    const preferred = inMonthDays.filter((d) => preferredDays.includes(d.dayOfWeek));
+    const chosen = preferred.length > 0 ? preferred : inMonthDays;
+    chosen.forEach((d) => {
+      slots.push({ isoDate: d.isoDate, weekNumber: weekNum, dayOfWeek: d.dayOfWeek });
+    });
+    inMonthDays.forEach((d) => {
+      allInMonthSlots.push({ isoDate: d.isoDate, weekNumber: weekNum, dayOfWeek: d.dayOfWeek });
+    });
+  });
+
+  const activePool = slots.length > 0 ? slots : allInMonthSlots;
+  const nextItems: ScheduledContentItem[] = ordered.map((it, idx) => {
+    const poolSlot =
+      idx < activePool.length
+        ? activePool[Math.floor((idx * activePool.length) / Math.max(1, ordered.length))] ||
+          activePool[idx % activePool.length]
+        : allInMonthSlots[idx % Math.max(1, allInMonthSlots.length)];
+    const spreadIdx =
+      ordered.length <= activePool.length
+        ? Math.min(
+            activePool.length - 1,
+            Math.floor((idx * activePool.length) / Math.max(1, ordered.length))
+          )
+        : idx % activePool.length;
+    const slot = ordered.length <= activePool.length ? activePool[spreadIdx] : poolSlot;
+    return {
+      ...it,
+      dateIso: slot.isoDate,
+      weekNumber: slot.weekNumber,
+      dayOfWeek: slot.dayOfWeek,
+    };
+  });
+
+  nextItems.sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+
+  const { weeks, valueProportions } = recomputeWeeksAndProportionsFromDefs(
+    valueDefs,
+    rawWeeks,
+    nextItems,
+    month,
+    strategy
+  );
+
+  return {
+    ...plan,
+    year,
+    month,
+    monthLabel: `${MONTH_NAMES_ID[month - 1]} ${year}`,
+    strategy,
+    strategyLabel: PHASING_STRATEGY_META[strategy].label,
+    weeks,
+    items: nextItems,
+    valueProportions,
+    recommendationNote: buildRecommendationNote(nextItems, valueProportions, strategy),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildFallbackPhasingPlanFromPlannedItems(
+  plannedItems: Array<{
+    id: string;
+    phasingItemId?: string;
+    title: string;
+    pillar: string;
+    genericTopic?: string;
+    funnel?: string;
+    format: string;
+    scheduledDate: string;
+  }>,
+  brandName?: string
+): ContentPhasingTimelinePlan | null {
+  if (plannedItems.length === 0) return null;
+
+  // Determine target year/month from the earliest scheduledDate (or current month)
+  const dated = plannedItems
+    .map((p) => p.scheduledDate)
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  const refDate = dated[0] ? new Date(`${dated[0]}T00:00:00`) : new Date();
+  const year = refDate.getFullYear();
+  const month = refDate.getMonth() + 1;
+  const rawWeeks = buildMonthCalendarWeeks(year, month);
+
+  const valueMap = new Map<string, ValueDefinition>();
+  for (const p of plannedItems) {
+    const vName = p.pillar?.trim() || 'Konten Utama';
+    const vId = `val-${vName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    if (!valueMap.has(vId)) {
+      valueMap.set(vId, {
+        id: vId,
+        name: vName,
+        colorIndex: valueMap.size,
+        targetPct: 0,
+      });
+    }
+  }
+  const valueDefs = Array.from(valueMap.values());
+  const evenPct = valueDefs.length > 0 ? Math.round(100 / valueDefs.length) : 100;
+  valueDefs.forEach((v) => {
+    v.targetPct = evenPct;
+  });
+
+  const dateToSlot = new Map<string, { weekNumber: 1 | 2 | 3 | 4 | 5; dayOfWeek: number }>();
+  const inMonthDates: Array<{ isoDate: string; weekNumber: 1 | 2 | 3 | 4 | 5; dayOfWeek: number }> =
+    [];
+  rawWeeks.forEach((days, wIdx) => {
+    const weekNumber = (wIdx + 1) as 1 | 2 | 3 | 4 | 5;
+    for (const d of days) {
+      dateToSlot.set(d.isoDate, { weekNumber, dayOfWeek: d.dayOfWeek });
+      if (d.inMonth) {
+        inMonthDates.push({ isoDate: d.isoDate, weekNumber, dayOfWeek: d.dayOfWeek });
+      }
+    }
+  });
+
+  const items: ScheduledContentItem[] = plannedItems.map((p, idx) => {
+    const vName = p.pillar?.trim() || 'Konten Utama';
+    const vId = `val-${vName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    const vDef = valueMap.get(vId)!;
+    const matchedSlot = p.scheduledDate ? dateToSlot.get(p.scheduledDate) : undefined;
+    const fallbackSlot = inMonthDates[idx % Math.max(1, inMonthDates.length)] || {
+      isoDate: toIsoDate(year, month, 1),
+      weekNumber: 1 as const,
+      dayOfWeek: 0,
+    };
+    const dateIso = matchedSlot ? p.scheduledDate : fallbackSlot.isoDate;
+    const weekNumber = matchedSlot ? matchedSlot.weekNumber : fallbackSlot.weekNumber;
+    const dayOfWeek = matchedSlot ? matchedSlot.dayOfWeek : fallbackSlot.dayOfWeek;
+    const rawFunnel = (p.funnel || '').toUpperCase();
+    const funnel: ScheduledContentItem['funnel'] =
+      rawFunnel === 'TOFU' || rawFunnel === 'MOFU' || rawFunnel === 'BOFU' || rawFunnel === 'RETENTION'
+        ? (rawFunnel as ScheduledContentItem['funnel'])
+        : 'TOFU';
+
+    return {
+      id: p.phasingItemId || p.id,
+      ideaId: p.phasingItemId || p.id,
+      title: p.title,
+      valueId: vDef.id,
+      valueName: vDef.name,
+      valueColorIndex: vDef.colorIndex,
+      pillarId: vDef.id,
+      pillarName: vDef.name,
+      genericId: `gen-${p.id}`,
+      genericName: p.genericTopic || vDef.name,
+      funnel,
+      dateIso,
+      weekNumber,
+      dayOfWeek,
+      platform: p.format || 'Carousel',
+      cta: '',
+    };
+  });
+
+  items.sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+  const strategy: PhasingStrategyId = 'funnel-progression';
+  const { weeks, valueProportions } = recomputeWeeksAndProportionsFromDefs(
+    valueDefs,
+    rawWeeks,
+    items,
+    month,
+    strategy
+  );
+
+  const nowIso = new Date().toISOString();
+  return {
+    id: `saved-phase-${year}-${month}`,
+    planId: `saved-phase-${year}-${month}`,
+    title: brandName || 'Content Plan Tersimpan',
+    mainNiche: brandName || 'Content Plan',
+    brandObjective: 'Eksekusi konten terjadwal',
+    year,
+    month,
+    monthLabel: `${MONTH_NAMES_ID[month - 1]} ${year}`,
+    strategy,
+    strategyLabel: PHASING_STRATEGY_META[strategy].label,
+    preferredDays: [0, 2, 4],
+    selectedIdeaIds: items.map((i) => i.ideaId),
+    weeks,
+    items,
+    valueProportions,
+    recommendationNote: buildRecommendationNote(items, valueProportions, strategy),
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
 }
