@@ -6,6 +6,7 @@ import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { EarlyAccessGate } from '@/components/modals/EarlyAccessGate';
 import { SetupTutorialModal } from '@/components/modals/SetupTutorialModal';
 import { WelcomeModal } from '@/components/modals/WelcomeModal';
+import { ProActivatedModal } from '@/components/monetization/ProActivatedModal';
 import { UpgradeProModal } from '@/components/monetization/UpgradeProModal';
 import { ToastContainer } from '@/components/notifications/ToastContainer';
 import { hydrateUploadedFonts } from '@/services/fonts/fontService';
@@ -79,6 +80,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <AuthModal />
           <AuthSplashOverlay />
           <UpgradeProModal />
+          <ProActivatedModal />
         </>
       ) : null}
       <ToastContainer />
