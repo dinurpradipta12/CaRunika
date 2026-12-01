@@ -4932,7 +4932,7 @@ export default function CreateHubPage() {
 
             {/* Antigravity-Style Composer Box with Bottom [+] [Model Picker v] [Skills v] ... [Send] Bar */}
             <form onSubmit={handleFormSubmit}>
-              <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 shadow-sm">
+              <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 sm:p-2.5 shadow-sm">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -4952,14 +4952,14 @@ export default function CreateHubPage() {
                     value={rawInput}
                     onChange={(e) => handleRawInputChange(e.target.value)}
                     onKeyDown={handleChatKeyDown}
-                    placeholder="Ngobrol dengan Cozel Agent (mis. Halo / ide topik), ketik /prompt atau /brief, atau tempel CSV..."
-                    className="cs-chat-textarea cs-scroller block w-full bg-transparent px-1 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                    placeholder="Ngobrol dengan Cozel Agent, ketik /prompt, /ideation, atau tempel CSV..."
+                    className="cs-chat-textarea cs-scroller block w-full bg-transparent px-1 py-0.5 text-[13px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                   />
                 </div>
 
                 {/* Composer Bottom Toolbar */}
-                <div className="mt-2 flex items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                <div className="mt-1.5 sm:mt-2 flex items-center justify-between gap-1.5 sm:gap-2 pt-0.5 sm:pt-1">
+                  <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0">
                     {/* (+) Add Attachment Trigger */}
                     <div ref={attachWrapRef} className="relative">
                       <button
@@ -4974,9 +4974,9 @@ export default function CreateHubPage() {
                           setRoleMenuOpen(false);
                           setAttachMenuOpen((v) => !v);
                         }}
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
+                        className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
                       >
-                        <Plus className={cn('h-4 w-4 transition-transform', attachMenuOpen && 'rotate-45')} />
+                        <Plus className={cn('h-3.5 w-3.5 sm:h-4 sm:w-4 transition-transform', attachMenuOpen && 'rotate-45')} />
                       </button>
 
                       {attachMenuOpen ? (
@@ -5069,10 +5069,10 @@ export default function CreateHubPage() {
                           setRoleMenuOpen(false);
                           setModelMenuOpen((v) => !v);
                         }}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
+                        className="inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 sm:px-3 text-[11px] sm:text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
                       >
-                        <span className="truncate max-w-[150px]">{activeModelOption.label}</span>
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                        <span className="truncate max-w-[96px] sm:max-w-[150px]">{activeModelOption.label}</span>
+                        <ChevronDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[var(--text-muted)]" />
                       </button>
 
                       {modelMenuOpen ? (
@@ -5325,11 +5325,11 @@ export default function CreateHubPage() {
                           setModelMenuOpen(false);
                           setRoleMenuOpen((v) => !v);
                         }}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
+                        className="inline-flex h-7 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 sm:px-3 text-[11px] sm:text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
                       >
-                        <Briefcase className="h-3.5 w-3.5 shrink-0 text-[var(--editorial-highlight)]" />
-                        <span className="truncate max-w-[140px]">{activeRole.name}</span>
-                        <ChevronDown className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                        <Briefcase className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[var(--editorial-highlight)]" />
+                        <span className="truncate max-w-[100px] sm:max-w-[140px]">{activeRole.name}</span>
+                        <ChevronDown className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0 text-[var(--text-muted)]" />
                       </button>
 
                       {roleMenuOpen ? (
@@ -5410,24 +5410,24 @@ export default function CreateHubPage() {
                       onClick={handleStopGeneration}
                       aria-label="Hentikan proses"
                       title="Hentikan proses"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--text-primary)] text-[var(--surface-primary)] transition-opacity hover:opacity-85 cs-focus cursor-pointer"
+                      className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[var(--text-primary)] text-[var(--surface-primary)] transition-opacity hover:opacity-85 cs-focus cursor-pointer"
                     >
-                      <Square className="h-3.5 w-3.5 fill-current" />
+                      <Square className="h-3 w-3 sm:h-3.5 sm:w-3.5 fill-current" />
                     </button>
                   ) : (
                     <button
                       type="submit"
                       aria-label="Send message"
                       disabled={!rawInput.trim() && !previewData}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[var(--accent-foreground)] transition-opacity hover:bg-[var(--accent-hover)] disabled:opacity-40 cs-focus cursor-pointer disabled:cursor-not-allowed"
+                      className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[var(--accent-foreground)] transition-opacity hover:bg-[var(--accent-hover)] disabled:opacity-40 cs-focus cursor-pointer disabled:cursor-not-allowed"
                     >
-                      <ArrowUp className="h-4 w-4" />
+                      <ArrowUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </button>
                   )}
                 </div>
               </div>
             </form>
-            <p className="mt-2 px-2 text-center text-[10.5px] leading-snug text-[var(--text-muted)]/85">
+            <p className="mt-1 sm:mt-2 px-1 sm:px-2 text-center text-[9.5px] sm:text-[10.5px] leading-tight sm:leading-snug text-[var(--text-muted)]/85">
               Jawaban Cozel adalah draf awal — tetap review dan sesuaikan lagi dengan pemikiran serta karaktermu sebelum digunakan.
             </p>
           </div>
