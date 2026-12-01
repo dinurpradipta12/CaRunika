@@ -1,18 +1,44 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { MobileRightWorkspaceDrawer } from '@/components/mobile/MobileRightWorkspaceDrawer';
 import { SettingsDrawer } from '@/components/modals/SettingsDrawer';
 import { WhatsNewModal } from '@/components/modals/WhatsNewModal';
 import { TopBar } from '@/components/navigation/TopBar';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
+import { useRemoteSyncStore } from '@/stores/useRemoteSyncStore';
 
 type SettingsDrawerTab = 'profile' | 'ai-sync' | 'export';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [initialTab, setInitialTab] = useState<SettingsDrawerTab>('profile');
   const isGuestMode = useAuthStore(isGuestRestricted);
+  const authUserId = useAuthStore((s) => s.user?.uid || null);
+  const connectRemote = useRemoteSyncStore((s) => s.connect);
+  const disconnectRemote = useRemoteSyncStore((s) => s.disconnect);
+
+  // Connect HP <-> PC Supabase Realtime bridge whenever signed in
+  useEffect(() => {
+    if (!isGuestMode && authUserId) {
+      connectRemote(authUserId);
+    } else {
+      disconnectRemote();
+    }
+  }, [isGuestMode, authUserId, connectRemote, disconnectRemote]);
+
+  // On PC, if a remote payload arrives from HP while on another route, navigate to CreateHub so Live Preview opens immediately
+  useEffect(() => {
+    const onRemotePayload = () => {
+      if (window.innerWidth >= 1024 && location.pathname !== '/') {
+        navigate('/');
+      }
+    };
+    window.addEventListener('cozel:remote-payload-received', onRemotePayload);
+    return () => window.removeEventListener('cozel:remote-payload-received', onRemotePayload);
+  }, [location.pathname, navigate]);
 
   useEffect(() => {
     const onOpenAdmin = () => {
@@ -74,6 +100,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
 
       <WhatsNewModal />
+
+      <MobileRightWorkspaceDrawer disabled={isGuestMode} />
     </div>
   );
 }

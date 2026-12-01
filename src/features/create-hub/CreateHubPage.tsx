@@ -35,6 +35,7 @@ import {
   History,
   Layers,
   Loader2,
+  Monitor,
   Paperclip,
   Pencil,
   Plus,
@@ -162,6 +163,7 @@ import { buildGuestChatReply } from './guestAssistantReply';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
+import { useRemoteSyncStore } from '@/stores/useRemoteSyncStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
   formatCooldownRemaining,
@@ -586,6 +588,133 @@ export default function CreateHubPage() {
   const [errors, setErrors] = useState<ValidationDiagnostic[]>([]);
   const [previewData, setPreviewData] = useState<CanonicalCarouselPayload | null>(null);
   const [totalCsvProjects, setTotalCsvProjects] = useState<number>(0);
+
+  // Mobile <-> PC Realtime Remote Companion state
+  const desktopPeersCount = useRemoteSyncStore((s) => s.desktopPeersCount);
+  const autoPushToPc = useRemoteSyncStore((s) => s.autoPushToPc);
+  const setAutoPushToPc = useRemoteSyncStore((s) => s.setAutoPushToPc);
+  const pushingToPc = useRemoteSyncStore((s) => s.pushing);
+  const pushToPc = useRemoteSyncStore((s) => s.pushToPc);
+  const incomingRemotePayload = useRemoteSyncStore((s) => s.incomingPayload);
+  const consumeIncomingRemotePayload = useRemoteSyncStore((s) => s.consumeIncomingPayload);
+  const lastAutoPushedSignatureRef = useRef<string>('');
+  const [justPushedToPc, setJustPushedToPc] = useState(false);
+
+  const handlePushCurrentResultToPc = useCallback(
+    async (silentIfOffline = false) => {
+      const targetKind: 'ideation' | 'carousel' | null =
+        rightView === 'ideation' && ideationTree
+          ? 'ideation'
+          : previewData
+            ? 'carousel'
+            : ideationTree
+              ? 'ideation'
+              : null;
+
+      if (!targetKind) return;
+
+      if (desktopPeersCount === 0 && !silentIfOffline) {
+        pushToast({
+          title: 'PC belum terhubung',
+          description: 'Buka Cozel di komputer dengan akun Google yang sama agar hasil bisa langsung tampil di PC.',
+          variant: 'info',
+        });
+        return;
+      }
+      if (desktopPeersCount === 0 && silentIfOffline) return;
+
+      const res =
+        targetKind === 'ideation' && ideationTree
+          ? await pushToPc({
+              kind: 'ideation',
+              title: ideationTree.mainNiche,
+              tree: ideationTree,
+            })
+          : previewData
+            ? await pushToPc({
+                kind: 'carousel',
+                title: previewData.project.title || 'Carousel Draft',
+                livePreviewMode,
+                payload: previewData,
+              })
+            : { ok: false, error: 'Belum ada hasil untuk dikirim.' };
+
+      if (res.ok) {
+        setJustPushedToPc(true);
+        window.setTimeout(() => setJustPushedToPc(false), 2200);
+        pushToast({
+          title: 'Terkirim ke PC!',
+          description:
+            targetKind === 'ideation'
+              ? 'Bagan Content Ideation langsung dibuka di layar PC Anda.'
+              : 'Live Preview langsung diperbarui di layar PC Anda.',
+          variant: 'success',
+        });
+      } else if (!silentIfOffline) {
+        pushToast({
+          title: 'Gagal mengirim ke PC',
+          description: res.error || 'Coba lagi beberapa saat.',
+          variant: 'error',
+        });
+      }
+    },
+    [rightView, ideationTree, previewData, desktopPeersCount, pushToPc, livePreviewMode, pushToast]
+  );
+
+  // PC Receiver: automatically apply remote payloads pushed from HP
+  useEffect(() => {
+    if (!incomingRemotePayload) return;
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
+    const item = consumeIncomingRemotePayload();
+    if (!item) return;
+
+    setEmbeddedEditorProjectId(null);
+    if (item.kind === 'carousel') {
+      setPreviewData(item.payload);
+      setLivePreviewMode(item.livePreviewMode || 'carousel');
+      setRightView('carousel');
+      setActivePreviewIndex(0);
+      pushToast({
+        title: 'Diterima dari HP!',
+        description: `Live Preview diperbarui: "${item.title}" (${item.payload.slides.length} slide).`,
+        variant: 'success',
+      });
+    } else if (item.kind === 'ideation') {
+      setIdeationTree(item.tree);
+      setRightView('ideation');
+      const audit = computeIdeationAudit(item.tree);
+      pushToast({
+        title: 'Bagan Ideation diterima dari HP!',
+        description: `"${item.title}" (${audit.pillarsCount} pillar • ${audit.specificsCount} ide) dibuka di kanan.`,
+        variant: 'success',
+      });
+    }
+  }, [incomingRemotePayload, consumeIncomingRemotePayload, pushToast]);
+
+  // Mobile Auto-Push: if toggle is enabled and PC is online, push newly generated results automatically
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
+    if (!autoPushToPc || desktopPeersCount === 0) return;
+
+    const sig =
+      rightView === 'ideation' && ideationTree
+        ? `ideation:${ideationTree.planId}:${computeIdeationAudit(ideationTree).specificsCount}:${computeIdeationAudit(ideationTree).pillarsCount}`
+        : previewData
+          ? `carousel:${previewData.project.title}:${previewData.slides.length}:${livePreviewMode}`
+          : '';
+
+    if (!sig || sig === lastAutoPushedSignatureRef.current) return;
+    lastAutoPushedSignatureRef.current = sig;
+    void handlePushCurrentResultToPc(true);
+  }, [
+    autoPushToPc,
+    desktopPeersCount,
+    rightView,
+    ideationTree,
+    previewData,
+    livePreviewMode,
+    handlePushCurrentResultToPc,
+  ]);
   const [isDragging, setIsDragging] = useState(false);
   const [assistantIntroOpen, setAssistantIntroOpen] = useState(false);
   const [introProfileDraft, setIntroProfileDraft] = useState<IntroUserProfileDraft | null>(null);
@@ -3523,7 +3652,7 @@ export default function CreateHubPage() {
   const hasCloudModels = connectedModels.some((m) => m.provider !== 'prompt-only');
 
   return (
-    <div className="w-full px-1.5 py-1.5 sm:px-2 sm:py-2">
+    <div className="w-full p-0 sm:px-2 sm:py-2">
       <div
         ref={splitContainerRef}
         style={{ '--cozel-left-pane': `${splitRatio}%` } as CSSProperties}
@@ -3534,7 +3663,7 @@ export default function CreateHubPage() {
         onDragLeave={() => setIsDragging(false)}
         onDrop={(e) => void handleDropFile(e)}
         className={cn(
-          'cs-assistant-shell flex flex-col gap-2 rounded-[26px] border p-1.5 shadow-xs transition-colors lg:h-[calc(100svh-4.1rem)] lg:flex-row lg:items-stretch lg:gap-0',
+          'cs-assistant-shell flex h-[calc(100dvh-3.35rem)] flex-col gap-0 rounded-none border-0 p-0 shadow-none transition-colors sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:h-[calc(100svh-4.1rem)] lg:flex-row lg:items-stretch lg:gap-0',
           isResizingSplit && 'select-none cursor-col-resize',
           isDragging
             ? 'border-[var(--editorial-highlight)] ring-2 ring-[var(--editorial-highlight)]/25'
@@ -3545,7 +3674,7 @@ export default function CreateHubPage() {
         <section
           aria-label="Cozel Assistant"
           className={cn(
-            'cs-assistant-stage flex min-h-[520px] min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-color)] shadow-xs lg:w-[var(--cozel-left-pane)] lg:flex-none lg:min-h-0 lg:min-w-[300px]',
+            'cs-assistant-stage flex min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-none border-0 shadow-none sm:rounded-2xl sm:border sm:border-[var(--border-color)] sm:shadow-xs lg:w-[var(--cozel-left-pane)] lg:flex-none lg:min-w-[300px]',
             !isResizingSplit &&
               'lg:transition-[width] lg:duration-500 lg:ease-[cubic-bezier(0.22,1,0.36,1)]'
           )}
@@ -3617,11 +3746,11 @@ export default function CreateHubPage() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              {/* Sample Script Segmented Pill */}
+              {/* Sample Script Segmented Pill (hidden on small mobile screens to keep chat header clean) */}
               <div
                 role="group"
                 aria-label="Muat contoh script"
-                className="inline-flex h-7 items-center rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-secondary)]/80 p-0.5 text-[11px] font-medium"
+                className="hidden sm:inline-flex h-7 items-center rounded-full border border-[var(--border-color)]/80 bg-[var(--surface-secondary)]/80 p-0.5 text-[11px] font-medium"
               >
                 <button
                   type="button"
@@ -4681,6 +4810,74 @@ export default function CreateHubPage() {
               </div>
             ) : null}
 
+            {/* Mobile Remote Companion Strip — push chat result straight to PC Live Preview */}
+            {!isGuestMode && (previewData || ideationTree) ? (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-2 shadow-2xs lg:hidden">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11.5px] font-semibold text-[var(--text-primary)]">
+                    {rightView === 'ideation' && ideationTree
+                      ? `Bagan: ${ideationTree.mainNiche}`
+                      : previewData
+                        ? previewData.project.title || 'Draft Carousel Siap'
+                        : ideationTree
+                          ? `Bagan: ${ideationTree.mainNiche}`
+                          : 'Hasil Siap'}
+                  </p>
+                  <p className="truncate text-[10px] text-[var(--text-muted)]">
+                    {rightView === 'ideation' && ideationTree
+                      ? `${computeIdeationAudit(ideationTree).pillarsCount} pillar • ${computeIdeationAudit(ideationTree).specificsCount} ide`
+                      : previewData
+                        ? `${previewData.slides.length} slide • ${livePreviewMode.toUpperCase()}`
+                        : ''}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAutoPushToPc(!autoPushToPc)}
+                    title="Otomatis kirim hasil terbaru ke layar PC"
+                    className={cn(
+                      'inline-flex h-7 items-center rounded-full border px-2 text-[10px] font-semibold transition cursor-pointer',
+                      autoPushToPc
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800'
+                        : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-muted)]'
+                    )}
+                  >
+                    Auto
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pushingToPc}
+                    onClick={() => void handlePushCurrentResultToPc(false)}
+                    className={cn(
+                      'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[10.5px] font-bold shadow-2xs transition cursor-pointer disabled:opacity-60',
+                      justPushedToPc
+                        ? 'bg-emerald-600 text-white'
+                        : desktopPeersCount > 0
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] hover:opacity-95'
+                          : 'border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+                    )}
+                  >
+                    {pushingToPc ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : justPushedToPc ? (
+                      <Check className="h-3 w-3" />
+                    ) : (
+                      <Monitor className="h-3 w-3" />
+                    )}
+                    <span>
+                      {justPushedToPc
+                        ? 'Terkirim'
+                        : desktopPeersCount > 0
+                          ? 'Kirim ke PC'
+                          : 'PC Offline'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {/* Floating Slash Command Autocomplete */}
             {showSlashMenu ? (
               <div
@@ -5260,11 +5457,11 @@ export default function CreateHubPage() {
           />
         </div>
 
-        {/* RIGHT PANE — Live Preview Stage OR Full Photoshop-style Inline Editor */}
+        {/* RIGHT PANE — Live Preview Stage OR Full Photoshop-style Inline Editor (Desktop only; mobile focuses on Chat + Remote to PC) */}
         <aside
           aria-label="Live Preview Panel"
           className={cn(
-            'flex w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs transition-[padding] duration-300 ease-out lg:flex-1 lg:min-w-[340px]',
+            'hidden lg:flex w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs transition-[padding] duration-300 ease-out lg:flex-1 lg:min-w-[340px]',
             embeddedEditorProjectId ? 'p-0' : 'gap-2 p-3'
           )}
         >

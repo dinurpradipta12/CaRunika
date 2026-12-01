@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   Building2,
   Check,
   ChevronDown,
   Cloud,
   Copy,
   Crown,
+  Film,
+  GitBranch,
+  Kanban,
+  Layers,
   LogIn,
   LogOut,
+  Menu,
+  Monitor,
+  Palette,
   RefreshCw,
   Settings,
   ShieldCheck,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
@@ -23,6 +33,7 @@ import {
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
+import { useRemoteSyncStore } from '@/stores/useRemoteSyncStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { cn } from '@/utils/cn';
 
@@ -56,8 +67,10 @@ export function TopBar({
   const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
   const openUpgradeModal = useMonetizationStore((s) => s.openUpgradeModal);
   const latestSubmissionStatus = useMonetizationStore((s) => s.latestSubmission?.status);
+  const desktopPeersCount = useRemoteSyncStore((s) => s.desktopPeersCount);
   const pushToast = useToastStore((s) => s.pushToast);
 
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -138,13 +151,24 @@ export function TopBar({
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-color)] bg-[var(--surface-primary)]/90 backdrop-blur-md">
       <div className="flex w-full flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:px-4">
-        {/* Left: Monogram + Brand + Workspace Switcher */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        {/* Left: Mobile Hamburger + Monogram + Brand + Workspace Switcher */}
+        <div className="flex items-center gap-2 min-w-0">
+          {!isGuestMode ? (
+            <button
+              type="button"
+              aria-label="Buka menu navigasi"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] lg:hidden cursor-pointer"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+          ) : null}
+
           <Link
             to="/"
             className="flex items-center gap-2 rounded-xl cs-focus min-w-0"
           >
-            <BrandLogo className="h-8 w-8 shrink-0" />
+            <BrandLogo className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" />
             <span className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">
               Cozel
             </span>
@@ -152,8 +176,8 @@ export function TopBar({
 
           {!isGuestMode ? (
             <>
-              <span aria-hidden="true" className="text-sm font-light text-[var(--border-color)]">/</span>
-              <div ref={brandWrapRef} className="relative flex items-center">
+              <span aria-hidden="true" className="hidden lg:inline text-sm font-light text-[var(--border-color)]">/</span>
+              <div ref={brandWrapRef} className="relative hidden lg:flex items-center">
                 <button
                   type="button"
                   aria-label="Pilih Brand Workspace"
@@ -269,11 +293,11 @@ export function TopBar({
           ) : null}
         </div>
 
-        {/* Center: Primary Pill Navigation (hidden in Guest Mode) */}
+        {/* Center: Primary Pill Navigation (desktop only — mobile uses hidden left sidebar) */}
         {!isGuestMode ? (
           <nav
             aria-label="Primary"
-            className="order-3 flex w-full max-w-full items-center justify-center overflow-x-auto sm:order-none sm:w-auto"
+            className="hidden lg:flex items-center justify-center"
           >
             <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1">
               <NavLink to="/" end className={navLinkClass}>
@@ -360,7 +384,26 @@ export function TopBar({
             </button>
           ) : null}
 
-          <div ref={menuWrapRef} className="relative flex items-center">
+          {!isGuestMode ? (
+            <span
+              title={
+                desktopPeersCount > 0
+                  ? `${desktopPeersCount} PC terhubung — hasil chat bisa langsung dikirim ke PC`
+                  : 'Buka Cozel di PC dengan akun sama untuk terhubung otomatis'
+              }
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10.5px] font-semibold lg:hidden',
+                desktopPeersCount > 0
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800'
+                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-muted)]'
+              )}
+            >
+              <Monitor className="h-3 w-3 shrink-0" />
+              <span>{desktopPeersCount > 0 ? 'PC Online' : 'PC Offline'}</span>
+            </span>
+          ) : null}
+
+          <div ref={menuWrapRef} className="relative hidden lg:flex items-center">
             <div className="inline-flex h-8 items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5">
               <button
                 type="button"
@@ -503,6 +546,181 @@ export function TopBar({
           )}
         </div>
       </div>
+
+      {/* Mobile Left Navigation Sidebar (ChatGPT / Gemini / Claude style) */}
+      {!isGuestMode && mobileSidebarOpen ? (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] lg:hidden"
+        />
+      ) : null}
+      {!isGuestMode ? (
+        <aside
+          aria-label="Mobile Sidebar Menu"
+          aria-hidden={!mobileSidebarOpen}
+          className={cn(
+            'fixed inset-y-0 left-0 z-50 flex w-[82vw] max-w-[300px] flex-col border-r border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl transition-transform duration-250 ease-out lg:hidden',
+            mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
+          )}
+        >
+          <div className="flex items-center justify-between border-b border-[var(--border-color)] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <BrandLogo className="h-7 w-7" />
+              <div>
+                <p className="text-sm font-bold text-[var(--text-primary)] leading-tight">Cozel</p>
+                <p className="text-[10.5px] text-[var(--text-muted)]">Mobile Assistant</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Tutup sidebar"
+              onClick={() => setMobileSidebarOpen(false)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+            {/* Active Brand Selector */}
+            <div className="space-y-1.5">
+              <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Brand Aktif
+              </p>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveBrandId(null);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition cursor-pointer',
+                    !activeBrandId
+                      ? 'bg-[var(--surface-secondary)] font-semibold text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)]/60'
+                  )}
+                >
+                  <span>Personal Workspace</span>
+                  {!activeBrandId ? <Check className="h-3.5 w-3.5 text-[var(--accent-color)]" /> : null}
+                </button>
+                {brands.map((brand) => (
+                  <button
+                    key={brand.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveBrandId(brand.id);
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={cn(
+                      'flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition cursor-pointer',
+                      activeBrandId === brand.id
+                        ? 'bg-[var(--surface-secondary)] font-semibold text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)]/60'
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: brand.accentColor }}
+                      />
+                      <span className="truncate">{brand.name}</span>
+                    </span>
+                    {activeBrandId === brand.id ? (
+                      <Check className="h-3.5 w-3.5 text-[var(--accent-color)]" />
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Navigation Links */}
+            <div className="space-y-1">
+              <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Menu Workspace
+              </p>
+              {[
+                { to: '/', label: 'Chat Assistant', icon: Sparkles, end: true },
+                { to: '/decks', label: 'Decks Library', icon: Layers },
+                { to: '/pipeline', label: 'Pipeline & Content Plan', icon: Kanban },
+                { to: '/reels', label: 'Reels Studio', icon: Film },
+                { to: '/ideation', label: 'Ideation Library', icon: GitBranch },
+                { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+                { to: '/style', label: 'Templates & Fonts', icon: Palette },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={() => setMobileSidebarOpen(false)}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors',
+                        isActive
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)]'
+                      )
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Sidebar Footer */}
+          <div className="border-t border-[var(--border-color)] p-3 space-y-1.5">
+            {isFreeRestricted && !isAdmin ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  openUpgradeModal();
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-800 cursor-pointer"
+              >
+                <Crown className="h-3.5 w-3.5 text-amber-600" />
+                <span>{latestSubmissionStatus === 'pending' ? 'Menunggu Verifikasi Pro' : 'Upgrade ke Pro'}</span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSidebarOpen(false);
+                onOpenSettings();
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+            >
+              <Settings className="h-4 w-4 text-[var(--text-secondary)]" />
+              <span>Pengaturan & Model AI</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={syncingCloud}
+              onClick={() => {
+                setMobileSidebarOpen(false);
+                void syncNow().then(() => {
+                  pushToast({
+                    title: 'Sinkronisasi cloud selesai',
+                    variant: 'success',
+                  });
+                });
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] disabled:opacity-60 cursor-pointer"
+            >
+              <Cloud className={cn('h-4 w-4 text-[var(--editorial-highlight)]', syncingCloud && 'animate-pulse')} />
+              <span>{syncingCloud ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}</span>
+            </button>
+          </div>
+        </aside>
+      ) : null}
     </header>
   );
 }
