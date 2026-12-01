@@ -67,6 +67,38 @@
         </p>
       </div>
     </noscript>
+    <script>
+      (function () {
+        var RELOAD_KEY = '__cz_stale_chunk_reload_v1';
+        function triggerSafeReload() {
+          try {
+            var last = Number(sessionStorage.getItem(RELOAD_KEY) || '0');
+            if (Date.now() - last < 15000) return;
+            sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+          } catch (e) {}
+          window.location.reload();
+        }
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var target = ev && ev.target;
+            if (
+              target &&
+              target.tagName === 'SCRIPT' &&
+              typeof target.src === 'string' &&
+              target.src.indexOf('/assets/') !== -1
+            ) {
+              triggerSafeReload();
+            }
+          },
+          true
+        );
+        window.addEventListener('vite:preloadError', function (ev) {
+          if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+          triggerSafeReload();
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
