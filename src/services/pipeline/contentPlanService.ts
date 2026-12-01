@@ -1,5 +1,5 @@
 import type { PipelineStage } from '@/types/pipeline';
-import type { ContentPhasingTimelinePlan, ScheduledContentItem } from '@/types/phasing';
+import type { ContentPhasingTimelinePlan } from '@/types/phasing';
 import { createId } from '@/utils/id';
 
 export interface PlannedContentItem {
@@ -78,15 +78,7 @@ export function exportPhasingPlanToContentPlan(
   let updatedCount = 0;
   const now = new Date().toISOString();
 
-  const buildNotes = (it: ScheduledContentItem) =>
-    [
-      `Pillar: ${it.pillarName}`,
-      `Topik: ${it.genericName}`,
-      `Funnel: ${it.funnel}`,
-      it.cta ? `CTA: ${it.cta}` : '',
-    ]
-      .filter(Boolean)
-      .join(' | ');
+  const buildNotes = () => '';
 
   for (const item of plan.items) {
     const key = `${brandId || 'default'}::${item.id}`;
@@ -101,7 +93,7 @@ export function exportPhasingPlanToContentPlan(
         funnel: item.funnel,
         format: item.platform || 'Carousel',
         scheduledDate: item.dateIso,
-        notes: buildNotes(item),
+        notes: prev.notes || buildNotes(),
         updatedAt: now,
       };
       updatedCount += 1;
@@ -117,7 +109,7 @@ export function exportPhasingPlanToContentPlan(
         format: item.platform || 'Carousel',
         scheduledDate: item.dateIso,
         status: 'idea',
-        notes: buildNotes(item),
+        notes: buildNotes(),
         createdAt: now,
         updatedAt: now,
       });

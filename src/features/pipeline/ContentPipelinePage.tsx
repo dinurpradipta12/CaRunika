@@ -281,7 +281,13 @@ export default function ContentPipelinePage() {
     for (const item of unifiedItems) {
       if (item.kind === 'project' && item.project) {
         const previewUrl = item.reviewLink ? buildReviewShareUrl(item.reviewLink.shareToken) : '';
-        const hookSummary = item.project.slides[0]?.headline || '';
+        const slideScript = item.project.slides
+          .map((s, idx) => {
+            const parts = [s.headline?.trim(), s.body?.trim()].filter(Boolean);
+            return parts.length > 0 ? `Slide ${idx + 1}: ${parts.join(' — ')}` : '';
+          })
+          .filter(Boolean)
+          .join('\n');
         rows.push({
           id: item.id,
           sourceKind: 'project',
@@ -291,11 +297,18 @@ export default function ContentPipelinePage() {
           scheduledDate: item.scheduledDate || '',
           status: item.stage,
           previewUrl,
-          notes: hookSummary ? `${item.subtitle} • Hook: ${hookSummary}` : item.subtitle,
+          notes: slideScript,
           brandId: item.brandId,
           updatedAt: item.updatedAt,
         });
       } else if (item.kind === 'video' && item.video) {
+        const videoScriptText = item.video.scenes
+          .map((sc, idx) => {
+            const line = sc.spokenAudio?.trim() || sc.onScreenText?.trim() || sc.visualShot?.trim() || '';
+            return line ? `[${sc.phase || `Scene ${idx + 1}`}] ${line}` : '';
+          })
+          .filter(Boolean)
+          .join('\n');
         rows.push({
           id: item.id,
           sourceKind: 'video',
@@ -305,7 +318,7 @@ export default function ContentPipelinePage() {
           scheduledDate: item.scheduledDate || '',
           status: item.stage,
           previewUrl: `${window.location.origin}/reels?script=${item.id}`,
-          notes: item.video.topic ? `${item.subtitle} • ${item.video.topic}` : item.subtitle,
+          notes: videoScriptText,
           brandId: item.brandId,
           updatedAt: item.updatedAt,
         });
