@@ -149,6 +149,11 @@ import {
 } from '@/services/ideation/ideationLibraryService';
 import type { ChatSessionRecord, StoredChatMessage } from '@/services/storage/db';
 import { buildDeckBrandingFromBrand, resolveEffectiveWritingStyle } from '@/services/brands/brandVoiceService';
+import {
+  getPlannedContentItemById,
+  updatePlannedContentItem,
+  type PlannedContentItem,
+} from '@/services/pipeline/contentPlanService';
 import { buildGuestChatReply } from './guestAssistantReply';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
@@ -434,9 +439,10 @@ function looksLikeStructuredScript(
 
 export default function CreateHubPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const urlMode = searchParams.get('mode');
   const urlIdeationId = searchParams.get('ideationId');
+  const urlPlanId = searchParams.get('planId');
   const chatInputId = useId();
   const attachMenuId = useId();
   const modelMenuId = useId();
@@ -452,6 +458,9 @@ export default function CreateHubPage() {
   const createBlankProject = useProjectsStore((s) => s.createBlankProject);
   const getProjectById = useProjectsStore((s) => s.getProjectById);
   const saveProject = useProjectsStore((s) => s.saveProject);
+  const updateProjectPipeline = useProjectsStore((s) => s.updateProjectPipeline);
+  const [activeContentPlanItem, setActiveContentPlanItem] = useState<PlannedContentItem | null>(null);
+  const triggeredPlanIdRef = useRef<string | null>(null);
   const pushToast = useToastStore((s) => s.pushToast);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
   const isGuestMode = useAuthStore(isGuestRestricted);
@@ -1550,15 +1559,41 @@ export default function CreateHubPage() {
     }
   };
 
+  const syncGeneratedDeckToContentPlan = async (created: Project) => {
+    if (!activeContentPlanItem) return;
+    const slideScript = created.slides
+      .map((s, idx) => {
+        const parts = [s.headline?.trim(), s.body?.trim()].filter(Boolean);
+        return parts.length > 0 ? `Slide ${idx + 1}: ${parts.join(' — ')}` : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    updatePlannedContentItem(activeContentPlanItem.id, {
+      notes: slideScript,
+      status: 'drafting',
+      linkedProjectId: created.id,
+    });
+    if (activeContentPlanItem.scheduledDate) {
+      await updateProjectPipeline(created.id, {
+        scheduledDate: activeContentPlanItem.scheduledDate,
+        pipelineStage: 'drafting',
+      });
+    }
+  };
+
   const handleGenerateFromPaste = async () => {
     if (!previewData) return;
     setGenerating(true);
     try {
       const created = await buildCurrentDeckProject();
       if (!created) return;
+      await syncGeneratedDeckToContentPlan(created);
       pushToast({
         title: `${created.slides.length} slide siap direview & export`,
-        description: created.title,
+        description: activeContentPlanItem
+          ? `${created.title} • Script otomatis tersimpan ke Content Plan`
+          : created.title,
         variant: 'success',
       });
       navigate(`/deck/${created.id}`);
@@ -1573,6 +1608,7 @@ export default function CreateHubPage() {
     try {
       const created = await buildCurrentDeckProject();
       if (!created) return;
+      await syncGeneratedDeckToContentPlan(created);
       if (preEditorSplitRef.current === null) {
         preEditorSplitRef.current = splitRatio;
       }
@@ -1582,7 +1618,9 @@ export default function CreateHubPage() {
       setEmbeddedEditorProjectId(created.id);
       pushToast({
         title: `Studio Editor siap • ${created.slides.length} slide`,
-        description: 'Edit langsung di panel kanan: teks, layer, properti, quality check & export.',
+        description: activeContentPlanItem
+          ? 'Script otomatis tersimpan ke Content Plan. Edit langsung di panel kanan.'
+          : 'Edit langsung di panel kanan: teks, layer, properti, quality check & export.',
         variant: 'success',
       });
     } finally {
@@ -2501,6 +2539,42 @@ export default function CreateHubPage() {
       displayUserText: `Ubah materi "${sourcePayload.project.title}" menjadi ${shortTarget}.`,
     });
   };
+
+  // Auto-run Cozel Assistant when opened from Content Plan "Buat Script" button (?planId=...)
+  useEffect(() => {
+    if (!urlPlanId || triggeredPlanIdRef.current === urlPlanId) return;
+    const planItem = getPlannedContentItemById(urlPlanId);
+    if (!planItem) return;
+
+    triggeredPlanIdRef.current = urlPlanId;
+    setActiveContentPlanItem(planItem);
+    setIdeationMode(false);
+    setRightView('carousel');
+    const platformLabel = /threads/i.test(planItem.format)
+      ? 'Threads'
+      : /linkedin/i.test(planItem.format)
+        ? 'LinkedIn'
+        : 'Instagram';
+    setLivePreviewMode(detectPreviewModeFromPlatform(platformLabel));
+    setSearchParams({}, { replace: true });
+
+    const prompt = [
+      `Buatkan script konten ${planItem.format || platformLabel} untuk ide: "${planItem.title}".`,
+      planItem.pillar ? `Pillar: ${planItem.pillar}.` : '',
+      planItem.funnel ? `Funnel: ${planItem.funnel}.` : '',
+      planItem.genericTopic ? `Topik: ${planItem.genericTopic}.` : '',
+      'Langsung susun script lengkap slide-by-slide yang siap diproduksi.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    void handleConversationalChatTurn(prompt, {
+      forceScriptMode: true,
+      localAnglePlatform: platformLabel,
+      displayUserText: `Buatkan script ${planItem.format || platformLabel}: "${planItem.title}"`,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlPlanId]);
 
   // Conversational onboarding inside Cozel Assistant chat stream (steps 1 -> 3 before ignition splash)
   const startAssistantIntroInChat = () => {

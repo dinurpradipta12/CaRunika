@@ -5,6 +5,7 @@ import { createId } from '@/utils/id';
 export interface PlannedContentItem {
   id: string;
   phasingItemId?: string;
+  linkedProjectId?: string;
   brandId?: string | null;
   title: string;
   pillar: string;
@@ -59,6 +60,10 @@ export function listPlannedContentItems(brandId?: string | null): PlannedContent
   const all = readAllItems();
   if (!brandId) return all;
   return all.filter((item) => !item.brandId || item.brandId === brandId);
+}
+
+export function getPlannedContentItemById(id: string): PlannedContentItem | null {
+  return readAllItems().find((item) => item.id === id) || null;
 }
 
 export function exportPhasingPlanToContentPlan(
@@ -127,7 +132,12 @@ export function exportPhasingPlanToContentPlan(
 
 export function updatePlannedContentItem(
   id: string,
-  patch: Partial<Pick<PlannedContentItem, 'title' | 'pillar' | 'format' | 'scheduledDate' | 'status' | 'previewUrl' | 'notes'>>
+  patch: Partial<
+    Pick<
+      PlannedContentItem,
+      'title' | 'pillar' | 'format' | 'scheduledDate' | 'status' | 'previewUrl' | 'notes' | 'linkedProjectId'
+    >
+  >
 ): PlannedContentItem | null {
   const all = readAllItems();
   const idx = all.findIndex((item) => item.id === id);

@@ -86,58 +86,59 @@ export async function syncProjectToCloud(project: Project): Promise<{
   }
 
   try {
-    const { data, error } = await client.functions.invoke('sync-project', {
-      body: {
-        projectId: project.id,
-        expectedCloudUpdatedAt: project.cloudUpdatedAt ?? null,
-        localUpdatedAt: project.updatedAt,
-        projectData: project,
-      },
-    });
+    const useEdgeSync = import.meta.env.VITE_USE_EDGE_SYNC_PROJECT === 'true';
+    if (useEdgeSync) {
+      const { data, error } = await client.functions.invoke('sync-project', {
+        body: {
+          projectId: project.id,
+          expectedCloudUpdatedAt: project.cloudUpdatedAt ?? null,
+          localUpdatedAt: project.updatedAt,
+          projectData: project,
+        },
+      });
 
-    if (error) {
+      if (!error) {
+        if (data?.conflict && data?.cloudProject) {
+          return await persistSyncConflict(project, data.cloudProject as Project);
+        }
+        const cloudUpdatedAt = (data?.cloudUpdatedAt as string) || new Date().toISOString();
+        const syncedProject = await persistSyncedProject(project, cloudUpdatedAt);
+        return { status: 'synced', updatedProject: syncedProject };
+      }
+
       if (!isEdgeFunctionUnavailableError(error.message)) {
         return { status: 'failed', error: error.message };
       }
-
-      // Fallback to direct owner-scoped RLS table upsert when Edge Functions are not deployed yet.
-      const nowIso = new Date().toISOString();
-      const { data: upserted, error: upsertError } = await client
-        .from('projects')
-        .upsert(
-          {
-            id: project.id,
-            owner_id: user.id,
-            workspace_key: project.ownerId || localPrefs.ensureWorkspaceUserId(),
-            brand_id: project.brandId ?? null,
-            title: project.title,
-            platform: project.platform || 'Instagram',
-            width: project.width,
-            height: project.height,
-            project_data: project,
-            updated_at: nowIso,
-          },
-          { onConflict: 'id' }
-        )
-        .select('updated_at')
-        .single();
-
-      if (upsertError) {
-        return { status: 'failed', error: upsertError.message };
-      }
-
-      const fallbackUpdatedAt =
-        (upserted?.updated_at as string | undefined) || nowIso;
-      const syncedProject = await persistSyncedProject(project, fallbackUpdatedAt);
-      return { status: 'synced', updatedProject: syncedProject };
     }
 
-    if (data?.conflict && data?.cloudProject) {
-      return await persistSyncConflict(project, data.cloudProject as Project);
+    // Direct owner-scoped RLS table upsert (avoids CORS preflight failures when Edge Functions are not deployed).
+    const nowIso = new Date().toISOString();
+    const { data: upserted, error: upsertError } = await client
+      .from('projects')
+      .upsert(
+        {
+          id: project.id,
+          owner_id: user.id,
+          workspace_key: project.ownerId || localPrefs.ensureWorkspaceUserId(),
+          brand_id: project.brandId ?? null,
+          title: project.title,
+          platform: project.platform || 'Instagram',
+          width: project.width,
+          height: project.height,
+          project_data: project,
+          updated_at: nowIso,
+        },
+        { onConflict: 'id' }
+      )
+      .select('updated_at')
+      .single();
+
+    if (upsertError) {
+      return { status: 'failed', error: upsertError.message };
     }
 
-    const cloudUpdatedAt = (data?.cloudUpdatedAt as string) || new Date().toISOString();
-    const syncedProject = await persistSyncedProject(project, cloudUpdatedAt);
+    const fallbackUpdatedAt = (upserted?.updated_at as string | undefined) || nowIso;
+    const syncedProject = await persistSyncedProject(project, fallbackUpdatedAt);
     return { status: 'synced', updatedProject: syncedProject };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Sync failed';

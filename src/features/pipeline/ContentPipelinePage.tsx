@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Table2,
   Trash2,
   X,
@@ -277,9 +278,18 @@ export default function ContentPipelinePage() {
   const contentPlanRows = useMemo<ContentPlanRow[]>(() => {
     const q = search.trim().toLowerCase();
     const rows: ContentPlanRow[] = [];
+    const linkedPlanByProjectId = new Map<string, PlannedContentItem>();
+    for (const p of plannedItems) {
+      if (p.linkedProjectId) {
+        linkedPlanByProjectId.set(p.linkedProjectId, p);
+      }
+    }
+    const consumedPlanIds = new Set<string>();
 
     for (const item of unifiedItems) {
       if (item.kind === 'project' && item.project) {
+        const linkedPlan = linkedPlanByProjectId.get(item.id);
+        if (linkedPlan) consumedPlanIds.add(linkedPlan.id);
         const previewUrl = item.reviewLink ? buildReviewShareUrl(item.reviewLink.shareToken) : '';
         const slideScript = item.project.slides
           .map((s, idx) => {
@@ -292,9 +302,10 @@ export default function ContentPipelinePage() {
           id: item.id,
           sourceKind: 'project',
           title: item.title,
-          pillar: item.brandName || activeBrand?.name || 'Deck',
-          format: item.channelBadge,
-          scheduledDate: item.scheduledDate || '',
+          pillar: linkedPlan?.pillar || item.brandName || activeBrand?.name || 'Deck',
+          format: linkedPlan?.format || item.channelBadge,
+          funnel: linkedPlan?.funnel,
+          scheduledDate: item.scheduledDate || linkedPlan?.scheduledDate || '',
           status: item.stage,
           previewUrl,
           notes: slideScript,
@@ -326,6 +337,7 @@ export default function ContentPipelinePage() {
     }
 
     for (const p of plannedItems) {
+      if (consumedPlanIds.has(p.id)) continue;
       if (q && !p.title.toLowerCase().includes(q) && !p.pillar.toLowerCase().includes(q)) continue;
       rows.push({
         id: p.id,
@@ -867,10 +879,11 @@ export default function ContentPipelinePage() {
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => navigate('/')}
-                                className="rounded-lg border border-[var(--border-color)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                                onClick={() => navigate(`/?planId=${encodeURIComponent(row.id)}`)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-color)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--accent-foreground)] hover:opacity-90 cursor-pointer"
                               >
-                                Buat Deck
+                                <Sparkles className="h-3 w-3" />
+                                Buat Script
                               </button>
                               <button
                                 type="button"
