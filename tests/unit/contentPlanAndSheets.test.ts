@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   buildGoogleSheetsCopyUrl,
-  CONTENT_PLAN_HEADERS,
   DEFAULT_MASTER_SHEETS_TEMPLATE_URL,
+  detectTargetSheetTab,
   extractSpreadsheetId,
-  serializeContentPlanRowValues,
+  INSTAGRAM_HEADERS,
+  serializeContentPlanRowValuesForTab,
+  SHEET_TABS,
+  TEXT_PLATFORM_HEADERS,
 } from '@/services/integrations/googleSheetsSyncService';
 import {
   deletePlannedContentItem,
@@ -81,7 +84,7 @@ describe('Content Plan & Google Sheets Sync', () => {
     expect(listPlannedContentItems('brand-1')).toHaveLength(0);
   });
 
-  it('extracts Google Spreadsheet IDs, builds /copy links, and serializes B10:G template rows cleanly', () => {
+  it('auto-routes Instagram, Threads, and LinkedIn rows to their matching tabs and distinct B:H vs B:G columns', () => {
     expect(extractSpreadsheetId(DEFAULT_MASTER_SHEETS_TEMPLATE_URL)).toBe(
       '1n2ja3xmGBbHe1Nav2bvXUflqItPLn5IckRzAVqfPk-o'
     );
@@ -90,28 +93,60 @@ describe('Content Plan & Google Sheets Sync', () => {
     );
     expect(extractSpreadsheetId('invalid')).toBe('');
 
-    const values = serializeContentPlanRowValues({
-      id: 'proj-1',
-      sourceKind: 'project',
-      title: 'Audit Bocil FYP',
-      pillar: 'Growth',
-      format: 'Carousel',
-      scheduledDate: '2026-12-10',
-      status: 'client_review',
-      previewUrl: 'https://cozel.app/review/abc123',
-      notes: 'Hook: Cek insight sekarang',
-      updatedAt: '2026-12-01T00:00:00Z',
-    });
+    expect(detectTargetSheetTab({ format: 'Carousel' })).toBe(SHEET_TABS.instagram);
+    expect(detectTargetSheetTab({ format: 'Reels' })).toBe(SHEET_TABS.instagram);
+    expect(detectTargetSheetTab({ format: 'Threads' })).toBe(SHEET_TABS.threads);
+    expect(detectTargetSheetTab({ format: 'LinkedIn' })).toBe(SHEET_TABS.linkedin);
 
-    // B: Tanggal Posting | C: Pillar | D: Content Idea | E: Format content | F: Script Content | G: Status Content
-    expect(values).toHaveLength(CONTENT_PLAN_HEADERS.length);
-    expect(values).toEqual([
+    const igValues = serializeContentPlanRowValuesForTab(
+      {
+        id: 'proj-1',
+        sourceKind: 'project',
+        title: 'Audit Bocil FYP',
+        pillar: 'Growth',
+        format: 'Carousel',
+        scheduledDate: '2026-12-10',
+        status: 'client_review',
+        previewUrl: 'https://cozel.app/review/abc123',
+        notes: 'Hook: Cek insight sekarang',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      SHEET_TABS.instagram
+    );
+    expect(igValues).toHaveLength(INSTAGRAM_HEADERS.length); // 7 cols (B..H)
+    expect(igValues).toEqual([
       '2026-12-10',
       'Growth',
       'Audit Bocil FYP',
       'Carousel',
       'https://cozel.app/review/abc123',
+      'Hook: Cek insight sekarang',
       'Review Klien',
+    ]);
+
+    const threadsValues = serializeContentPlanRowValuesForTab(
+      {
+        id: 'proj-2',
+        sourceKind: 'project',
+        title: 'Thread Strategi 2027',
+        pillar: 'Strategy',
+        format: 'Threads',
+        scheduledDate: '2026-12-11',
+        status: 'scheduled',
+        previewUrl: 'https://cozel.app/review/th99',
+        notes: 'Hook thread',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      SHEET_TABS.threads
+    );
+    expect(threadsValues).toHaveLength(TEXT_PLATFORM_HEADERS.length); // 6 cols (B..G)
+    expect(threadsValues).toEqual([
+      '2026-12-11',
+      'Strategy',
+      'Thread Strategi 2027',
+      'Threads',
+      'https://cozel.app/review/th99',
+      'Terjadwal',
     ]);
   });
 });

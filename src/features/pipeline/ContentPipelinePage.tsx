@@ -24,7 +24,6 @@ import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareMod
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import {
   buildGoogleSheetsCopyUrl,
-  CONTENT_PLAN_HEADERS,
   extractSpreadsheetId,
   fetchMasterSheetsTemplateFromCloud,
   loadCachedMasterTemplateConfig,
@@ -145,10 +144,6 @@ export default function ContentPipelinePage() {
     setSheetsConfig(loadGoogleSheetsConfig(activeBrandId));
     void fetchMasterSheetsTemplateFromCloud().then((tpl) => {
       setMasterTemplate(tpl);
-      setSheetsConfig((prev) => ({
-        ...prev,
-        sheetName: prev.sheetName || tpl.defaultSheetName,
-      }));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects.length, activeBrandId]);
@@ -374,7 +369,6 @@ export default function ContentPipelinePage() {
     const updatedConfig = {
       ...sheetsConfig,
       spreadsheetId,
-      sheetName: sheetsConfig.sheetName.trim() || 'Content Plan',
     };
     saveGoogleSheetsConfig(updatedConfig, activeBrandId);
     setSheetsConfig(updatedConfig);
@@ -410,8 +404,8 @@ export default function ContentPipelinePage() {
       const result = await syncContentPlanToGoogleSheets({
         accessToken,
         spreadsheetId,
-        sheetName: updatedConfig.sheetName,
         rows: rowsToSync,
+        availableTabs: masterTemplate.availableSheets,
       });
 
       const savedWithTime = { ...updatedConfig, lastSyncedAt: new Date().toISOString() };
@@ -1085,39 +1079,6 @@ export default function ContentPipelinePage() {
                 />
               </label>
 
-              <div className="space-y-1.5">
-                <label className="block space-y-1">
-                  <span className="font-semibold text-[var(--text-primary)]">Nama Tab Sheet</span>
-                  <input
-                    type="text"
-                    value={sheetsConfig.sheetName}
-                    onChange={(e) =>
-                      setSheetsConfig((prev) => ({ ...prev, sheetName: e.target.value }))
-                    }
-                    placeholder={masterTemplate.defaultSheetName}
-                    className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-color)] focus:outline-none"
-                  />
-                </label>
-                {masterTemplate.availableSheets.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {masterTemplate.availableSheets.map((tabName) => (
-                      <button
-                        key={tabName}
-                        type="button"
-                        onClick={() => setSheetsConfig((prev) => ({ ...prev, sheetName: tabName }))}
-                        className={`rounded-md border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer ${
-                          sheetsConfig.sheetName === tabName
-                            ? 'border-[var(--accent-color)] bg-[var(--accent-soft)] text-[var(--accent-color)]'
-                            : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {tabName}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
               <label className="flex items-start gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1131,34 +1092,51 @@ export default function ContentPipelinePage() {
                   className="mt-0.5"
                 />
                 <span className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                  Otomatis buat <strong>Link Preview Publik Cozel</strong> untuk Carousel yang belum memiliki link, lalu masukkan ke kolom <strong>Script Content (F)</strong>.
+                  Otomatis buat <strong>Link Preview Publik Cozel</strong> untuk Carousel yang belum memiliki link sebelum sinkronisasi.
                 </span>
               </label>
 
-              <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5">
+              <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5 space-y-1">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Mapping Kolom Template (B10:G — Header Baris 8–9 Aman)
+                  Deteksi Tab &amp; Kolom Otomatis (Header Baris 8–9 Aman)
                 </p>
-                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                  {CONTENT_PLAN_HEADERS.join(' • ')}
-                </p>
+                <ul className="space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                  <li>
+                    • <strong>Instagram / Carousel / Reels</strong> → tab <em>Instagram Content Plan</em> (B–H: Preview Content + Script Content)
+                  </li>
+                  <li>
+                    • <strong>Threads</strong> → tab <em>Threads Content Plan</em> (B–G: Script Content)
+                  </li>
+                  <li>
+                    • <strong>LinkedIn</strong> → tab <em>Linkedin Content Plan</em> (B–G: Script Content)
+                  </li>
+                </ul>
               </div>
 
               {lastSyncResult ? (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-800">
-                  <span>
-                    Sync selesai: <strong>{lastSyncResult.updatedCount}</strong> diperbarui,{' '}
-                    <strong>{lastSyncResult.appendedCount}</strong> baru.
-                  </span>
-                  <a
-                    href={lastSyncResult.spreadsheetUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold underline"
-                  >
-                    Buka Sheets
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                <div className="space-y-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>
+                      Sync selesai: <strong>{lastSyncResult.updatedCount}</strong> diperbarui,{' '}
+                      <strong>{lastSyncResult.appendedCount}</strong> baru.
+                    </span>
+                    <a
+                      href={lastSyncResult.spreadsheetUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold underline"
+                    >
+                      Buka Sheets
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  {lastSyncResult.tabSummaries.length > 0 ? (
+                    <p className="text-[10.5px] text-emerald-700">
+                      {lastSyncResult.tabSummaries
+                        .map((t) => `${t.sheetName}: ${t.updatedCount} update, ${t.appendedCount} baru`)
+                        .join(' • ')}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </div>
