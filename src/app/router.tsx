@@ -6,6 +6,9 @@ import { PageSkeleton } from '@/components/common/Skeleton';
 import { AppShell } from '@/components/layout/AppShell';
 
 const AdminConsolePage = lazy(() => import('@/features/admin/AdminConsolePage'));
+const AdminQuickPaymentActionPage = lazy(
+  () => import('@/features/admin/AdminQuickPaymentActionPage')
+);
 const CreateHubPage = lazy(() => import('@/features/create-hub/CreateHubPage'));
 const DeckStagePage = lazy(() => import('@/features/deck-stage/DeckStagePage'));
 const DecksPage = lazy(() => import('@/features/decks/DecksPage'));
@@ -126,6 +129,14 @@ export function AppRouter() {
         element={
           <Suspense fallback={<PageSkeleton />}>
             <IdeationPublicPreviewPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/admin/quick-review"
+        element={
+          <Suspense fallback={<PageSkeleton />}>
+            <AdminQuickPaymentActionPage />
           </Suspense>
         }
       />

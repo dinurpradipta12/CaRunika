@@ -22,6 +22,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const isPublicStandaloneRoute =
     pathname.startsWith('/review/') ||
     pathname.startsWith('/ideation-preview/') ||
+    pathname.startsWith('/admin/quick-review') ||
     pathname === '/privacy' ||
     pathname === '/terms';
   const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);

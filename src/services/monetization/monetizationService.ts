@@ -453,6 +453,7 @@ export async function submitQrisPaymentProof(payload: {
     // Non-fatal: still submit payment with base64 proof & text Telegram notification
   }
 
+  const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const { data, error } = await client.rpc('submit_qris_payment_proof', {
     p_tier_id: payload.tierId,
     p_tier_name: payload.tierName,
@@ -464,6 +465,7 @@ export async function submitQrisPaymentProof(payload: {
     p_notes: payload.notes || '',
     p_proof_public_url: proofPublicUrl,
     p_proof_storage_path: proofStoragePath,
+    p_app_origin: appOrigin,
   });
 
   if (error) {
@@ -675,4 +677,44 @@ export async function sendAdminTestBotNotification(): Promise<void> {
   const token = requireAdminToken();
   const { error } = await client.rpc('admin_send_test_bot_notification', { p_token: token });
   if (error) throw new Error(error.message);
+}
+
+export interface QuickReviewPaymentResult {
+  ok: boolean;
+  alreadyProcessed: boolean;
+  status: 'approved' | 'rejected' | 'pending';
+  userEmail?: string | null;
+  tierName?: string | null;
+  amountIdr?: number;
+}
+
+export async function quickReviewPaymentByTelegramKey(
+  submissionId: string,
+  actionKey: string,
+  decision: 'approved' | 'rejected'
+): Promise<QuickReviewPaymentResult> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase belum dikonfigurasi.');
+  const { data, error } = await client.rpc('admin_quick_review_payment_by_key', {
+    p_submission_id: submissionId,
+    p_action_key: actionKey,
+    p_decision: decision,
+  });
+  if (error) throw new Error(error.message);
+  const raw = (data || {}) as Record<string, unknown>;
+  const storagePath =
+    typeof raw.proofStoragePath === 'string' && raw.proofStoragePath.trim()
+      ? raw.proofStoragePath.trim()
+      : null;
+  if (storagePath) {
+    void client.storage.from('payment-proofs').remove([storagePath]).catch(() => {});
+  }
+  return {
+    ok: Boolean(raw.ok),
+    alreadyProcessed: Boolean(raw.alreadyProcessed),
+    status: (raw.status as QuickReviewPaymentResult['status']) || decision,
+    userEmail: typeof raw.userEmail === 'string' ? raw.userEmail : null,
+    tierName: typeof raw.tierName === 'string' ? raw.tierName : null,
+    amountIdr: typeof raw.amountIdr === 'number' ? raw.amountIdr : 0,
+  };
 }
