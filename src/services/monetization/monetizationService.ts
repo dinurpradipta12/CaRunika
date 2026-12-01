@@ -404,6 +404,15 @@ export async function consumeServerUserQuota(
   };
 }
 
+async function dataUrlToBlob(dataUrl: string): Promise<Blob | null> {
+  try {
+    const res = await fetch(dataUrl);
+    return await res.blob();
+  } catch {
+    return null;
+  }
+}
+
 export async function submitQrisPaymentProof(payload: {
   tierId: string;
   tierName: string;
@@ -419,6 +428,31 @@ export async function submitQrisPaymentProof(payload: {
     return { ok: false, error: 'Supabase belum terhubung.' };
   }
 
+  // Upload compressed proof image to Supabase Storage so Telegram sendPhoto can attach it
+  let proofPublicUrl = '';
+  let proofStoragePath = '';
+  try {
+    const { data: userData } = await client.auth.getUser();
+    const uid = userData.user?.id;
+    const blob = uid ? await dataUrlToBlob(payload.proofImageDataUrl) : null;
+    if (uid && blob) {
+      const ext = blob.type.includes('png') ? 'png' : 'jpg';
+      const path = `${uid}/qris_${Date.now()}.${ext}`;
+      const { error: uploadErr } = await client.storage
+        .from('payment-proofs')
+        .upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
+      if (!uploadErr) {
+        const { data: pub } = client.storage.from('payment-proofs').getPublicUrl(path);
+        if (pub?.publicUrl) {
+          proofPublicUrl = pub.publicUrl;
+          proofStoragePath = path;
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: still submit payment with base64 proof & text Telegram notification
+  }
+
   const { data, error } = await client.rpc('submit_qris_payment_proof', {
     p_tier_id: payload.tierId,
     p_tier_name: payload.tierName,
@@ -428,6 +462,8 @@ export async function submitQrisPaymentProof(payload: {
     p_sender_name: payload.senderName,
     p_proof_image_data_url: payload.proofImageDataUrl,
     p_notes: payload.notes || '',
+    p_proof_public_url: proofPublicUrl,
+    p_proof_storage_path: proofStoragePath,
   });
 
   if (error) {
@@ -579,6 +615,13 @@ export async function consumeAdminPaymentProof(
   });
   if (error) throw new Error(error.message);
   const raw = (data || {}) as Record<string, unknown>;
+  const storagePath =
+    typeof raw.proofStoragePath === 'string' && raw.proofStoragePath.trim()
+      ? raw.proofStoragePath.trim()
+      : null;
+  if (storagePath) {
+    void client.storage.from('payment-proofs').remove([storagePath]).catch(() => {});
+  }
   return {
     proofImageDataUrl:
       typeof raw.proofImageDataUrl === 'string' && raw.proofImageDataUrl.trim()
