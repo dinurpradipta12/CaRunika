@@ -260,7 +260,7 @@ async function ensureGoogleGisScript(): Promise<void> {
   });
 }
 
-export async function requestGoogleSheetsAccessToken(): Promise<string> {
+export async function requestGoogleSheetsAccessToken(forceConsent = false): Promise<string> {
   const clientId = getGoogleClientId();
   if (!clientId) {
     throw new Error('Google Client ID belum dikonfigurasi.');
@@ -288,8 +288,40 @@ export async function requestGoogleSheetsAccessToken(): Promise<string> {
         reject(new Error(err.message || 'Popup izin Google Sheets gagal dibuka.'));
       },
     });
-    tokenClient.requestAccessToken({ prompt: '' });
+    tokenClient.requestAccessToken({ prompt: forceConsent ? 'select_account consent' : 'consent' });
   });
+}
+
+async function parseGoogleSheetsApiError(resp: Response, context: string): Promise<Error> {
+  let rawMessage = '';
+  try {
+    const json = (await resp.json()) as { error?: { message?: string; status?: string } };
+    rawMessage = json.error?.message || '';
+  } catch {
+    try {
+      rawMessage = await resp.text();
+    } catch {
+      rawMessage = '';
+    }
+  }
+
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes('has not been used in project') || lower.includes('is disabled')) {
+    return new Error(
+      'Google Sheets API belum aktif di Google Cloud Console untuk Client ID aplikasi ini. Aktifkan "Google Sheets API" di console.cloud.google.com lalu coba lagi.'
+    );
+  }
+  if (lower.includes('insufficient authentication scopes')) {
+    return new Error(
+      'Izin akses Google Sheets belum dicentang saat login Google. Klik Sync lagi dan pastikan mencentang akses Google Sheets di popup.'
+    );
+  }
+  if (resp.status === 403 || lower.includes('permission')) {
+    return new Error(
+      'Akun Google yang dipilih belum punya akses Edit ke spreadsheet ini. Pastikan kamu sudah menyalin template ke Google Drive akun tersebut.'
+    );
+  }
+  return new Error(`${context} (${resp.status})${rawMessage ? `: ${rawMessage.slice(0, 140)}` : ''}`);
 }
 
 function formatStageLabel(stage: ContentPlanRow['status']): string {
@@ -409,10 +441,7 @@ export async function syncContentPlanToGoogleSheets(params: {
   // Fetch spreadsheet metadata to discover actual sheet tab names
   const metaResp = await fetch(`${baseUrl}?fields=sheets.properties.title`, { headers });
   if (!metaResp.ok) {
-    const errText = await metaResp.text();
-    throw new Error(
-      `Gagal mengakses spreadsheet (${metaResp.status}). Pastikan URL benar dan akun Google punya akses Edit. ${errText.slice(0, 120)}`
-    );
+    throw await parseGoogleSheetsApiError(metaResp, 'Gagal mengakses spreadsheet');
   }
   const metaJson = (await metaResp.json()) as {
     sheets?: Array<{ properties?: { title?: string } }>;
@@ -453,8 +482,7 @@ export async function syncContentPlanToGoogleSheets(params: {
     const readRange = encodeURIComponent(`'${tabName}'!A1:M2000`);
     const getResp = await fetch(`${baseUrl}/values/${readRange}`, { headers });
     if (!getResp.ok) {
-      const errText = await getResp.text();
-      throw new Error(`Gagal membaca tab "${tabName}" (${getResp.status}): ${errText.slice(0, 120)}`);
+      throw await parseGoogleSheetsApiError(getResp, `Gagal membaca tab "${tabName}"`);
     }
 
     const getData = (await getResp.json()) as { values?: string[][] };
@@ -521,8 +549,7 @@ export async function syncContentPlanToGoogleSheets(params: {
       }),
     });
     if (!batchResp.ok) {
-      const errText = await batchResp.text();
-      throw new Error(`Gagal menulis ke Google Sheets (${batchResp.status}): ${errText.slice(0, 140)}`);
+      throw await parseGoogleSheetsApiError(batchResp, 'Gagal menulis ke Google Sheets');
     }
   }
 
