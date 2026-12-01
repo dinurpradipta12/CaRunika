@@ -20,8 +20,14 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { SlideCanvasPreviewImg } from '@/components/common/SlideCanvasPreviewImg';
+import {
+  buildContentScriptPdfInputFromPlainText,
+  buildContentScriptPdfInputFromProject,
+  exportContentScriptToPdf,
+} from '@/services/export/contentScriptPdfExporter';
 import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { exportPhasingTimelineToPdf } from '@/services/export/phasingPdfExporter';
+import { exportVideoScriptToPdf } from '@/services/export/videoScriptPdfExporter';
 import { DAY_SHORT_LABELS_ID, PHASING_STRATEGY_META } from '@/services/ideation/phasingEngine';
 import {
   exportPhasingPlanToContentPlan,
@@ -253,6 +259,47 @@ export function ContentPhasingTimelineBoard({
       });
     } finally {
       setExportingPdf(false);
+    }
+  };
+
+  const handleExportActiveDetailPdf = async () => {
+    if (!activeItem || !activeDetail) return;
+    try {
+      const logoDataUrl = await loadCozelPdfLogoDataUrl();
+      if (activeDetail.videoScript) {
+        exportVideoScriptToPdf(activeDetail.videoScript, { save: true, logoDataUrl });
+      } else if (activeDetail.project) {
+        exportContentScriptToPdf(
+          buildContentScriptPdfInputFromProject(activeDetail.project, {
+            pillar: activeItem.valueName || activeItem.pillarName,
+            funnel: activeItem.funnel,
+          }),
+          { save: true, logoDataUrl }
+        );
+      } else if (activeDetail.scriptText) {
+        exportContentScriptToPdf(
+          buildContentScriptPdfInputFromPlainText({
+            title: activeItem.title,
+            platform: activeItem.platform || 'Carousel',
+            scriptText: activeDetail.scriptText,
+            pillar: activeItem.valueName || activeItem.pillarName,
+            funnel: activeItem.funnel,
+            scheduledDate: activeItem.dateIso,
+          }),
+          { save: true, logoDataUrl }
+        );
+      }
+      pushToast({
+        title: 'Script PDF berhasil diunduh',
+        description: activeItem.title,
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal export Script PDF',
+        description: err instanceof Error ? err.message : 'Coba ulangi beberapa saat lagi.',
+        variant: 'error',
+      });
     }
   };
 
@@ -803,18 +850,30 @@ export function ContentPhasingTimelineBoard({
                       </button>
                     </div>
 
-                    {activeDetail.scriptText ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(activeDetail.scriptText || '');
-                          pushToast({ title: 'Script disalin', variant: 'success' });
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
-                      >
-                        <Copy className="h-3 w-3" />
-                        Salin Script
-                      </button>
+                    {activeDetail.scriptText || activeDetail.project || activeDetail.videoScript ? (
+                      <div className="flex items-center gap-1.5">
+                        {activeDetail.scriptText ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(activeDetail.scriptText || '');
+                              pushToast({ title: 'Script disalin', variant: 'success' });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" />
+                            Salin Script
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => void handleExportActiveDetailPdf()}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          Export PDF
+                        </button>
+                      </div>
                     ) : null}
                   </div>
 
@@ -863,17 +922,27 @@ export function ContentPhasingTimelineBoard({
                       <FileText className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
                       Preview Script Konten
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(activeDetail.scriptText || '');
-                        pushToast({ title: 'Script disalin', variant: 'success' });
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
-                    >
-                      <Copy className="h-3 w-3" />
-                      Salin Script
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(activeDetail.scriptText || '');
+                          pushToast({ title: 'Script disalin', variant: 'success' });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Salin Script
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleExportActiveDetailPdf()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
+                      >
+                        <Download className="h-3 w-3" />
+                        Export PDF
+                      </button>
+                    </div>
                   </div>
                   <div className="max-h-[320px] overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3">
                     <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[var(--text-primary)]">

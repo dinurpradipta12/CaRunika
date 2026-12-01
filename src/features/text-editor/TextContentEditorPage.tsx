@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   Copy,
+  FileDown,
   FileText,
   Loader2,
   Plus,
@@ -16,6 +17,11 @@ import { LinkedInIcon, ThreadsIcon } from '@/components/common/PlatformIcons';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
+import {
+  buildContentScriptPdfInputFromProject,
+  exportContentScriptToPdf,
+} from '@/services/export/contentScriptPdfExporter';
+import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
@@ -135,6 +141,47 @@ export default function TextContentEditorPage() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const handleExportPdf = async () => {
+    if (!draft) return;
+    setExportingPdf(true);
+    try {
+      const baseProject =
+        storeProject ||
+        (projectId ? await getProjectById(projectId) : null);
+      const merged = baseProject
+        ? applyCanonicalPayloadToProject(baseProject, {
+            ...draft,
+            project: {
+              ...draft.project,
+              platform: mode === 'threads' ? 'Threads' : 'LinkedIn',
+            },
+          })
+        : null;
+      const logoDataUrl = await loadCozelPdfLogoDataUrl();
+      if (merged) {
+        exportContentScriptToPdf(buildContentScriptPdfInputFromProject(merged), {
+          save: true,
+          logoDataUrl,
+        });
+      }
+      pushToast({
+        title: 'Script PDF berhasil diunduh',
+        description: draft.project.title,
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal export PDF',
+        description: err instanceof Error ? err.message : 'Coba ulangi beberapa saat lagi.',
+        variant: 'error',
+      });
+    } finally {
+      setExportingPdf(false);
     }
   };
 
@@ -260,6 +307,16 @@ export default function TextContentEditorPage() {
               <Copy className="h-3.5 w-3.5" />
             )}
             <span>{mode === 'threads' ? 'Salin Semua' : 'Salin Post'}</span>
+          </Button>
+
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={exportingPdf}
+            onClick={() => void handleExportPdf()}
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            <span>{exportingPdf ? 'Membuat PDF...' : 'Export PDF'}</span>
           </Button>
 
           <Button size="xs" variant="primary" disabled={saving} onClick={() => void handleSave()}>

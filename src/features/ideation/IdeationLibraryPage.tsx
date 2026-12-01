@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   GitBranch,
+  Link2,
   Pencil,
   Plus,
   RotateCcw,
@@ -24,6 +25,7 @@ import {
   loadSavedIdeations,
   restoreIdeationBoard,
 } from '@/services/ideation/ideationLibraryService';
+import { createOrRefreshIdeationShareLink } from '@/services/ideation/ideationShareService';
 import type { SavedIdeationRecord } from '@/services/storage/db';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useToastStore } from '@/stores/useToastStore';
@@ -224,6 +226,33 @@ export default function IdeationLibraryPage() {
                     </Button>
 
                     <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        aria-label={`Bagikan Link Publik ${item.title}`}
+                        title="Buat & Salin Link Preview Publik (View-Only)"
+                        onClick={() =>
+                          void createOrRefreshIdeationShareLink(item.tree, {
+                            brandId: item.brandId ?? activeBrandId,
+                            brandName: activeBrand?.name,
+                          }).then(async (res) => {
+                            try {
+                              await navigator.clipboard?.writeText(res.shareUrl);
+                            } catch {
+                              // ignore
+                            }
+                            pushToast({
+                              title: res.cloudSynced
+                                ? 'Link Preview Publik Ideation disalin'
+                                : 'Link Preview Lokal dibuat',
+                              description: res.shareUrl,
+                              variant: res.cloudSynced ? 'success' : 'warning',
+                            });
+                          })
+                        }
+                        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Link2 className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         aria-label={`Export CSV ${item.title}`}

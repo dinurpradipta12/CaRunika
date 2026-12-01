@@ -10,6 +10,9 @@ const CreateHubPage = lazy(() => import('@/features/create-hub/CreateHubPage'));
 const DeckStagePage = lazy(() => import('@/features/deck-stage/DeckStagePage'));
 const DecksPage = lazy(() => import('@/features/decks/DecksPage'));
 const IdeationLibraryPage = lazy(() => import('@/features/ideation/IdeationLibraryPage'));
+const IdeationPublicPreviewPage = lazy(
+  () => import('@/features/ideation/IdeationPublicPreviewPage')
+);
 const ContentAnalyticsPage = lazy(() => import('@/features/analytics/ContentAnalyticsPage'));
 const BrandWorkspacePage = lazy(() => import('@/features/brands/BrandWorkspacePage'));
 const ContentPipelinePage = lazy(() => import('@/features/pipeline/ContentPipelinePage'));
@@ -115,6 +118,14 @@ export function AppRouter() {
         element={
           <Suspense fallback={<PageSkeleton />}>
             <ClientReviewPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/ideation-preview/:token"
+        element={
+          <Suspense fallback={<PageSkeleton />}>
+            <IdeationPublicPreviewPage />
           </Suspense>
         }
       />

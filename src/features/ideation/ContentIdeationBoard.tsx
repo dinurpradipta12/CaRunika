@@ -15,8 +15,11 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
+  Eye,
   FileJson,
   GitBranch,
+  Link2,
   Loader2,
   Maximize2,
   Pencil,
@@ -36,6 +39,8 @@ import {
   exportIdeationTreeToJson,
   resolveLineageForIdea,
 } from '@/services/ai/ideationEngine';
+import { createOrRefreshIdeationShareLink } from '@/services/ideation/ideationShareService';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type {
   ContentIdeationTree,
@@ -182,6 +187,7 @@ const POPOVER_ESTIMATED_HEIGHT = 330;
 
 export function ContentIdeationBoard({
   tree,
+  readOnly = false,
   expanding = false,
   savingBoard = false,
   isBoardSaved = false,
@@ -197,6 +203,7 @@ export function ContentIdeationBoard({
   onToggleIdeaStatus,
 }: {
   tree: ContentIdeationTree | null;
+  readOnly?: boolean;
   expanding?: boolean;
   savingBoard?: boolean;
   isBoardSaved?: boolean;
@@ -205,13 +212,16 @@ export function ContentIdeationBoard({
   onClearTimelineSelection?: () => void;
   onOpenCreatePhasingModal?: () => void;
   onSaveBoard?: () => void;
-  onStartIdeationInChat: () => void;
-  onSelectIdeaForAngles: (lineage: IdeationLineage, platform: string) => void;
-  onSelectIdeaDirectScript: (lineage: IdeationLineage, platform: string) => void;
-  onDrillDownIdea: (lineage: IdeationLineage) => void;
-  onToggleIdeaStatus: (ideaId: string) => void;
+  onStartIdeationInChat?: () => void;
+  onSelectIdeaForAngles?: (lineage: IdeationLineage, platform: string) => void;
+  onSelectIdeaDirectScript?: (lineage: IdeationLineage, platform: string) => void;
+  onDrillDownIdea?: (lineage: IdeationLineage) => void;
+  onToggleIdeaStatus?: (ideaId: string) => void;
 }) {
   const pushToast = useToastStore((s) => s.pushToast);
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
+  const brands = useBrandsStore((s) => s.brands);
+  const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasContentRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -226,6 +236,8 @@ export function ContentIdeationBoard({
   const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null);
   const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number } | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('Instagram');
+  const [sharingPublicLink, setSharingPublicLink] = useState(false);
+  const [publicShareUrl, setPublicShareUrl] = useState<string | null>(null);
   const [connectorData, setConnectorData] = useState<{
     width: number;
     height: number;
@@ -576,6 +588,33 @@ export function ContentIdeationBoard({
     pushToast({ title: 'JSON Bank Ide diekspor', variant: 'success' });
   };
 
+  const handleCreatePublicShareLink = async () => {
+    setSharingPublicLink(true);
+    try {
+      const res = await createOrRefreshIdeationShareLink(tree, {
+        brandId: activeBrandId,
+        brandName: activeBrand?.name,
+      });
+      setPublicShareUrl(res.shareUrl);
+      try {
+        await navigator.clipboard?.writeText(res.shareUrl);
+      } catch {
+        // ignore clipboard error
+      }
+      pushToast({
+        title: res.cloudSynced
+          ? 'Link Preview Publik Ideation disalin'
+          : 'Link Preview Lokal dibuat',
+        description: res.cloudSynced
+          ? 'Siapa pun dapat melihat whiteboard ini dalam mode view-only.'
+          : res.cloudError || 'Tersimpan lokal di browser ini.',
+        variant: res.cloudSynced ? 'success' : 'warning',
+      });
+    } finally {
+      setSharingPublicLink(false);
+    }
+  };
+
   const handleCopyLineage = async (lineage: IdeationLineage) => {
     const text = [
       `[${lineage.idea.id}] ${lineage.idea.title}`,
@@ -824,33 +863,102 @@ export function ContentIdeationBoard({
           <Button size="xs" variant="outline" onClick={toggleAllExpandCollapse}>
             <span>Lipat / Buka</span>
           </Button>
-          <Button size="xs" variant="outline" onClick={handleExportCsv}>
-            <Download className="h-3 w-3" />
-            <span>CSV</span>
-          </Button>
-          <Button size="xs" variant="outline" onClick={handleExportJson}>
-            <FileJson className="h-3 w-3" />
-            <span>JSON</span>
-          </Button>
-          {onSaveBoard ? (
-            <Button
-              size="xs"
-              variant={isBoardSaved ? 'secondary' : 'primary'}
-              disabled={savingBoard}
-              onClick={onSaveBoard}
-            >
-              {savingBoard ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : isBoardSaved ? (
-                <Check className="h-3 w-3" />
-              ) : (
-                <Save className="h-3 w-3" />
-              )}
-              <span>{isBoardSaved ? 'Tersimpan' : 'Simpan'}</span>
-            </Button>
-          ) : null}
+          {!readOnly ? (
+            <>
+              <Button size="xs" variant="outline" onClick={handleExportCsv}>
+                <Download className="h-3 w-3" />
+                <span>CSV</span>
+              </Button>
+              <Button size="xs" variant="outline" onClick={handleExportJson}>
+                <FileJson className="h-3 w-3" />
+                <span>JSON</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={sharingPublicLink}
+                onClick={() => void handleCreatePublicShareLink()}
+              >
+                {sharingPublicLink ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Link2 className="h-3 w-3" />
+                )}
+                <span>Link Publik</span>
+              </Button>
+              {onSaveBoard ? (
+                <Button
+                  size="xs"
+                  variant={isBoardSaved ? 'secondary' : 'primary'}
+                  disabled={savingBoard}
+                  onClick={onSaveBoard}
+                >
+                  {savingBoard ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : isBoardSaved ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <Save className="h-3 w-3" />
+                  )}
+                  <span>{isBoardSaved ? 'Tersimpan' : 'Simpan'}</span>
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <Badge tone="neutral" className="gap-1">
+              <Eye className="h-3 w-3" />
+              <span>View-Only</span>
+            </Badge>
+          )}
         </div>
       </div>
+
+      {/* Shareable Public Link Strip */}
+      {!readOnly && publicShareUrl ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Link2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+            <span className="font-semibold text-emerald-900">Link Preview Whiteboard:</span>
+            <input
+              type="text"
+              readOnly
+              value={publicShareUrl}
+              onFocus={(e) => e.currentTarget.select()}
+              className="min-w-0 flex-1 rounded-lg border border-emerald-500/25 bg-white/85 px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] outline-none"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() => {
+                void navigator.clipboard?.writeText(publicShareUrl);
+                pushToast({ title: 'Link disalin', variant: 'success' });
+              }}
+            >
+              <Copy className="h-3 w-3" />
+              <span>Salin</span>
+            </Button>
+            <a
+              href={publicShareUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-color)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-foreground)] hover:opacity-90"
+            >
+              <span>Buka</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <button
+              type="button"
+              aria-label="Tutup banner link publik"
+              onClick={() => setPublicShareUrl(null)}
+              className="rounded-lg p-1 text-emerald-800 hover:bg-emerald-500/15 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Interactive Dotted Grid Flowchart Canvas */}
       <div
@@ -1178,7 +1286,7 @@ export function ContentIdeationBoard({
       </div>
 
       {/* Bottom Selection Action Bar for Content Phasing & Timeline */}
-      {selectedForTimelineIds.length > 0 && onOpenCreatePhasingModal ? (
+      {!readOnly && selectedForTimelineIds.length > 0 && onOpenCreatePhasingModal ? (
         <div className="cs-panel-stack-in flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3.5 py-2.5 text-xs shadow-xs">
           <div className="flex items-center gap-2">
             <Badge tone="accent">{selectedForTimelineIds.length} konten dipilih</Badge>
@@ -1252,113 +1360,172 @@ export function ContentIdeationBoard({
                 </button>
               </div>
 
-              {/* Compact Platform Switcher */}
-              <div className="mt-2.5 flex items-center gap-1 border-t border-[var(--border-color)] pt-2">
-                {(['Instagram', 'Threads', 'LinkedIn', 'TikTok'] as const).map((plat) => (
-                  <button
-                    key={plat}
-                    type="button"
-                    onClick={() => setSelectedPlatform(plat)}
-                    className={cn(
-                      'flex-1 rounded-lg px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer',
-                      selectedPlatform === plat
-                        ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
-                        : 'border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    {plat}
-                  </button>
-                ))}
-              </div>
-
-              {/* Action Stack */}
-              <div className="mt-2 flex flex-col gap-1.5">
-                <Button
-                  size="xs"
-                  variant="primary"
-                  className="w-full justify-start"
-                  onClick={() => {
-                    const lineage = activeLineage;
-                    setSelectedIdeaId(null);
-                    setPopoverCoords(null);
-                    onSelectIdeaForAngles(lineage, selectedPlatform);
-                  }}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Jadikan Topik Script (Pilih Angle)</span>
-                </Button>
-
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  className="w-full justify-start"
-                  onClick={() => {
-                    const lineage = activeLineage;
-                    setSelectedIdeaId(null);
-                    setPopoverCoords(null);
-                    onSelectIdeaDirectScript(lineage, selectedPlatform);
-                  }}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>Langsung Buat Script</span>
-                </Button>
-
-                <Button
-                  size="xs"
-                  variant="outline"
-                  className="w-full justify-start"
-                  onClick={() => {
-                    const lineage = activeLineage;
-                    setSelectedIdeaId(null);
-                    setPopoverCoords(null);
-                    onDrillDownIdea(lineage);
-                  }}
-                >
-                  <Split className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
-                  <span>Spesifikkan Lagi (Tambah Cabang)</span>
-                </Button>
-
-                {onToggleSelectForTimeline ? (
-                  <Button
-                    size="xs"
-                    variant={
-                      selectedForTimelineIds.includes(activeLineage.idea.id)
-                        ? 'secondary'
-                        : 'outline'
-                    }
-                    className="w-full justify-start"
-                    onClick={() => onToggleSelectForTimeline(activeLineage.idea.id)}
-                  >
-                    <CalendarDays className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
-                    <span>
-                      {selectedForTimelineIds.includes(activeLineage.idea.id)
-                        ? 'Batalkan Tandai Timeline'
-                        : 'Tandai untuk Timeline'}
+              {readOnly ? (
+                <div className="mt-2.5 space-y-2 border-t border-[var(--border-color)] pt-2.5 text-[11px]">
+                  {activeLineage.idea.specificQuestion ? (
+                    <div className="rounded-lg bg-[var(--surface-secondary)]/70 p-2">
+                      <p className="text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Pertanyaan / Hook
+                      </p>
+                      <p className="mt-0.5 leading-snug text-[var(--text-primary)]">
+                        {activeLineage.idea.specificQuestion}
+                      </p>
+                    </div>
+                  ) : null}
+                  {activeLineage.idea.keyMessage ? (
+                    <div className="rounded-lg bg-[var(--surface-secondary)]/70 p-2">
+                      <p className="text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Pesan Inti
+                      </p>
+                      <p className="mt-0.5 leading-snug text-[var(--text-primary)]">
+                        {activeLineage.idea.keyMessage}
+                      </p>
+                    </div>
+                  ) : null}
+                  {activeLineage.idea.cta ? (
+                    <div className="rounded-lg bg-[var(--surface-secondary)]/70 p-2">
+                      <p className="text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Call to Action (CTA)
+                      </p>
+                      <p className="mt-0.5 leading-snug text-[var(--text-primary)]">
+                        {activeLineage.idea.cta}
+                      </p>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                      <Eye className="h-3 w-3" />
+                      Mode View-Only
                     </span>
-                  </Button>
-                ) : null}
-              </div>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => void handleCopyLineage(activeLineage)}
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>Salin Ide</span>
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Compact Platform Switcher */}
+                  <div className="mt-2.5 flex items-center gap-1 border-t border-[var(--border-color)] pt-2">
+                    {(['Instagram', 'Threads', 'LinkedIn', 'TikTok'] as const).map((plat) => (
+                      <button
+                        key={plat}
+                        type="button"
+                        onClick={() => setSelectedPlatform(plat)}
+                        className={cn(
+                          'flex-1 rounded-lg px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer',
+                          selectedPlatform === plat
+                            ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                            : 'border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        )}
+                      >
+                        {plat}
+                      </button>
+                    ))}
+                  </div>
 
-              <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-[var(--border-color)] pt-2">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => void handleCopyLineage(activeLineage)}
-                >
-                  <Copy className="h-3 w-3" />
-                  <span>Salin Ide</span>
-                </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => onToggleIdeaStatus(activeLineage.idea.id)}
-                >
-                  <Check className="h-3 w-3" />
-                  <span>
-                    {activeLineage.idea.status === 'scripted' ? 'Batalkan' : 'Diproduksi'}
-                  </span>
-                </Button>
-              </div>
+                  {/* Action Stack */}
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    {onSelectIdeaForAngles ? (
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        className="w-full justify-start"
+                        onClick={() => {
+                          const lineage = activeLineage;
+                          setSelectedIdeaId(null);
+                          setPopoverCoords(null);
+                          onSelectIdeaForAngles(lineage, selectedPlatform);
+                        }}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>Jadikan Topik Script (Pilih Angle)</span>
+                      </Button>
+                    ) : null}
+
+                    {onSelectIdeaDirectScript ? (
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        className="w-full justify-start"
+                        onClick={() => {
+                          const lineage = activeLineage;
+                          setSelectedIdeaId(null);
+                          setPopoverCoords(null);
+                          onSelectIdeaDirectScript(lineage, selectedPlatform);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>Langsung Buat Script</span>
+                      </Button>
+                    ) : null}
+
+                    {onDrillDownIdea ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        className="w-full justify-start"
+                        onClick={() => {
+                          const lineage = activeLineage;
+                          setSelectedIdeaId(null);
+                          setPopoverCoords(null);
+                          onDrillDownIdea(lineage);
+                        }}
+                      >
+                        <Split className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                        <span>Spesifikkan Lagi (Tambah Cabang)</span>
+                      </Button>
+                    ) : null}
+
+                    {onToggleSelectForTimeline ? (
+                      <Button
+                        size="xs"
+                        variant={
+                          selectedForTimelineIds.includes(activeLineage.idea.id)
+                            ? 'secondary'
+                            : 'outline'
+                        }
+                        className="w-full justify-start"
+                        onClick={() => onToggleSelectForTimeline(activeLineage.idea.id)}
+                      >
+                        <CalendarDays className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                        <span>
+                          {selectedForTimelineIds.includes(activeLineage.idea.id)
+                            ? 'Batalkan Tandai Timeline'
+                            : 'Tandai untuk Timeline'}
+                        </span>
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-[var(--border-color)] pt-2">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => void handleCopyLineage(activeLineage)}
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>Salin Ide</span>
+                    </Button>
+                    {onToggleIdeaStatus ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => onToggleIdeaStatus(activeLineage.idea.id)}
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>
+                          {activeLineage.idea.status === 'scripted' ? 'Batalkan' : 'Diproduksi'}
+                        </span>
+                      </Button>
+                    ) : null}
+                  </div>
+                </>
+              )}
             </div>,
             document.body
           )

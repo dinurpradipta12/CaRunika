@@ -18,7 +18,10 @@ import { useSettingsStore } from '@/stores/useSettingsStore';
 export function AppProviders({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const isPublicStandaloneRoute =
-    pathname.startsWith('/review/') || pathname === '/privacy' || pathname === '/terms';
+    pathname.startsWith('/review/') ||
+    pathname.startsWith('/ideation-preview/') ||
+    pathname === '/privacy' ||
+    pathname === '/terms';
   const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);
   const loadBrands = useBrandsStore((s) => s.loadBrands);
   const loadProjects = useProjectsStore((s) => s.loadProjects);

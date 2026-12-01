@@ -7,6 +7,7 @@ import {
   Clapperboard,
   Copy,
   ExternalLink,
+  FileDown,
   Kanban,
   Link2,
   Loader2,
@@ -25,6 +26,13 @@ import {
 } from '@/features/ideation/ContentPhasingTimelineBoard';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
+import {
+  buildContentScriptPdfInputFromPlainText,
+  buildContentScriptPdfInputFromProject,
+  exportContentScriptToPdf,
+} from '@/services/export/contentScriptPdfExporter';
+import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
+import { exportVideoScriptToPdf } from '@/services/export/videoScriptPdfExporter';
 import {
   buildFallbackPhasingPlanFromPlannedItems,
   moveSavedPhasingItemDate,
@@ -537,6 +545,58 @@ export default function ContentPipelinePage() {
     return null;
   };
 
+  const handleExportContentPlanRowPdf = async (
+    row: ContentPlanRow,
+    matchedUnified?: UnifiedPipelineItem
+  ) => {
+    try {
+      const logoDataUrl = await loadCozelPdfLogoDataUrl();
+      if (matchedUnified?.kind === 'video' && matchedUnified.video) {
+        exportVideoScriptToPdf(matchedUnified.video, { save: true, logoDataUrl });
+      } else if (matchedUnified?.kind === 'project' && matchedUnified.project) {
+        exportContentScriptToPdf(
+          buildContentScriptPdfInputFromProject(matchedUnified.project, {
+            pillar: row.pillar,
+            funnel: row.funnel,
+          }),
+          { save: true, logoDataUrl }
+        );
+      } else if (row.notes?.trim()) {
+        exportContentScriptToPdf(
+          buildContentScriptPdfInputFromPlainText({
+            title: row.title,
+            platform: row.format,
+            scriptText: row.notes,
+            pillar: row.pillar,
+            funnel: row.funnel,
+            brandName: activeBrand?.name,
+            scheduledDate: row.scheduledDate,
+            stage: row.status,
+          }),
+          { save: true, logoDataUrl }
+        );
+      } else {
+        pushToast({
+          title: 'Script belum tersedia',
+          description: 'Buat script terlebih dahulu sebelum export ke PDF.',
+          variant: 'info',
+        });
+        return;
+      }
+      pushToast({
+        title: 'Script PDF berhasil diunduh',
+        description: row.title,
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal export PDF',
+        description: err instanceof Error ? err.message : 'Coba ulangi beberapa saat lagi.',
+        variant: 'error',
+      });
+    }
+  };
+
   const visibleColumns = PIPELINE_STAGES;
 
   return (
@@ -1007,16 +1067,40 @@ export default function ContentPipelinePage() {
                           </td>
                           <td className="px-3 py-2 text-right align-top">
                             {matchedUnified ? (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenItem(matchedUnified)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-                              >
-                                Buka
-                                <ExternalLink className="h-2.5 w-2.5" />
-                              </button>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleExportContentPlanRowPdf(row, matchedUnified)
+                                  }
+                                  title="Export Script PDF"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                                >
+                                  <FileDown className="h-3 w-3" />
+                                  PDF
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenItem(matchedUnified)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                                >
+                                  Buka
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                </button>
+                              </div>
                             ) : (
                               <div className="inline-flex items-center gap-1">
+                                {row.notes?.trim() ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleExportContentPlanRowPdf(row)}
+                                    title="Export Script PDF"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                                  >
+                                    <FileDown className="h-3 w-3" />
+                                    PDF
+                                  </button>
+                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/?planId=${encodeURIComponent(row.id)}`)}

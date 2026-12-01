@@ -38,7 +38,12 @@ import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareMod
 import { QualityCheckerDrawer } from '@/features/quality-checker/QualityCheckerDrawer';
 import { runQualityCheck } from '@/features/quality-checker/qualityEngine';
 import { LAYOUT_DEFINITIONS } from '@/features/templates/layoutEngine';
+import {
+  buildContentScriptPdfInputFromProject,
+  exportContentScriptToPdf,
+} from '@/services/export/contentScriptPdfExporter';
 import { executeExport } from '@/services/export/exportEngine';
+import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { getAllAvailableFonts, hydrateUploadedFonts } from '@/services/fonts/fontService';
 import { useEditorStore } from '@/stores/useEditorStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -710,6 +715,27 @@ export default function DeckStagePage() {
           <Button size="sm" variant="outline" onClick={() => setReviewShareOpen(true)}>
             <Link2 className="h-3.5 w-3.5" />
             <span>Review Klien</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void loadCozelPdfLogoDataUrl().then((logoDataUrl) => {
+                exportContentScriptToPdf(buildContentScriptPdfInputFromProject(project), {
+                  save: true,
+                  logoDataUrl,
+                });
+                pushToast({
+                  title: 'Script PDF berhasil diunduh',
+                  description: project.title,
+                  variant: 'success',
+                });
+              });
+            }}
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            <span>Script PDF</span>
           </Button>
 
           <Button size="sm" onClick={() => setExportOpen(true)}>
