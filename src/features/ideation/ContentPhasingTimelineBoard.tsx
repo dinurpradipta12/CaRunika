@@ -1,11 +1,16 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Calendar,
   CalendarDays,
+  CheckCircle2,
+  Copy,
   Download,
+  ExternalLink,
+  FileText,
   GitBranch,
   Layers,
+  LayoutGrid,
   ListChecks,
   Sparkles,
   Table2,
@@ -14,11 +19,16 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { SlideCanvasPreviewImg } from '@/components/common/SlideCanvasPreviewImg';
 import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { exportPhasingTimelineToPdf } from '@/services/export/phasingPdfExporter';
 import { DAY_SHORT_LABELS_ID, PHASING_STRATEGY_META } from '@/services/ideation/phasingEngine';
-import { exportPhasingPlanToContentPlan } from '@/services/pipeline/contentPlanService';
+import {
+  exportPhasingPlanToContentPlan,
+  listPlannedContentItems,
+} from '@/services/pipeline/contentPlanService';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { ContentIdeationTree } from '@/types/ideation';
 import type {
@@ -26,7 +36,19 @@ import type {
   PhasingStrategyId,
   ScheduledContentItem,
 } from '@/types/phasing';
+import type { Project } from '@/types/project';
+import type { VideoScriptRecord } from '@/types/videoScript';
 import { cn } from '@/utils/cn';
+import { classifyDeckChannel } from '@/utils/socialTextFormatter';
+import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
+
+export interface PhasingItemContentDetail {
+  project?: Project;
+  videoScript?: VideoScriptRecord;
+  scriptText?: string;
+  statusLabel?: string;
+  onOpenEditor?: () => void;
+}
 
 const VALUE_STYLE_PALETTE = [
   { bg: '#C4C3E3', pillBg: '#EAEAF6', border: '#9D9BC9', text: '#22203A', sub: '#504E76' },
@@ -46,10 +68,20 @@ function getValStyle(colorIndex: number) {
   return VALUE_STYLE_PALETTE[Math.abs(colorIndex) % VALUE_STYLE_PALETTE.length];
 }
 
+function extractProjectScriptText(project: Project): string {
+  return project.slides
+    .map((s, idx) => {
+      const parts = [s.headline?.trim(), s.body?.trim()].filter(Boolean);
+      return parts.length > 0 ? `Slide ${idx + 1}\n${parts.join('\n')}` : '';
+    })
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export function ContentPhasingTimelineBoard({
-  tree,
   plan,
   hideExportToPlan = false,
+  resolveItemDetail,
   onGoToIdeation,
   onChangeMonth,
   onChangeStrategy,
@@ -60,6 +92,7 @@ export function ContentPhasingTimelineBoard({
   tree?: ContentIdeationTree | null;
   plan: ContentPhasingTimelinePlan | null;
   hideExportToPlan?: boolean;
+  resolveItemDetail?: (item: ScheduledContentItem) => PhasingItemContentDetail | null;
   onGoToIdeation: () => void;
   onChangeMonth: (year: number, month: number) => void;
   onChangeStrategy: (strategy: PhasingStrategyId) => void;
@@ -69,10 +102,69 @@ export function ContentPhasingTimelineBoard({
 }) {
   const navigate = useNavigate();
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
+  const projects = useProjectsStore((s) => s.projects);
   const pushToast = useToastStore((s) => s.pushToast);
   const [viewMode, setViewMode] = useState<'both' | 'calendar' | 'timeline'>('both');
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<'preview' | 'script'>('preview');
   const [exportingPdf, setExportingPdf] = useState(false);
+
+  const plannedItemsSnapshot = useMemo(
+    () => listPlannedContentItems(activeBrandId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeBrandId, plan?.updatedAt, projects.length]
+  );
+
+  const getItemDetail = useMemo(() => {
+    const activeProjects = projects.filter((p) => p.status !== 'archived');
+    return (it: ScheduledContentItem): PhasingItemContentDetail | null => {
+      if (resolveItemDetail) {
+        const custom = resolveItemDetail(it);
+        if (custom) return custom;
+      }
+
+      const normTitle = it.title.trim().toLowerCase();
+      const matchedPlan = plannedItemsSnapshot.find(
+        (p) =>
+          p.phasingItemId === it.id ||
+          p.id === it.id ||
+          (normTitle.length > 0 && p.title.trim().toLowerCase() === normTitle)
+      );
+
+      let matchedProject: Project | undefined;
+      if (matchedPlan?.linkedProjectId) {
+        matchedProject = activeProjects.find((p) => p.id === matchedPlan.linkedProjectId);
+      }
+      if (!matchedProject && normTitle.length > 0) {
+        matchedProject = activeProjects.find((p) => p.title.trim().toLowerCase() === normTitle);
+      }
+
+      if (matchedProject) {
+        const ch = classifyDeckChannel(matchedProject.platform);
+        const scriptText = extractProjectScriptText(matchedProject) || matchedPlan?.notes || '';
+        return {
+          project: matchedProject,
+          scriptText,
+          statusLabel: ch === 'carousel' ? 'Desain Carousel Jadi' : 'Script Konten Jadi',
+          onOpenEditor: () =>
+            navigate(
+              ch === 'carousel'
+                ? `/deck/${matchedProject!.id}`
+                : `/text-editor/${matchedProject!.id}`
+            ),
+        };
+      }
+
+      if (matchedPlan?.notes?.trim()) {
+        return {
+          scriptText: matchedPlan.notes.trim(),
+          statusLabel: 'Script Jadi',
+        };
+      }
+
+      return null;
+    };
+  }, [resolveItemDetail, projects, plannedItemsSnapshot, navigate]);
 
   const itemsByDate = useMemo(() => {
     const map = new Map<string, ScheduledContentItem[]>();
@@ -99,6 +191,21 @@ export function ContentPhasingTimelineBoard({
     () => (plan && activeItemId ? plan.items.find((it) => it.id === activeItemId) || null : null),
     [plan, activeItemId]
   );
+
+  const activeDetail = useMemo(
+    () => (activeItem ? getItemDetail(activeItem) : null),
+    [activeItem, getItemDetail]
+  );
+
+  const activeHasCarouselPreview = Boolean(
+    activeDetail?.project &&
+      classifyDeckChannel(activeDetail.project.platform) === 'carousel' &&
+      activeDetail.project.slides.length > 0
+  );
+
+  useEffect(() => {
+    setDetailTab(activeHasCarouselPreview ? 'preview' : 'script');
+  }, [activeItemId, activeHasCarouselPreview]);
 
   if (!plan) {
     return (
@@ -343,7 +450,7 @@ export function ContentPhasingTimelineBoard({
                 <span>Calendar View ({plan.monthLabel} • Senin–Minggu)</span>
               </div>
               <span className="text-[11px] text-[var(--text-muted)]">
-                Klik item konten untuk pindah tanggal atau buat script
+                Klik item konten untuk lihat preview, pindah tanggal, atau buat script
               </span>
             </div>
 
@@ -401,6 +508,11 @@ export function ContentPhasingTimelineBoard({
                               {dayItems.map((it) => {
                                 const vs = getValStyle(it.valueColorIndex);
                                 const isActive = activeItemId === it.id;
+                                const itemDetail = getItemDetail(it);
+                                const hasReadyContent = Boolean(
+                                  itemDetail?.project || itemDetail?.videoScript || itemDetail?.scriptText
+                                );
+                                const pillarLabel = it.valueName || it.pillarName || 'Konten';
                                 return (
                                   <button
                                     key={it.id}
@@ -418,16 +530,25 @@ export function ContentPhasingTimelineBoard({
                                     <div className="flex items-center justify-between gap-1">
                                       <span
                                         style={{ color: vs.sub }}
-                                        className="font-mono text-[9px] font-bold"
+                                        className="min-w-0 truncate text-[9px] font-bold"
+                                        title={pillarLabel}
                                       >
-                                        {it.ideaId}
+                                        {pillarLabel}
                                       </span>
-                                      <span
-                                        style={FUNNEL_BADGE_STYLE[it.funnel]}
-                                        className="rounded border px-1 py-0.2 text-[8px] font-bold leading-none"
-                                      >
-                                        {it.funnel}
-                                      </span>
+                                      <div className="flex shrink-0 items-center gap-1">
+                                        {hasReadyContent ? (
+                                          <span
+                                            className="h-1.5 w-1.5 rounded-full bg-emerald-600"
+                                            title={itemDetail?.statusLabel || 'Konten sudah jadi'}
+                                          />
+                                        ) : null}
+                                        <span
+                                          style={FUNNEL_BADGE_STYLE[it.funnel]}
+                                          className="rounded border px-1 py-0.2 text-[8px] font-bold leading-none"
+                                        >
+                                          {it.funnel}
+                                        </span>
+                                      </div>
                                     </div>
                                     <p className="mt-0.5 line-clamp-2 text-[10px] font-semibold leading-tight">
                                       {it.title}
@@ -483,23 +604,40 @@ export function ContentPhasingTimelineBoard({
                       <div className="mt-2 space-y-1.5">
                         {weekItems.map((it) => {
                           const vs = getValStyle(it.valueColorIndex);
+                          const itemDetail = getItemDetail(it);
+                          const hasReadyContent = Boolean(
+                            itemDetail?.project || itemDetail?.videoScript || itemDetail?.scriptText
+                          );
+                          const valuePillarText =
+                            it.pillarName && it.pillarName !== it.valueName
+                              ? `${it.valueName} → ${it.pillarName}`
+                              : it.valueName || it.pillarName;
                           return (
                             <div
                               key={it.id}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setActiveItemId(it.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setActiveItemId(it.id);
+                                }
+                              }}
                               style={{
                                 backgroundColor: vs.pillBg,
                                 borderColor: vs.border,
                                 color: vs.text,
                               }}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                              className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-all hover:brightness-[0.98]"
                             >
                               <div className="min-w-0 flex-1 space-y-0.5">
                                 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                                   <span className="rounded bg-white/80 px-1.5 py-0.5 font-semibold text-[var(--text-primary)]">
                                     {DAY_SHORT_LABELS_ID[it.dayOfWeek]}, {it.dateIso}
                                   </span>
-                                  <span style={{ color: vs.sub }} className="font-mono font-bold">
-                                    {it.ideaId}
+                                  <span style={{ color: vs.sub }} className="font-bold">
+                                    {valuePillarText}
                                   </span>
                                   <span
                                     style={FUNNEL_BADGE_STYLE[it.funnel]}
@@ -507,29 +645,46 @@ export function ContentPhasingTimelineBoard({
                                   >
                                     {it.funnel}
                                   </span>
-                                  <span style={{ color: vs.sub }} className="font-medium">
-                                    {it.valueName} → {it.pillarName}
-                                  </span>
+                                  {hasReadyContent ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.2 text-[9px] font-semibold text-emerald-800">
+                                      <CheckCircle2 className="h-2.5 w-2.5" />
+                                      {itemDetail?.statusLabel || 'Siap'}
+                                    </span>
+                                  ) : null}
                                 </div>
                                 <p className="text-xs font-semibold">{it.title}</p>
                               </div>
 
-                              <div className="flex items-center gap-1.5">
-                                <Button
-                                  size="xs"
-                                  variant="secondary"
-                                  onClick={() => onCreateScriptFromItem(it)}
-                                >
-                                  <Sparkles className="h-3 w-3" />
-                                  <span>Buat Script</span>
-                                </Button>
+                              <div
+                                className="flex items-center gap-1.5"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {hasReadyContent ? (
+                                  <Button
+                                    size="xs"
+                                    variant="secondary"
+                                    onClick={() => setActiveItemId(it.id)}
+                                  >
+                                    <LayoutGrid className="h-3 w-3" />
+                                    <span>Lihat Preview</span>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="xs"
+                                    variant="secondary"
+                                    onClick={() => onCreateScriptFromItem(it)}
+                                  >
+                                    <Sparkles className="h-3 w-3" />
+                                    <span>Buat Script</span>
+                                  </Button>
+                                )}
                                 <button
                                   type="button"
                                   aria-label={`Edit jadwal ${it.title}`}
                                   onClick={() => setActiveItemId(it.id)}
                                   className="rounded-lg border border-black/15 bg-white/75 px-2 py-1 text-[10px] font-semibold hover:bg-white cursor-pointer"
                                 >
-                                  Pindah Tgl
+                                  Detail
                                 </button>
                               </div>
                             </div>
@@ -545,79 +700,277 @@ export function ContentPhasingTimelineBoard({
         ) : null}
       </div>
 
-      {/* Quick Action Bar when user clicks any scheduled item in Calendar / Timeline */}
+      {/* Content Detail & Preview Modal when user clicks any scheduled item in Calendar / Timeline */}
       {activeItem ? (
         <div
           role="dialog"
-          aria-label="Atur Jadwal Konten"
-          className="cs-panel-stack-in absolute inset-x-3 bottom-3 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3 text-xs shadow-2xl"
+          aria-modal="true"
+          aria-label="Detail Konten Terjadwal"
+          onClick={() => setActiveItemId(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
         >
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex items-center gap-1.5 text-[10px]">
-              <span className="font-mono font-bold text-[var(--editorial-highlight)]">
-                {activeItem.ideaId}
-              </span>
-              <span style={FUNNEL_BADGE_STYLE[activeItem.funnel]} className="rounded border px-1.5 py-0.5 font-semibold">
-                {activeItem.funnel}
-              </span>
-              <span className="truncate text-[var(--text-muted)]">
-                {activeItem.valueName} • {activeItem.pillarName}
-              </span>
-            </div>
-            <p className="truncate font-bold text-[var(--text-primary)]">{activeItem.title}</p>
-          </div>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-xs shadow-2xl"
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-color)] px-4 py-3.5">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                  {(() => {
+                    const vs = getValStyle(activeItem.valueColorIndex);
+                    return (
+                      <span
+                        style={{
+                          backgroundColor: vs.pillBg,
+                          borderColor: vs.border,
+                          color: vs.text,
+                        }}
+                        className="rounded-full border px-2 py-0.5 font-bold"
+                      >
+                        {activeItem.valueName || activeItem.pillarName}
+                      </span>
+                    );
+                  })()}
+                  {activeItem.pillarName && activeItem.pillarName !== activeItem.valueName ? (
+                    <span className="text-[var(--text-muted)]">• {activeItem.pillarName}</span>
+                  ) : null}
+                  <span
+                    style={FUNNEL_BADGE_STYLE[activeItem.funnel]}
+                    className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                  >
+                    {activeItem.funnel}
+                  </span>
+                  <Badge tone="neutral">{activeItem.platform || 'Carousel'}</Badge>
+                  {activeDetail?.statusLabel ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                      <CheckCircle2 className="h-3 w-3" />
+                      {activeDetail.statusLabel}
+                    </span>
+                  ) : null}
+                </div>
+                <h3 className="text-sm font-bold leading-snug text-[var(--text-primary)]">
+                  {activeItem.title}
+                </h3>
+                {activeItem.genericName && activeItem.genericName !== activeItem.valueName ? (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Topik: {activeItem.genericName}
+                  </p>
+                ) : null}
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-              <span>Tanggal:</span>
-              <select
-                aria-label="Pindah ke tanggal"
-                value={activeItem.dateIso}
-                onChange={(e) => onMoveItemDate(activeItem.id, e.target.value)}
-                className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+              <button
+                type="button"
+                aria-label="Tutup detail konten"
+                onClick={() => setActiveItemId(null)}
+                className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
               >
-                {inMonthDates.map((d) => (
-                  <option key={d.isoDate} value={d.isoDate}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-            <Button
-              size="xs"
-              variant="primary"
-              onClick={() => {
-                const target = activeItem;
-                setActiveItemId(null);
-                onCreateScriptFromItem(target);
-              }}
-            >
-              <Sparkles className="h-3 w-3" />
-              <span>Buat Script di Chat</span>
-            </Button>
+            {/* Modal Body: Carousel Preview / Script Preview / Empty State */}
+            <div className="cs-scroller flex-1 space-y-3 overflow-y-auto p-4">
+              {activeHasCarouselPreview && activeDetail?.project ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setDetailTab('preview')}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium cursor-pointer',
+                          detailTab === 'preview'
+                            ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        )}
+                      >
+                        <LayoutGrid className="h-3 w-3" />
+                        Preview Desain ({activeDetail.project.slides.length} slide)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailTab('script')}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium cursor-pointer',
+                          detailTab === 'script'
+                            ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        )}
+                      >
+                        <FileText className="h-3 w-3" />
+                        Script Slide
+                      </button>
+                    </div>
 
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                const idToRemove = activeItem.id;
-                setActiveItemId(null);
-                onRemoveItem(idToRemove);
-              }}
-            >
-              <Trash2 className="h-3 w-3 text-[var(--danger-color)]" />
-              <span>Hapus</span>
-            </Button>
+                    {activeDetail.scriptText ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(activeDetail.scriptText || '');
+                          pushToast({ title: 'Script disalin', variant: 'success' });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Salin Script
+                      </button>
+                    ) : null}
+                  </div>
 
-            <button
-              type="button"
-              aria-label="Tutup panel jadwal"
-              onClick={() => setActiveItemId(null)}
-              className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+                  {detailTab === 'preview' ? (
+                    <div className="cs-scroller flex gap-2.5 overflow-x-auto pb-2">
+                      {activeDetail.project.slides.map((slide, idx) => (
+                        <div
+                          key={slide.id}
+                          className="w-[195px] shrink-0 overflow-hidden rounded-xl border border-[var(--border-color)] bg-white shadow-2xs"
+                        >
+                          <div className="relative">
+                            <SlideCanvasPreviewImg
+                              slide={slide}
+                              logicalWidth={activeDetail.project!.width}
+                              logicalHeight={activeDetail.project!.height}
+                              fallbackSvgUrl={generateSlideThumbnailSvg(
+                                slide,
+                                activeDetail.project!.width,
+                                activeDetail.project!.height
+                              )}
+                              previewWidth={420}
+                              eager={idx < 4}
+                              alt={`Slide ${idx + 1}: ${slide.headline}`}
+                              className="block h-auto w-full select-none"
+                              draggable={false}
+                            />
+                            <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/75 px-2 py-0.5 text-[9.5px] font-semibold text-white">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3">
+                      <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[var(--text-primary)]">
+                        {activeDetail.scriptText || 'Belum ada teks slide.'}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              ) : activeDetail?.scriptText ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
+                      <FileText className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                      Preview Script Konten
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(activeDetail.scriptText || '');
+                        pushToast({ title: 'Script disalin', variant: 'success' });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-color)] cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" />
+                      Salin Script
+                    </button>
+                  </div>
+                  <div className="max-h-[320px] overflow-y-auto rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3">
+                    <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[var(--text-primary)]">
+                      {activeDetail.scriptText}
+                    </pre>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--surface-secondary)]/40 px-4 py-6 text-center">
+                  <Sparkles className="mx-auto h-6 w-6 text-[var(--editorial-highlight)]" />
+                  <p className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
+                    Desain / Script Belum Dibuat
+                  </p>
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                    Klik <strong>Buat Script di Chat</strong> untuk menyusun script atau desain carousel otomatis dari ide ini. Setelah selesai, preview-nya akan langsung muncul di sini.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--surface-secondary)]/45 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                  <span>Tanggal:</span>
+                  <select
+                    aria-label="Pindah ke tanggal"
+                    value={activeItem.dateIso}
+                    onChange={(e) => onMoveItemDate(activeItem.id, e.target.value)}
+                    className="rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                  >
+                    {inMonthDates.map((d) => (
+                      <option key={d.isoDate} value={d.isoDate}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    const idToRemove = activeItem.id;
+                    setActiveItemId(null);
+                    onRemoveItem(idToRemove);
+                  }}
+                >
+                  <Trash2 className="h-3 w-3 text-[var(--danger-color)]" />
+                  <span>Hapus</span>
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {activeDetail?.onOpenEditor ? (
+                  <>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        const target = activeItem;
+                        setActiveItemId(null);
+                        onCreateScriptFromItem(target);
+                      }}
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Buat Ulang</span>
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="primary"
+                      onClick={() => {
+                        const openFn = activeDetail.onOpenEditor;
+                        setActiveItemId(null);
+                        openFn?.();
+                      }}
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>Buka Editor</span>
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    onClick={() => {
+                      const target = activeItem;
+                      setActiveItemId(null);
+                      onCreateScriptFromItem(target);
+                    }}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Buat Script di Chat</span>
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       ) : null}

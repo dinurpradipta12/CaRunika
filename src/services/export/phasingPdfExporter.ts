@@ -277,7 +277,9 @@ export function exportPhasingTimelineToPdf(
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(6.8);
         doc.setTextColor(c.text[0], c.text[1], c.text[2]);
-        doc.text(`${it.ideaId} • ${it.funnel}`, dx + 10, cardY + 11);
+        const valueLabel = it.valueName || it.pillarName || 'Konten';
+        const headerLines = truncateToLines(doc, `${valueLabel} • ${it.funnel}`, cardW - 10, 1);
+        doc.text(headerLines[0] || `${valueLabel} • ${it.funnel}`, dx + 10, cardY + 11);
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.2);

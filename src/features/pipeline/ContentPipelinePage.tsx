@@ -19,7 +19,10 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
-import { ContentPhasingTimelineBoard } from '@/features/ideation/ContentPhasingTimelineBoard';
+import {
+  ContentPhasingTimelineBoard,
+  type PhasingItemContentDetail,
+} from '@/features/ideation/ContentPhasingTimelineBoard';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import {
@@ -459,6 +462,81 @@ export default function ContentPipelinePage() {
     navigate('/?mode=ideation');
   };
 
+  const resolvePhasingItemDetail = (item: ScheduledContentItem): PhasingItemContentDetail | null => {
+    const normTitle = item.title.trim().toLowerCase();
+    const matchedPlan = plannedItems.find(
+      (p) =>
+        p.phasingItemId === item.id ||
+        p.id === item.id ||
+        (normTitle.length > 0 && p.title.trim().toLowerCase() === normTitle)
+    );
+
+    const activeProjects = projects.filter((p) => p.status !== 'archived');
+    let matchedProject = matchedPlan?.linkedProjectId
+      ? activeProjects.find((p) => p.id === matchedPlan.linkedProjectId)
+      : undefined;
+    if (!matchedProject && normTitle.length > 0) {
+      matchedProject = activeProjects.find((p) => p.title.trim().toLowerCase() === normTitle);
+    }
+
+    if (matchedProject) {
+      const ch = classifyDeckChannel(matchedProject.platform);
+      const slideScript = matchedProject.slides
+        .map((s, idx) => {
+          const parts = [s.headline?.trim(), s.body?.trim()].filter(Boolean);
+          return parts.length > 0 ? `Slide ${idx + 1}\n${parts.join('\n')}` : '';
+        })
+        .filter(Boolean)
+        .join('\n\n');
+      return {
+        project: matchedProject,
+        scriptText: slideScript || matchedPlan?.notes || '',
+        statusLabel: ch === 'carousel' ? 'Desain Carousel Jadi' : 'Script Konten Jadi',
+        onOpenEditor: () =>
+          navigate(
+            ch === 'carousel'
+              ? `/deck/${matchedProject!.id}`
+              : `/text-editor/${matchedProject!.id}`
+          ),
+      };
+    }
+
+    const matchedVideo =
+      normTitle.length > 0
+        ? videoScripts.find(
+            (v) =>
+              v.title.trim().toLowerCase() === normTitle ||
+              v.topic.trim().toLowerCase() === normTitle
+          )
+        : undefined;
+
+    if (matchedVideo) {
+      const videoText = matchedVideo.scenes
+        .map((sc, idx) => {
+          const line =
+            sc.spokenAudio?.trim() || sc.onScreenText?.trim() || sc.visualShot?.trim() || '';
+          return line ? `[${sc.phase || `Scene ${idx + 1}`}]\n${line}` : '';
+        })
+        .filter(Boolean)
+        .join('\n\n');
+      return {
+        videoScript: matchedVideo,
+        scriptText: videoText,
+        statusLabel: 'Script Video Jadi',
+        onOpenEditor: () => navigate(`/reels?script=${matchedVideo.id}`),
+      };
+    }
+
+    if (matchedPlan?.notes?.trim()) {
+      return {
+        scriptText: matchedPlan.notes.trim(),
+        statusLabel: 'Script Jadi',
+      };
+    }
+
+    return null;
+  };
+
   const visibleColumns = PIPELINE_STAGES;
 
   return (
@@ -772,6 +850,7 @@ export default function ContentPipelinePage() {
               <ContentPhasingTimelineBoard
                 plan={savedPhasingPlan}
                 hideExportToPlan
+                resolveItemDetail={resolvePhasingItemDetail}
                 onGoToIdeation={() => navigate('/?mode=ideation')}
                 onChangeMonth={handleSavedPhasingChangeMonth}
                 onChangeStrategy={handleSavedPhasingChangeStrategy}
