@@ -82,8 +82,11 @@ import {
   type LocalDraftState,
 } from '@/services/ai/agentSkills';
 import {
+  applyIdeationPatchFromReply,
+  applyLocalIdeationMutation,
   attachSubIdeasToTree,
   buildDrillDownSpecificPrompt,
+  buildIdeationMutationSystemPrompt,
   buildIdeationStarterQuestions,
   buildIdeationSystemPrompt,
   buildLineagePromptForScript,
@@ -93,6 +96,7 @@ import {
   computeIdeationAudit,
   extractIdeationTreeFromReply,
   generateLocalDrillDownSubIdeas,
+  isIdeationBoardEditIntent,
   isIdeationIntent,
   mergeExpandedSpecifics,
   parseDrillDownSubIdeas,
@@ -2181,17 +2185,33 @@ export default function CreateHubPage() {
 
     const turnToken = ++activeTurnTokenRef.current;
 
-    const wantsScriptGeneration =
+    const explicitScriptRequest =
       Boolean(opts?.forceScriptMode || opts?.localAngleLineage || opts?.localDirectScriptLineage) ||
-      Boolean(activeLocalAngleCtxRef.current) ||
-      /\b(buatkan\s+script|generate\s+script|jadikan\s+carousel|revisi\s+slide|slide\s+\d+)\b/i.test(
+      /\b(buatkan\s+script|generate\s+script|jadikan\s+carousel|buat(?:kan)?\s+carousel|bikin\s+carousel|revisi\s+slide|slide\s+\d+|tulis\s+thread|buatkan\s+caption|script\s+reels|naskah\s+reels)\b/i.test(
         cleanText
       );
+    const shouldMutateExistingIdeation = Boolean(
+      ideationTree &&
+        !explicitScriptRequest &&
+        !opts?.forceIdeationMode &&
+        !/^\/ideation\b/i.test(cleanText) &&
+        isIdeationBoardEditIntent(cleanText, {
+          isViewingIdeation: rightView === 'ideation',
+        })
+    );
+    if (shouldMutateExistingIdeation) {
+      activeLocalAngleCtxRef.current = null;
+    }
+    const wantsScriptGeneration =
+      explicitScriptRequest ||
+      (!shouldMutateExistingIdeation && Boolean(activeLocalAngleCtxRef.current));
     const shouldUseIdeation = Boolean(
-      opts?.forceIdeationMode || (!wantsScriptGeneration && (ideationMode || isIdeationIntent(cleanText)))
+      shouldMutateExistingIdeation ||
+        opts?.forceIdeationMode ||
+        (!wantsScriptGeneration && (ideationMode || isIdeationIntent(cleanText)))
     );
 
-    if (shouldUseIdeation) {
+    if (shouldUseIdeation && !shouldMutateExistingIdeation) {
       setIdeationMode(true);
     }
 
@@ -2222,9 +2242,11 @@ export default function CreateHubPage() {
         id: thinkId,
         role: 'assistant',
         kind: 'thinking',
-        label: shouldUseIdeation
-          ? 'Cozel Ideation Engine sedang menyusun strategi...'
-          : 'Cozel Agent is Typing ....',
+        label: shouldMutateExistingIdeation
+          ? 'Memperbarui bagan Content Ideation...'
+          : shouldUseIdeation
+            ? 'Cozel Ideation Engine sedang menyusun strategi...'
+            : 'Cozel Agent is Typing ....',
       },
     ]);
 
@@ -2234,7 +2256,144 @@ export default function CreateHubPage() {
       let clarifyQuestions: ClarifyQuestionItem[] | undefined;
       let isError = false;
 
-      if (shouldUseIdeation) {
+      if (shouldMutateExistingIdeation && ideationTree) {
+        if (activeModelOption.provider !== 'prompt-only') {
+          const provider = AI_PROVIDER_REGISTRY[activeModelOption.provider];
+          if (!provider.chat) {
+            isError = true;
+            replyText = `Model ${activeModelOption.label} tidak mendukung mode chat langsung. Pilih model lain atau gunakan Cozel Agent.`;
+          } else {
+            try {
+              const mutationPrompt = buildIdeationMutationSystemPrompt({
+                existingTree: ideationTree,
+                skills: skillsState.skills,
+                customWritingStyle: resolveEffectiveWritingStyle(
+                  activeBrand,
+                  skillsState.customWritingStyle
+                ),
+                creatorName: displayName,
+                roleId: activeRoleId,
+                activeBrand,
+              });
+              const rawReply = await provider.chat(fullTurns, mutationPrompt, activeModelOption.model);
+              if (activeTurnTokenRef.current !== turnToken) return;
+
+              const patchResult = applyIdeationPatchFromReply(ideationTree, rawReply);
+              replyText = patchResult.cleanReplyText;
+
+              if (patchResult.applied) {
+                let nextTree = patchResult.updatedTree;
+                setIdeationTree(nextTree);
+                setRightView('ideation');
+
+                // Auto-expand specific ideas for any newly added pillars that are under-filled
+                if (patchResult.addedPillarIds.length > 0) {
+                  const newUnderFilled: Array<{
+                    value: (typeof nextTree.values)[number];
+                    pillar: (typeof nextTree.values)[number]['pillars'][number];
+                  }> = [];
+                  for (const val of nextTree.values) {
+                    for (const pil of val.pillars) {
+                      if (
+                        patchResult.addedPillarIds.includes(pil.id) &&
+                        pil.generics.some(
+                          (g) => g.specificIdeas.length < nextTree.targetCounts.specificsPerGeneric
+                        )
+                      ) {
+                        newUnderFilled.push({ value: val, pillar: pil });
+                      }
+                    }
+                  }
+
+                  if (newUnderFilled.length > 0) {
+                    setExpandingIdeation(true);
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === thinkId && m.role === 'assistant' && m.kind === 'thinking'
+                          ? {
+                              ...m,
+                              label: 'Melengkapi ide spesifik pada pillar baru di bagan...',
+                            }
+                          : m
+                      )
+                    );
+                    try {
+                      for (const item of newUnderFilled) {
+                        if (activeTurnTokenRef.current !== turnToken) return;
+                        const expandPrompt = buildSpecificExpansionPrompt(
+                          nextTree,
+                          item.value,
+                          item.pillar,
+                          nextTree.targetCounts.specificsPerGeneric
+                        );
+                        const expandReply = await provider.chat(
+                          [{ role: 'user', content: expandPrompt }],
+                          mutationPrompt,
+                          activeModelOption.model
+                        );
+                        if (activeTurnTokenRef.current !== turnToken) return;
+                        nextTree = mergeExpandedSpecifics(nextTree, item.pillar.id, expandReply);
+                        setIdeationTree(nextTree);
+                      }
+                    } catch {
+                      // Keep added pillar even if expansion hits rate limit
+                    } finally {
+                      if (activeTurnTokenRef.current === turnToken) {
+                        setExpandingIdeation(false);
+                      }
+                    }
+                  }
+                }
+
+                const audit = computeIdeationAudit(nextTree);
+                const oldAudit = computeIdeationAudit(ideationTree);
+                const deltaParts: string[] = [];
+                if (patchResult.summary.addedValues > 0) {
+                  deltaParts.push(`+${patchResult.summary.addedValues} Value`);
+                }
+                if (patchResult.summary.addedPillars > 0) {
+                  deltaParts.push(`+${patchResult.summary.addedPillars} Pillar`);
+                }
+                if (patchResult.summary.addedGenerics > 0) {
+                  deltaParts.push(`+${patchResult.summary.addedGenerics} Generic`);
+                }
+                const totalNewIdeas = Math.max(
+                  patchResult.summary.addedIdeas,
+                  audit.specificsCount - oldAudit.specificsCount
+                );
+                if (totalNewIdeas > 0) {
+                  deltaParts.push(`+${totalNewIdeas} Specific Ideas`);
+                }
+                if (patchResult.summary.renamedPillars > 0) {
+                  deltaParts.push(`${patchResult.summary.renamedPillars} Pillar diubah`);
+                }
+                if (patchResult.summary.removedPillars > 0) {
+                  deltaParts.push(`-${patchResult.summary.removedPillars} Pillar dihapus`);
+                }
+
+                const deltaLabel = deltaParts.length > 0 ? ` (${deltaParts.join(', ')})` : '';
+                replyText = `${replyText}\n\n**Bagan Ideation Diperbarui${deltaLabel}:** ${audit.valuesCount} Content Value • **${audit.pillarsCount} Pillar** • ${audit.genericsCount} Generic • **${audit.specificsCount} Specific Content** di tab **Content Ideation** sebelah kanan.`;
+              }
+            } catch (err) {
+              if (activeTurnTokenRef.current !== turnToken) return;
+              isError = true;
+              const errMsg = err instanceof Error ? err.message : 'Koneksi ke model AI gagal.';
+              replyText = `Gagal memperbarui bagan ideation dari ${activeModelOption.label}: ${errMsg}`;
+            }
+          }
+        } else {
+          await new Promise<void>((resolve) => {
+            registerTimer(resolve, 600);
+          });
+          if (activeTurnTokenRef.current !== turnToken) return;
+          const localMutation = applyLocalIdeationMutation(ideationTree, cleanText);
+          replyText = localMutation.replyText;
+          if (localMutation.addedPillars > 0) {
+            setIdeationTree(localMutation.updatedTree);
+            setRightView('ideation');
+          }
+        }
+      } else if (shouldUseIdeation) {
         if (!ideationTree) {
           const ideationQuota = await useMonetizationStore.getState().consumeIdeationCreateQuota();
           if (!ideationQuota.allowed) {

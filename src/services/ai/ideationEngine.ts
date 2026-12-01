@@ -27,6 +27,53 @@ export function isIdeationIntent(text: string): boolean {
   );
 }
 
+/**
+ * Detects when the user wants to modify/expand an EXISTING ideation board
+ * (e.g., adding a new pillar, generic topic, specific idea, or content value)
+ * instead of generating a carousel/text script.
+ */
+export function isIdeationBoardEditIntent(
+  text: string,
+  options?: { isViewingIdeation?: boolean }
+): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  if (/^\/ideation\b/i.test(clean)) return false;
+
+  // Never hijack explicit script/carousel/slide requests
+  if (
+    /\b(buatkan\s+script|generate\s+script|jadikan\s+carousel|buat(?:kan)?\s+carousel|bikin\s+carousel|revisi\s+slide|slide\s+\d+|tulis\s+thread|buatkan\s+caption|script\s+reels|naskah\s+reels)\b/i.test(
+      clean
+    )
+  ) {
+    return false;
+  }
+
+  const directVerbTarget =
+    /\b(tambah(?:kan|in)?|add|sisip(?:kan)?|masukk?an|buat(?:kan)?|bikin|perluas|expand|update|edit|ubah|ganti|revisi|hapus|remove)\s+(?:\d+\s+|lagi\s+|satu\s+|dua\s+|tiga\s+)?(?:content\s+)?(pillar|pilar|cabang|generic|topik\s+generic|specific\s+idea|ide\s+spesifik|content\s+value|value\s+baru|bagan|peta\s+konten|pohon\s+ide|whiteboard|ideation)\b/i.test(
+      clean
+    );
+  if (directVerbTarget) return true;
+
+  const targetNearAction =
+    /\b(pillar|pilar|cabang|generic|content\s+value)\b[\s\S]{0,80}\b(bagan|ideation|pohon\s+ide|peta\s+konten|tambah(?:kan|in)?|baru|lagi|ke\s+dalam|di\s+bagan|di\s+value)\b/i.test(
+      clean
+    ) ||
+    /\b(bagan|peta\s+konten|pohon\s+ide|whiteboard)\b[\s\S]{0,80}\b(tambah(?:kan|in)?|perluas|update|edit|ubah|hapus|pillar|pilar|cabang|value|generic|ide)\b/i.test(
+      clean
+    );
+  if (targetNearAction) return true;
+
+  if (
+    options?.isViewingIdeation &&
+    /\b(pillar|pilar|cabang|generic|bagan|pohon\s+ide|content\s+value)\b/i.test(clean)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function normalizeFunnel(raw: unknown): IdeationFunnelStage {
   const s = String(raw || '').trim().toUpperCase();
   if (s === 'MOFU') return 'MOFU';
@@ -1726,5 +1773,676 @@ export function attachSubIdeasToTree(
         })),
       })),
     })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Incremental Ideation Board Mutation (Add/Edit/Remove Pillars, Generics, Ideas)
+// ---------------------------------------------------------------------------
+
+function extractNumericSuffix(id: string): number {
+  const m = id.match(/(\d+)(?!.*\d)/);
+  return m ? Number.parseInt(m[1], 10) : 0;
+}
+
+function computeNextIdeationSequences(tree: ContentIdeationTree): {
+  nextValNum: number;
+  nextPilNum: number;
+  nextGenNum: number;
+  nextIdeaNum: number;
+} {
+  let maxVal = 0;
+  let maxPil = 0;
+  let maxGen = 0;
+  let maxIdea = 0;
+
+  const walkIdeas = (ideas: IdeationSpecificIdea[]) => {
+    for (const idea of ideas) {
+      maxIdea = Math.max(maxIdea, extractNumericSuffix(idea.id));
+      if (idea.subIdeas && idea.subIdeas.length > 0) {
+        walkIdeas(idea.subIdeas);
+      }
+    }
+  };
+
+  for (const v of tree.values) {
+    maxVal = Math.max(maxVal, extractNumericSuffix(v.id));
+    for (const p of v.pillars) {
+      maxPil = Math.max(maxPil, extractNumericSuffix(p.id));
+      for (const g of p.generics) {
+        maxGen = Math.max(maxGen, extractNumericSuffix(g.id));
+        walkIdeas(g.specificIdeas);
+      }
+    }
+  }
+
+  return {
+    nextValNum: Math.max(maxVal + 1, tree.values.length + 1),
+    nextPilNum: maxPil + 1,
+    nextGenNum: maxGen + 1,
+    nextIdeaNum: maxIdea + 1,
+  };
+}
+
+export function buildIdeationMutationSystemPrompt(options: {
+  existingTree: ContentIdeationTree;
+  skills: AgentSkill[];
+  customWritingStyle: string;
+  creatorName?: string;
+  roleId?: AgentRoleId;
+  activeBrand?: BrandSnapshot | null;
+}): string {
+  const { existingTree } = options;
+  const activeRole =
+    BUILTIN_AGENT_ROLES.find((r) => r.id === options.roleId) || BUILTIN_AGENT_ROLES[0];
+  const activeSkills = options.skills
+    .filter((s) => s.enabled)
+    .map((s) => `- [${s.name}]: ${s.instructions}`)
+    .join('\n');
+
+  const styleBlock = options.customWritingStyle.trim()
+    ? `\nATURAN KEPENULISAN USER:\n${options.customWritingStyle.trim()}`
+    : '';
+  const brandDirective = buildBrandVoiceSystemDirective(options.activeBrand);
+
+  const treeOutline = existingTree.values
+    .map((v) => {
+      const pillarLines = v.pillars
+        .map((p) => {
+          const genNames = p.generics.map((g) => `${g.id}:${g.name} (${g.specificIdeas.length} ide)`).join('; ');
+          return `    - ${p.id} "${p.name}" -> [${genNames}]`;
+        })
+        .join('\n');
+      return `  - ${v.id} "${v.name}" (${v.percentage}%)\n${pillarLines}`;
+    })
+    .join('\n');
+
+  return [
+    `PERAN AKTIF (${activeRole.name}): ${activeRole.systemDirective}`,
+    `Kamu bertindak sebagai Cozel Strategic Ideation Engine untuk ${options.creatorName || 'Creator'}.`,
+    ``,
+    `KONTEKS PENTING — MODE UPDATE BAGAN IDEATION:`,
+    `User SUDAH memiliki Bagan Content Ideation aktif (${existingTree.planId}) dan sekarang ingin MENAMBAH / MEMPERLUAS / MENGUBAH cabang pada bagan tersebut (misalnya menambah Pillar baru, Generic baru, Specific Ideas baru, atau Content Value baru).`,
+    `LARANGAN KERAS: JANGAN menulis script carousel, JANGAN keluarkan <carousel_json>, dan JANGAN menghapus/menimpa cabang lama kecuali user secara eksplisit meminta menghapus cabang tertentu.`,
+    ``,
+    `STRUKTUR BAGAN IDEATION SAAT INI:`,
+    `- Niche Utama: ${existingTree.mainNiche}`,
+    `- Niche Spesifik: ${existingTree.specificNiche}`,
+    `- Audiens: ${existingTree.audience}`,
+    `- Brand Objective: ${existingTree.brandObjective}`,
+    `- Produk Nyata: ${existingTree.products.map((p) => `${p.id}: ${p.name}`).join(', ') || '(belum diisi)'}`,
+    `- Target Cabang: ${existingTree.targetCounts.genericsPerPillar} generic/pillar x ${existingTree.targetCounts.specificsPerGeneric} specific idea/generic`,
+    `- Daftar Value & Pillar Eksisting:`,
+    treeOutline,
+    brandDirective ? `\n${brandDirective}` : '',
+    activeSkills ? `\nAI SKILLS AKTIF:\n${activeSkills}` : '',
+    styleBlock,
+    ``,
+    `FORMAT OUTPUT WAJIB (<ideation_patch>):`,
+    `1. Tulis penjelasan singkat (1-3 kalimat) mengenai penambahan/perubahan yang kamu buat pada bagan.`,
+    `2. WAJIB akhiri dengan SATU blok <ideation_patch>{...}</ideation_patch> berisi JSON kompak yang valid (hanya sertakan field yang relevan dengan permintaan user):`,
+    `<ideation_patch>{`,
+    `  "addPillars": [`,
+    `    {`,
+    `      "valueId": "V-01",`,
+    `      "name": "Nama Pillar Baru",`,
+    `      "problemDomain": "Domain masalah spesifik pillar ini",`,
+    `      "generics": [`,
+    `        {`,
+    `          "name": "Topik Generic 1",`,
+    `          "specificIdeas": [`,
+    `            {"title":"Judul ide sempit & spesifik","specificQuestion":"Pertanyaan sempit yang dijawab","angle":"Sudut pandang / tension","keyMessage":"Pesan inti","primaryFunnel":"TOFU|MOFU|BOFU|Retention","cta":"Save / Share / Komen / DM","productIds":["P-01"]}`,
+    `          ]`,
+    `        }`,
+    `      ]`,
+    `    }`,
+    `  ],`,
+    `  "addGenerics": [`,
+    `    {`,
+    `      "pillarId": "PIL-001",`,
+    `      "name": "Topik Generic Baru",`,
+    `      "specificIdeas": [`,
+    `        {"title":"...","specificQuestion":"...","angle":"...","keyMessage":"...","primaryFunnel":"MOFU","cta":"...","productIds":["P-01"]}`,
+    `      ]`,
+    `    }`,
+    `  ],`,
+    `  "addSpecificIdeas": [`,
+    `    {`,
+    `      "genericId": "G1-001",`,
+    `      "ideas": [`,
+    `        {"title":"...","specificQuestion":"...","angle":"...","keyMessage":"...","primaryFunnel":"TOFU","cta":"...","productIds":["P-01"]}`,
+    `      ]`,
+    `    }`,
+    `  ],`,
+    `  "addValues": [`,
+    `    {`,
+    `      "name": "Nama Content Value Baru",`,
+    `      "percentage": 20,`,
+    `      "funnelSplit": {"TOFU": 10, "MOFU": 10},`,
+    `      "rationale": "...",`,
+    `      "pillars": []`,
+    `    }`,
+    `  ],`,
+    `  "renamePillars": [{"pillarId": "PIL-001", "name": "Nama Baru", "problemDomain": "..."}],`,
+    `  "removePillarIds": []`,
+    `}</ideation_patch>`,
+    ``,
+    `ATURAN PENGISIAN:`,
+    `- Bila user meminta menambah Pillar tanpa menyebut Content Value-nya, pilih valueId eksisting yang paling cocok secara strategis (mis. Edukasi / Inspirasi / Otoritas).`,
+    `- Setiap Pillar baru WAJIB memiliki ${existingTree.targetCounts.genericsPerPillar} generics, dan setiap generic berisi minimal 2-${existingTree.targetCounts.specificsPerGeneric} specificIdeas yang UNIK, konkret, dan tidak menduplikasi judul yang sudah ada.`,
+    `- WAJIB tutup tag </ideation_patch> dengan sempurna.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export interface IdeationPatchSummary {
+  addedValues: number;
+  addedPillars: number;
+  addedGenerics: number;
+  addedIdeas: number;
+  renamedPillars: number;
+  removedPillars: number;
+}
+
+export function applyIdeationPatchFromReply(
+  tree: ContentIdeationTree,
+  rawReply: string
+): {
+  updatedTree: ContentIdeationTree;
+  cleanReplyText: string;
+  applied: boolean;
+  addedPillarIds: string[];
+  summary: IdeationPatchSummary;
+} {
+  const emptySummary: IdeationPatchSummary = {
+    addedValues: 0,
+    addedPillars: 0,
+    addedGenerics: 0,
+    addedIdeas: 0,
+    renamedPillars: 0,
+    removedPillars: 0,
+  };
+
+  let rawJson = '';
+  let cleanReplyText = rawReply;
+
+  const patchTagMatch = rawReply.match(/<ideation_patch>([\s\S]*?)<\/ideation_patch>/i);
+  if (patchTagMatch) {
+    rawJson = patchTagMatch[1].trim();
+    cleanReplyText = rawReply.replace(/<ideation_patch>[\s\S]*?<\/ideation_patch>/gi, '').trim();
+  } else {
+    const openPatchIdx = rawReply.search(/<ideation_patch>/i);
+    if (openPatchIdx !== -1) {
+      rawJson = rawReply.slice(openPatchIdx).replace(/^<ideation_patch>/i, '').trim();
+      cleanReplyText = rawReply.slice(0, openPatchIdx).trim();
+    } else {
+      // Fallback: check fenced json block with patch keys
+      const fencedMatch = rawReply.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (
+        fencedMatch &&
+        /"(?:addPillars|addGenerics|addSpecificIdeas|addValues|renamePillars|removePillarIds)"/.test(
+          fencedMatch[1]
+        )
+      ) {
+        rawJson = fencedMatch[1].trim();
+        cleanReplyText = rawReply.replace(fencedMatch[0], '').trim();
+      }
+    }
+  }
+
+  // Strip any accidental <carousel_json> or <ideation_json> tags from prose
+  cleanReplyText = cleanReplyText
+    .replace(/<clarify_form>[\s\S]*?<\/clarify_form>/gi, '')
+    .trim();
+
+  if (!rawJson) {
+    // Fallback: if AI returned a full <ideation_json> instead of <ideation_patch>
+    const fullExtracted = extractIdeationTreeFromReply(rawReply);
+    if (fullExtracted.ideationTree) {
+      const oldAudit = computeIdeationAudit(tree);
+      const newAudit = computeIdeationAudit(fullExtracted.ideationTree);
+      return {
+        updatedTree: fullExtracted.ideationTree,
+        cleanReplyText: fullExtracted.cleanReplyText || 'Bagan Content Ideation berhasil diperbarui.',
+        applied: true,
+        addedPillarIds: [],
+        summary: {
+          addedValues: Math.max(0, newAudit.valuesCount - oldAudit.valuesCount),
+          addedPillars: Math.max(0, newAudit.pillarsCount - oldAudit.pillarsCount),
+          addedGenerics: Math.max(0, newAudit.genericsCount - oldAudit.genericsCount),
+          addedIdeas: Math.max(0, newAudit.specificsCount - oldAudit.specificsCount),
+          renamedPillars: 0,
+          removedPillars: 0,
+        },
+      };
+    }
+    return {
+      updatedTree: tree,
+      cleanReplyText,
+      applied: false,
+      addedPillarIds: [],
+      summary: emptySummary,
+    };
+  }
+
+  const parsed = repairTruncatedJson(rawJson);
+  if (!parsed || typeof parsed !== 'object') {
+    return {
+      updatedTree: tree,
+      cleanReplyText,
+      applied: false,
+      addedPillarIds: [],
+      summary: emptySummary,
+    };
+  }
+
+  const patch = parsed as Record<string, unknown>;
+  const seq = computeNextIdeationSequences(tree);
+  const summary: IdeationPatchSummary = { ...emptySummary };
+  const addedPillarIds: string[] = [];
+  const defaultProductIds = tree.products[0] ? [tree.products[0].id] : [];
+
+  const buildIdea = (
+    raw: unknown,
+    valueId: string,
+    pillarId: string,
+    genericId: string
+  ): IdeationSpecificIdea | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const rec = raw as Record<string, unknown>;
+    const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+    if (!title) return null;
+    const id = `IDE-${String(seq.nextIdeaNum++).padStart(4, '0')}`;
+    return {
+      id,
+      genericId,
+      pillarId,
+      valueId,
+      title,
+      specificQuestion: typeof rec.specificQuestion === 'string' ? rec.specificQuestion.trim() : '',
+      angle: typeof rec.angle === 'string' ? rec.angle.trim() : '',
+      keyMessage: typeof rec.keyMessage === 'string' ? rec.keyMessage.trim() : '',
+      primaryFunnel: normalizeFunnel(rec.primaryFunnel),
+      cta: typeof rec.cta === 'string' && rec.cta.trim() ? rec.cta.trim() : 'Save & Share',
+      productIds: Array.isArray(rec.productIds)
+        ? rec.productIds.filter((x): x is string => typeof x === 'string')
+        : defaultProductIds,
+      status: 'ready',
+    };
+  };
+
+  const buildGeneric = (
+    raw: unknown,
+    valueId: string,
+    pillarId: string
+  ): IdeationGeneric | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const rec = raw as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    if (!name) return null;
+    const genId = `G1-${String(seq.nextGenNum++).padStart(3, '0')}`;
+    const rawIdeas = Array.isArray(rec.specificIdeas) ? rec.specificIdeas : [];
+    const seenTitles = new Set<string>();
+    const specificIdeas: IdeationSpecificIdea[] = [];
+    for (const sp of rawIdeas) {
+      const built = buildIdea(sp, valueId, pillarId, genId);
+      if (built && !seenTitles.has(built.title.toLowerCase())) {
+        seenTitles.add(built.title.toLowerCase());
+        specificIdeas.push(built);
+        summary.addedIdeas++;
+      }
+    }
+    summary.addedGenerics++;
+    return {
+      id: genId,
+      pillarId,
+      valueId,
+      name,
+      specificIdeas,
+    };
+  };
+
+  const buildPillar = (raw: unknown, valueId: string): IdeationPillar | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const rec = raw as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    if (!name) return null;
+    const pilId = `PIL-${String(seq.nextPilNum++).padStart(3, '0')}`;
+    const rawGenerics = Array.isArray(rec.generics) ? rec.generics : [];
+    const generics: IdeationGeneric[] = [];
+    for (const g of rawGenerics) {
+      const built = buildGeneric(g, valueId, pilId);
+      if (built) generics.push(built);
+    }
+    // Ensure at least 1 generic if AI omitted generics
+    if (generics.length === 0) {
+      const fallbackGen = buildGeneric(
+        { name: `Panduan Inti ${name}`, specificIdeas: [] },
+        valueId,
+        pilId
+      );
+      if (fallbackGen) generics.push(fallbackGen);
+    }
+    summary.addedPillars++;
+    addedPillarIds.push(pilId);
+    return {
+      id: pilId,
+      valueId,
+      name,
+      problemDomain:
+        typeof rec.problemDomain === 'string' && rec.problemDomain.trim()
+          ? rec.problemDomain.trim()
+          : `Eksplorasi mendalam seputar ${name}`,
+      generics,
+    };
+  };
+
+  // Deep clone values array for immutable update
+  let nextValues: IdeationContentValue[] = tree.values.map((v) => ({
+    ...v,
+    pillars: v.pillars.map((p) => ({
+      ...p,
+      generics: p.generics.map((g) => ({
+        ...g,
+        specificIdeas: [...g.specificIdeas],
+      })),
+    })),
+  }));
+
+  // 1. Add new Content Values (if any)
+  if (Array.isArray(patch.addValues)) {
+    for (const rawVal of patch.addValues) {
+      if (!rawVal || typeof rawVal !== 'object') continue;
+      const vRec = rawVal as Record<string, unknown>;
+      const vName = typeof vRec.name === 'string' ? vRec.name.trim() : '';
+      if (!vName) continue;
+      const vId = `V-${String(seq.nextValNum++).padStart(2, '0')}`;
+      const rawSplit = (vRec.funnelSplit && typeof vRec.funnelSplit === 'object'
+        ? vRec.funnelSplit
+        : {}) as Record<string, unknown>;
+      const funnelSplit: Partial<Record<IdeationFunnelStage, number>> = {};
+      for (const stage of ['TOFU', 'MOFU', 'BOFU', 'Retention'] as const) {
+        if (typeof rawSplit[stage] === 'number' && Number.isFinite(rawSplit[stage] as number)) {
+          funnelSplit[stage] = rawSplit[stage] as number;
+        }
+      }
+      const rawPillars = Array.isArray(vRec.pillars) ? vRec.pillars : [];
+      const pillars: IdeationPillar[] = [];
+      for (const rawPil of rawPillars) {
+        const built = buildPillar(rawPil, vId);
+        if (built) pillars.push(built);
+      }
+      nextValues.push({
+        id: vId,
+        name: vName,
+        percentage: typeof vRec.percentage === 'number' ? vRec.percentage : 20,
+        funnelSplit,
+        rationale: typeof vRec.rationale === 'string' ? vRec.rationale.trim() : '',
+        pillars,
+      });
+      summary.addedValues++;
+    }
+  }
+
+  // 2. Add new Pillars to existing Values
+  if (Array.isArray(patch.addPillars)) {
+    for (const rawPil of patch.addPillars) {
+      if (!rawPil || typeof rawPil !== 'object') continue;
+      const pRec = rawPil as Record<string, unknown>;
+      const requestedValRef = String(pRec.valueId || pRec.valueName || '').trim().toLowerCase();
+      let targetVal =
+        nextValues.find((v) => v.id.toLowerCase() === requestedValRef) ||
+        nextValues.find((v) => requestedValRef && v.name.toLowerCase().includes(requestedValRef)) ||
+        nextValues[0];
+      if (!targetVal) continue;
+      const built = buildPillar(pRec, targetVal.id);
+      if (built) {
+        targetVal.pillars.push(built);
+      }
+    }
+  }
+
+  // 3. Add new Generics to existing Pillars
+  if (Array.isArray(patch.addGenerics)) {
+    for (const rawGen of patch.addGenerics) {
+      if (!rawGen || typeof rawGen !== 'object') continue;
+      const gRec = rawGen as Record<string, unknown>;
+      const requestedPilRef = String(gRec.pillarId || gRec.pillarName || '').trim().toLowerCase();
+      let matchedVal: IdeationContentValue | undefined;
+      let matchedPil: IdeationPillar | undefined;
+      for (const v of nextValues) {
+        const found =
+          v.pillars.find((p) => p.id.toLowerCase() === requestedPilRef) ||
+          v.pillars.find((p) => requestedPilRef && p.name.toLowerCase().includes(requestedPilRef));
+        if (found) {
+          matchedVal = v;
+          matchedPil = found;
+          break;
+        }
+      }
+      if (!matchedVal || !matchedPil) {
+        matchedVal = nextValues[0];
+        matchedPil = matchedVal?.pillars[0];
+      }
+      if (!matchedVal || !matchedPil) continue;
+      const built = buildGeneric(gRec, matchedVal.id, matchedPil.id);
+      if (built) {
+        matchedPil.generics.push(built);
+      }
+    }
+  }
+
+  // 4. Add new Specific Ideas to existing Generics
+  if (Array.isArray(patch.addSpecificIdeas)) {
+    for (const entry of patch.addSpecificIdeas) {
+      if (!entry || typeof entry !== 'object') continue;
+      const eRec = entry as Record<string, unknown>;
+      const requestedGenRef = String(eRec.genericId || eRec.genericName || '').trim().toLowerCase();
+      const rawIdeas = Array.isArray(eRec.ideas)
+        ? eRec.ideas
+        : Array.isArray(eRec.specificIdeas)
+          ? eRec.specificIdeas
+          : [];
+      if (rawIdeas.length === 0) continue;
+
+      let matchedVal: IdeationContentValue | undefined;
+      let matchedPil: IdeationPillar | undefined;
+      let matchedGen: IdeationGeneric | undefined;
+      for (const v of nextValues) {
+        for (const p of v.pillars) {
+          const found =
+            p.generics.find((g) => g.id.toLowerCase() === requestedGenRef) ||
+            p.generics.find((g) => requestedGenRef && g.name.toLowerCase().includes(requestedGenRef));
+          if (found) {
+            matchedVal = v;
+            matchedPil = p;
+            matchedGen = found;
+            break;
+          }
+        }
+        if (matchedGen) break;
+      }
+      if (!matchedVal || !matchedPil || !matchedGen) continue;
+      const existingTitles = new Set(matchedGen.specificIdeas.map((s) => s.title.toLowerCase()));
+      for (const sp of rawIdeas) {
+        const built = buildIdea(sp, matchedVal.id, matchedPil.id, matchedGen.id);
+        if (built && !existingTitles.has(built.title.toLowerCase())) {
+          existingTitles.add(built.title.toLowerCase());
+          matchedGen.specificIdeas.push(built);
+          summary.addedIdeas++;
+        }
+      }
+    }
+  }
+
+  // 5. Rename Pillars (if requested)
+  if (Array.isArray(patch.renamePillars)) {
+    for (const item of patch.renamePillars) {
+      if (!item || typeof item !== 'object') continue;
+      const rRec = item as Record<string, unknown>;
+      const targetId = String(rRec.pillarId || '').trim().toLowerCase();
+      const nextName = typeof rRec.name === 'string' ? rRec.name.trim() : '';
+      if (!targetId || !nextName) continue;
+      for (const v of nextValues) {
+        const p = v.pillars.find((pil) => pil.id.toLowerCase() === targetId);
+        if (p) {
+          p.name = nextName;
+          if (typeof rRec.problemDomain === 'string' && rRec.problemDomain.trim()) {
+            p.problemDomain = rRec.problemDomain.trim();
+          }
+          summary.renamedPillars++;
+          break;
+        }
+      }
+    }
+  }
+
+  // 6. Remove Pillars (if explicitly requested)
+  if (Array.isArray(patch.removePillarIds) && patch.removePillarIds.length > 0) {
+    const removeSet = new Set(
+      patch.removePillarIds
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim().toLowerCase())
+    );
+    nextValues = nextValues.map((v) => {
+      const before = v.pillars.length;
+      const kept = v.pillars.filter((p) => !removeSet.has(p.id.toLowerCase()));
+      summary.removedPillars += before - kept.length;
+      return { ...v, pillars: kept };
+    });
+  }
+
+  const applied =
+    summary.addedValues > 0 ||
+    summary.addedPillars > 0 ||
+    summary.addedGenerics > 0 ||
+    summary.addedIdeas > 0 ||
+    summary.renamedPillars > 0 ||
+    summary.removedPillars > 0;
+
+  return {
+    updatedTree: applied ? { ...tree, values: nextValues } : tree,
+    cleanReplyText:
+      cleanReplyText ||
+      (applied
+        ? 'Bagan Content Ideation berhasil diperbarui dengan cabang baru di panel kanan.'
+        : rawReply),
+    applied,
+    addedPillarIds,
+    summary,
+  };
+}
+
+export function applyLocalIdeationMutation(
+  tree: ContentIdeationTree,
+  userMessage: string
+): {
+  updatedTree: ContentIdeationTree;
+  replyText: string;
+  addedPillars: number;
+  addedGenerics: number;
+  addedIdeas: number;
+} {
+  const clean = userMessage.trim();
+  const seq = computeNextIdeationSequences(tree);
+  const defaultProductIds = tree.products[0] ? [tree.products[0].id] : [];
+
+  // Detect target Content Value if user mentioned one
+  const lower = clean.toLowerCase();
+  const targetValue =
+    tree.values.find((v) => lower.includes(v.name.toLowerCase())) || tree.values[0];
+
+  if (!targetValue) {
+    return {
+      updatedTree: tree,
+      replyText: 'Bagan ideation belum memiliki Content Value aktif untuk ditambahkan pillar.',
+      addedPillars: 0,
+      addedGenerics: 0,
+      addedIdeas: 0,
+    };
+  }
+
+  // Extract requested pillar topic/name
+  let extractedName = clean
+    .replace(
+      /^(?:tolong\s+)?(?:tambah(?:kan|in)?|add|buat(?:kan)?|bikin|sisip(?:kan)?|masukk?an)\s+(?:\d+\s+|satu\s+)?(?:content\s+)?(?:pillar|pilar|cabang)\s*(?:baru\s*)?(?:tentang|soal|untuk|di\s+bagan|bernama|:|-)?\s*/i,
+      ''
+    )
+    .replace(/\b(?:di\s+bagan(?:\s+ideation)?|di\s+pohon\s+ide|ke\s+dalam\s+bagan|pada\s+bagan)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!extractedName || extractedName.length < 3) {
+    extractedName = `Pillar Baru ${tree.mainNiche}`;
+  }
+  extractedName = extractedName.charAt(0).toUpperCase() + extractedName.slice(1, 72);
+
+  const pilId = `PIL-${String(seq.nextPilNum++).padStart(3, '0')}`;
+  const genericsCount = Math.max(3, Math.min(5, tree.targetCounts.genericsPerPillar || 3));
+  const specificsCount = Math.max(3, Math.min(5, tree.targetCounts.specificsPerGeneric || 4));
+  const genericTemplates = [
+    `Kesalahan Umum di ${extractedName}`,
+    `Framework Praktis ${extractedName}`,
+    `Studi Kasus & Evaluasi ${extractedName}`,
+    `Checklist Eksekusi ${extractedName}`,
+    `Strategi Scale-Up ${extractedName}`,
+  ];
+  const funnelCycle: IdeationFunnelStage[] = ['TOFU', 'MOFU', 'BOFU', 'Retention'];
+
+  let addedIdeas = 0;
+  const generics: IdeationGeneric[] = Array.from({ length: genericsCount }, (_, gIdx) => {
+    const genId = `G1-${String(seq.nextGenNum++).padStart(3, '0')}`;
+    const genName = genericTemplates[gIdx % genericTemplates.length];
+    const specificIdeas: IdeationSpecificIdea[] = Array.from({ length: specificsCount }, (_, sIdx) => {
+      addedIdeas++;
+      const ideaId = `IDE-${String(seq.nextIdeaNum++).padStart(4, '0')}`;
+      const funnel = funnelCycle[(gIdx + sIdx) % funnelCycle.length];
+      return {
+        id: ideaId,
+        genericId: genId,
+        pillarId: pilId,
+        valueId: targetValue.id,
+        title: `${genName}: Skenario #${sIdx + 1} untuk ${tree.mainNiche}`,
+        specificQuestion: `Bagaimana ${tree.audience} menyelesaikan tantangan ${extractedName} pada tahap ${funnel}?`,
+        angle: sIdx % 2 === 0 ? 'Contrarian / Mitos vs Fakta' : 'Step-by-Step Praktis',
+        keyMessage: `Langkah terukur mengoptimalkan ${extractedName} tanpa membuang waktu.`,
+        primaryFunnel: funnel,
+        cta: funnel === 'BOFU' ? 'DM / Cek Offer' : 'Save & Share',
+        productIds: defaultProductIds,
+        status: 'ready',
+      };
+    });
+    return {
+      id: genId,
+      pillarId: pilId,
+      valueId: targetValue.id,
+      name: genName,
+      specificIdeas,
+    };
+  });
+
+  const newPillar: IdeationPillar = {
+    id: pilId,
+    valueId: targetValue.id,
+    name: extractedName,
+    problemDomain: `Pendalaman topik ${extractedName} untuk ${tree.audience}`,
+    generics,
+  };
+
+  const updatedTree: ContentIdeationTree = {
+    ...tree,
+    values: tree.values.map((v) =>
+      v.id === targetValue.id ? { ...v, pillars: [...v.pillars, newPillar] } : v
+    ),
+  };
+
+  const audit = computeIdeationAudit(updatedTree);
+  return {
+    updatedTree,
+    replyText: `Siap! Pillar baru **${newPillar.name}** (${pilId}) sudah ditambahkan ke **${targetValue.name}** pada bagan **Content Ideation** di sebelah kanan (+${generics.length} Generic, +${addedIdeas} Specific Ideas).\n\n**Total Bagan Sekarang:** ${audit.valuesCount} Content Value • **${audit.pillarsCount} Pillar** • ${audit.genericsCount} Generic • **${audit.specificsCount} Specific Content**.`,
+    addedPillars: 1,
+    addedGenerics: generics.length,
+    addedIdeas,
   };
 }
