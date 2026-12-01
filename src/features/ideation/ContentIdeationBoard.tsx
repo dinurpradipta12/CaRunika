@@ -41,6 +41,7 @@ import {
 } from '@/services/ai/ideationEngine';
 import { createOrRefreshIdeationShareLink } from '@/services/ideation/ideationShareService';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type {
   ContentIdeationTree,
@@ -577,6 +578,7 @@ export function ContentIdeationBoard({
   };
 
   const handleExportCsv = () => {
+    if (!useMonetizationStore.getState().guardProFeature('ideation_csv_export')) return;
     const csv = exportIdeationTreeToCsv(tree);
     saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${tree.planId.toLowerCase()}-ideas.csv`);
     pushToast({ title: `${audit.specificsCount} ide diekspor ke CSV`, variant: 'success' });
@@ -1411,21 +1413,35 @@ export function ContentIdeationBoard({
                 <>
                   {/* Compact Platform Switcher */}
                   <div className="mt-2.5 flex items-center gap-1 border-t border-[var(--border-color)] pt-2">
-                    {(['Instagram', 'Threads', 'LinkedIn', 'TikTok'] as const).map((plat) => (
-                      <button
-                        key={plat}
-                        type="button"
-                        onClick={() => setSelectedPlatform(plat)}
-                        className={cn(
-                          'flex-1 rounded-lg px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer',
-                          selectedPlatform === plat
-                            ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
-                            : 'border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        )}
-                      >
-                        {plat}
-                      </button>
-                    ))}
+                    {(['Instagram', 'Threads', 'LinkedIn', 'TikTok'] as const).map((plat) => {
+                      const platLocked =
+                        plat !== 'Instagram' && useMonetizationStore.getState().isFreeRestricted();
+                      return (
+                        <button
+                          key={plat}
+                          type="button"
+                          onClick={() => {
+                            if (platLocked) {
+                              useMonetizationStore
+                                .getState()
+                                .guardProFeature('ideation_multi_platform');
+                              return;
+                            }
+                            setSelectedPlatform(plat);
+                          }}
+                          className={cn(
+                            'flex-1 rounded-lg px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer',
+                            platLocked && 'opacity-60',
+                            selectedPlatform === plat
+                              ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                              : 'border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          )}
+                        >
+                          {plat}
+                          {platLocked ? ' 🔒' : ''}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {/* Action Stack */}
@@ -1471,9 +1487,15 @@ export function ContentIdeationBoard({
                         className="w-full justify-start"
                         onClick={() => {
                           const lineage = activeLineage;
-                          setSelectedIdeaId(null);
-                          setPopoverCoords(null);
-                          onDrillDownIdea(lineage);
+                          void useMonetizationStore
+                            .getState()
+                            .consumeIdeationDrilldownQuota(tree.planId)
+                            .then((quota) => {
+                              if (!quota.allowed) return;
+                              setSelectedIdeaId(null);
+                              setPopoverCoords(null);
+                              onDrillDownIdea(lineage);
+                            });
                         }}
                       >
                         <Split className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
@@ -1490,7 +1512,16 @@ export function ContentIdeationBoard({
                             : 'outline'
                         }
                         className="w-full justify-start"
-                        onClick={() => onToggleSelectForTimeline(activeLineage.idea.id)}
+                        onClick={() => {
+                          if (
+                            !useMonetizationStore
+                              .getState()
+                              .guardProFeature('ideation_phasing_timeline')
+                          ) {
+                            return;
+                          }
+                          onToggleSelectForTimeline(activeLineage.idea.id);
+                        }}
                       >
                         <CalendarDays className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
                         <span>

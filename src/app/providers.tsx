@@ -6,12 +6,14 @@ import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { EarlyAccessGate } from '@/components/modals/EarlyAccessGate';
 import { SetupTutorialModal } from '@/components/modals/SetupTutorialModal';
 import { WelcomeModal } from '@/components/modals/WelcomeModal';
+import { UpgradeProModal } from '@/components/monetization/UpgradeProModal';
 import { ToastContainer } from '@/components/notifications/ToastContainer';
 import { hydrateUploadedFonts } from '@/services/fonts/fontService';
 import { isSupabaseConfigured } from '@/services/supabase/client';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useLibraryStore } from '@/stores/useLibraryStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 
@@ -26,6 +28,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const loadBrands = useBrandsStore((s) => s.loadBrands);
   const loadProjects = useProjectsStore((s) => s.loadProjects);
   const loadItems = useLibraryStore((s) => s.loadItems);
+  const hydrateMonetization = useMonetizationStore((s) => s.hydrateMonetization);
   const initAuth = useAuthStore((s) => s.initAuth);
   const authStatus = useAuthStore((s) => s.status);
 
@@ -39,15 +42,30 @@ export function AppProviders({ children }: { children: ReactNode }) {
     }
     // Priority 1 — settings & permanent auth session
     void Promise.all([hydrateSettings(), initAuth()]).then(() => {
-      // Priority 2 — projects (needed as soon as app shell renders)
+      // Priority 2 — projects & server-authoritative Pro monetization state
       void loadProjects();
+      void hydrateMonetization();
     });
     // Priority 3 — deferred heavy reads so they don't contend with the first paint
     const timer = setTimeout(() => {
       void Promise.all([loadBrands(), loadItems(), hydrateUploadedFonts()]);
     }, 400);
     return () => clearTimeout(timer);
-  }, [hydrateSettings, initAuth, loadBrands, loadProjects, loadItems, isPublicStandaloneRoute]);
+  }, [
+    hydrateSettings,
+    initAuth,
+    loadBrands,
+    loadProjects,
+    loadItems,
+    hydrateMonetization,
+    isPublicStandaloneRoute,
+  ]);
+
+  useEffect(() => {
+    if (!isPublicStandaloneRoute && authStatus === 'authenticated') {
+      void hydrateMonetization();
+    }
+  }, [authStatus, isPublicStandaloneRoute, hydrateMonetization]);
 
   return (
     <ErrorBoundary fallbackTitle="Cozel encountered a display issue">
@@ -59,6 +77,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <EarlyAccessGate />
           <AuthModal />
           <AuthSplashOverlay />
+          <UpgradeProModal />
         </>
       ) : null}
       <ToastContainer />

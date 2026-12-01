@@ -1,0 +1,536 @@
+import { loadAdminSession } from '@/services/admin/adminService';
+import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
+
+export const FREE_TIER_LIMITS = {
+  assistantMessagesPerWindow: 100,
+  assistantCooldownHours: 5,
+  maxApiKeys: 1,
+  maxTextPlatformGenerates: 10,
+  maxIdeations: 2,
+  maxIdeationDrilldownsPerBoard: 5,
+  maxCarouselThemes: 3,
+  maxDecksPerDay: 5,
+  maxBrandWorkspaces: 2,
+} as const;
+
+export type ProFeatureKey =
+  | 'assistant_quota'
+  | 'multi_api_key'
+  | 'text_generate_quota'
+  | 'text_live_view'
+  | 'ideation_quota'
+  | 'ideation_drilldown_quota'
+  | 'ideation_multi_platform'
+  | 'ideation_csv_export'
+  | 'ideation_phasing_timeline'
+  | 'carousel_themes'
+  | 'carousel_canva_ppt_export'
+  | 'deck_daily_quota'
+  | 'client_review_preview'
+  | 'multi_brand_switcher'
+  | 'editor_assistant'
+  | 'pipeline_content_plan'
+  | 'pipeline_inbox_review'
+  | 'reels_pdf_export'
+  | 'reels_teleprompter'
+  | 'analytics_page';
+
+export const PRO_FEATURE_DESCRIPTIONS: Record<ProFeatureKey, { title: string; summary: string }> = {
+  assistant_quota: {
+    title: 'Batas Pesan Cozel Assistant Tercapai',
+    summary: `Paket Free dibatasi ${FREE_TIER_LIMITS.assistantMessagesPerWindow} pesan dengan cooldown ${FREE_TIER_LIMITS.assistantCooldownHours} jam. Upgrade ke Pro untuk chat tanpa batas.`,
+  },
+  multi_api_key: {
+    title: 'Multi API Provider Terkunci',
+    summary: `Paket Free hanya mendukung maksimal ${FREE_TIER_LIMITS.maxApiKeys} API Key terhubung. Upgrade ke Pro untuk menambah banyak provider AI sekaligus.`,
+  },
+  text_generate_quota: {
+    title: 'Kuota Generate Threads & LinkedIn Habis',
+    summary: `Paket Free dibatasi maksimal ${FREE_TIER_LIMITS.maxTextPlatformGenerates}x generate ke Threads & LinkedIn. Upgrade ke Pro untuk generate tanpa batas.`,
+  },
+  text_live_view: {
+    title: 'Live View Threads & LinkedIn (Pro)',
+    summary: 'Preview tampilan langsung Threads & LinkedIn hanya tersedia di paket Pro.',
+  },
+  ideation_quota: {
+    title: 'Batas Content Ideation Tercapai',
+    summary: `Paket Free dibatasi maksimal ${FREE_TIER_LIMITS.maxIdeations}x pembuatan Content Ideation. Upgrade ke Pro untuk ideation tanpa batas.`,
+  },
+  ideation_drilldown_quota: {
+    title: 'Batas Tambah Cabang Ideation Tercapai',
+    summary: `Paket Free dibatasi maksimal ${FREE_TIER_LIMITS.maxIdeationDrilldownsPerBoard}x tambah cabang per ideation. Upgrade ke Pro untuk eksplorasi cabang tanpa batas.`,
+  },
+  ideation_multi_platform: {
+    title: 'Pilihan Multi-Platform di Ideation (Pro)',
+    summary: 'Memilih platform selain Instagram langsung dari papan Content Ideation khusus untuk paket Pro.',
+  },
+  ideation_csv_export: {
+    title: 'Download CSV Bank Ide (Pro)',
+    summary: 'Export CSV dari papan Content Ideation hanya tersedia untuk pengguna Pro.',
+  },
+  ideation_phasing_timeline: {
+    title: 'Content Phasing & Timeline (Pro)',
+    summary: 'Penjadwalan otomatis Week 1-5, Calendar View, dan Timeline View hanya tersedia di paket Pro.',
+  },
+  carousel_themes: {
+    title: 'Tema Visual Carousel Premium (Pro)',
+    summary: `Paket Free membuka maksimal ${FREE_TIER_LIMITS.maxCarouselThemes} tema visual Carousel. Upgrade ke Pro untuk membuka seluruh koleksi tema.`,
+  },
+  carousel_canva_ppt_export: {
+    title: 'Export ke Canva / PowerPoint PPTX (Pro)',
+    summary: 'Export slide editable ke Canva / PPTX khusus untuk paket Pro.',
+  },
+  deck_daily_quota: {
+    title: 'Batas Harian Pembuatan Deck Tercapai',
+    summary: `Paket Free dibatasi maksimal ${FREE_TIER_LIMITS.maxDecksPerDay} deck per hari. Upgrade ke Pro untuk membuat deck tanpa batas harian.`,
+  },
+  client_review_preview: {
+    title: 'Link Preview & Review Klien (Pro)',
+    summary: 'Membuat tautan review publik untuk klien hanya tersedia di paket Pro.',
+  },
+  multi_brand_switcher: {
+    title: 'Batas Multi Brand Switcher Tercapai',
+    summary: `Paket Free mendukung maksimal ${FREE_TIER_LIMITS.maxBrandWorkspaces} Brand Workspace. Upgrade ke Pro untuk mengelola brand tanpa batas.`,
+  },
+  editor_assistant: {
+    title: 'AI Edit Bantu di Canvas Editor (Pro)',
+    summary: 'Fitur Cozel AI Edit Bantu pada editor visual hanya tersedia untuk paket Pro.',
+  },
+  pipeline_content_plan: {
+    title: 'Tab Content Plan (Pro)',
+    summary: 'Master Content Plan & jadwal Phasing tersimpan hanya tersedia untuk paket Pro.',
+  },
+  pipeline_inbox_review: {
+    title: 'Tab Inbox Review Klien (Pro)',
+    summary: 'Inbox persetujuan & catatan revisi klien hanya tersedia untuk paket Pro.',
+  },
+  reels_pdf_export: {
+    title: 'Export PDF Script Reels (Pro)',
+    summary: 'Export naskah Reels/TikTok/Shorts ke dokumen PDF produksi khusus untuk paket Pro.',
+  },
+  reels_teleprompter: {
+    title: 'Teleprompter Studio (Pro)',
+    summary: 'Mode Teleprompter layar penuh saat rekaman hanya tersedia untuk paket Pro.',
+  },
+  analytics_page: {
+    title: 'Halaman Content Analytics (Pro)',
+    summary: 'Dashboard analitik performa & audit konten hanya tersedia untuk paket Pro.',
+  },
+};
+
+export interface MonetizationPackageTier {
+  id: string;
+  name: string;
+  tagline: string;
+  priceIdr: number;
+  durationDays: number; // 0 = lifetime (for paid tiers) or unlimited free
+  badge?: string;
+  highlights: string[];
+}
+
+export interface MonetizationConfig {
+  isEnabled: boolean;
+  qrisImageDataUrl: string | null;
+  qrisMerchantName: string;
+  paymentInstructions: string;
+  whatsappContact: string;
+  packages: MonetizationPackageTier[];
+  updatedAt: string;
+}
+
+export interface UserSubscriptionInfo {
+  tierId: string;
+  tierName: string;
+  status: 'active' | 'expired' | 'revoked';
+  startsAt: string;
+  expiresAt: string | null;
+  updatedAt: string;
+}
+
+export interface UsageCounterState {
+  usedCount: number;
+  windowStartedAt: string;
+  cooldownUntil: string | null;
+}
+
+export interface PaymentSubmissionRecord {
+  id: string;
+  userId?: string;
+  userEmail?: string | null;
+  userName?: string | null;
+  tierId: string;
+  tierName: string;
+  amountIdr: number;
+  uniqueCode: number;
+  durationDays: number;
+  senderName: string;
+  proofImageDataUrl?: string;
+  notes?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AdminUserSubscriptionRow {
+  userId: string;
+  userEmail: string | null;
+  tierId: string;
+  tierName: string;
+  status: 'active' | 'expired' | 'revoked';
+  startsAt: string;
+  expiresAt: string | null;
+  grantedBy: string;
+  notes?: string | null;
+  updatedAt: string;
+}
+
+export interface MyMonetizationStateResponse {
+  config: MonetizationConfig;
+  subscription: UserSubscriptionInfo;
+  isProActive: boolean;
+  counters: Record<string, UsageCounterState>;
+  latestSubmission: PaymentSubmissionRecord | null;
+}
+
+export interface ConsumeQuotaResult {
+  allowed: boolean;
+  isPro: boolean;
+  reason?: string;
+  usedCount: number;
+  limit: number;
+  remaining?: number;
+  cooldownUntil?: string | null;
+}
+
+export const DEFAULT_MONETIZATION_PACKAGES: MonetizationPackageTier[] = [
+  {
+    id: 'free',
+    name: 'Free',
+    tagline: 'Untuk mencoba alur dasar Cozel',
+    priceIdr: 0,
+    durationDays: 0,
+    badge: 'Gratis',
+    highlights: [
+      'Cozel Assistant maks. 100 pesan (cooldown 5 jam)',
+      'Maksimal 1 API Key terhubung',
+      'Generate Threads & LinkedIn maks. 10x',
+      'Content Ideation maks. 2x (5x cabang/ideation)',
+      'Maksimal 3 tema Carousel & 5 deck/hari',
+      'Maksimal 2 Brand Workspace',
+    ],
+  },
+  {
+    id: 'pro_monthly',
+    name: 'Pro Bulanan',
+    tagline: 'Buka seluruh fitur produksi & klien selama 30 hari',
+    priceIdr: 99000,
+    durationDays: 30,
+    badge: 'Paling Populer',
+    highlights: [
+      'Cozel Assistant tanpa batas harian',
+      'Multi API Key & Unlimited Brand Switcher',
+      'Unlimited Generate Threads, LinkedIn & Live View',
+      'Unlimited Ideation, Multi-Platform, CSV, Phasing & Timeline',
+      'Semua tema Carousel + Export Canva / PPT + Edit Bantu',
+      'Unlimited Deck, Client Review, Content Plan, Inbox, Reels PDF, Teleprompter & Analytics',
+    ],
+  },
+  {
+    id: 'pro_quarterly',
+    name: 'Pro 3 Bulan',
+    tagline: 'Lebih hemat untuk kreator & agensi aktif (90 hari)',
+    priceIdr: 249000,
+    durationDays: 90,
+    badge: 'Hemat 16%',
+    highlights: [
+      'Semua benefit Pro Bulanan selama 90 hari penuh',
+      'Prioritas verifikasi & dukungan update fitur baru',
+      'Cocok untuk tim konten & agensi multi-klien',
+    ],
+  },
+];
+
+export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
+  isEnabled: false,
+  qrisImageDataUrl: null,
+  qrisMerchantName: 'Cozel Studio',
+  paymentInstructions:
+    'Scan QRIS di atas sesuai nominal paket (termasuk kode unik), lalu upload bukti transfer agar admin segera mengaktifkan akses Pro kamu.',
+  whatsappContact: '',
+  packages: DEFAULT_MONETIZATION_PACKAGES,
+  updatedAt: new Date(0).toISOString(),
+};
+
+export function formatIdr(amount: number): string {
+  return `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
+}
+
+export function formatCooldownRemaining(cooldownUntil?: string | null): string {
+  if (!cooldownUntil) return '';
+  const diffMs = new Date(cooldownUntil).getTime() - Date.now();
+  if (diffMs <= 0) return 'sebentar lagi';
+  const totalMins = Math.ceil(diffMs / 60000);
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hours > 0 && mins > 0) return `${hours} jam ${mins} menit`;
+  if (hours > 0) return `${hours} jam`;
+  return `${mins} menit`;
+}
+
+export function getTodayQuotaDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export async function fetchMyMonetizationState(): Promise<MyMonetizationStateResponse | null> {
+  if (!isSupabaseConfigured()) return null;
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  const { data, error } = await client.rpc('get_my_monetization_state');
+  if (error || !data) {
+    return null;
+  }
+
+  const raw = data as Record<string, unknown>;
+  const cfg = (raw.config || {}) as Record<string, unknown>;
+  const sub = (raw.subscription || {}) as Record<string, unknown>;
+
+  return {
+    config: {
+      isEnabled: Boolean(cfg.isEnabled),
+      qrisImageDataUrl: typeof cfg.qrisImageDataUrl === 'string' ? cfg.qrisImageDataUrl : null,
+      qrisMerchantName:
+        typeof cfg.qrisMerchantName === 'string' && cfg.qrisMerchantName.trim()
+          ? cfg.qrisMerchantName
+          : 'Cozel Studio',
+      paymentInstructions:
+        typeof cfg.paymentInstructions === 'string'
+          ? cfg.paymentInstructions
+          : DEFAULT_MONETIZATION_CONFIG.paymentInstructions,
+      whatsappContact: typeof cfg.whatsappContact === 'string' ? cfg.whatsappContact : '',
+      packages:
+        Array.isArray(cfg.packages) && cfg.packages.length > 0
+          ? (cfg.packages as MonetizationPackageTier[])
+          : DEFAULT_MONETIZATION_PACKAGES,
+      updatedAt: String(cfg.updatedAt || new Date().toISOString()),
+    },
+    subscription: {
+      tierId: String(sub.tierId || 'free'),
+      tierName: String(sub.tierName || 'Free'),
+      status: (sub.status as UserSubscriptionInfo['status']) || 'active',
+      startsAt: String(sub.startsAt || new Date().toISOString()),
+      expiresAt: typeof sub.expiresAt === 'string' ? sub.expiresAt : null,
+      updatedAt: String(sub.updatedAt || new Date().toISOString()),
+    },
+    isProActive: Boolean(raw.isProActive),
+    counters: (raw.counters as Record<string, UsageCounterState>) || {},
+    latestSubmission: (raw.latestSubmission as PaymentSubmissionRecord) || null,
+  };
+}
+
+export async function consumeServerUserQuota(
+  counterKey: string,
+  limit: number,
+  cooldownHours = 0
+): Promise<ConsumeQuotaResult> {
+  if (!isSupabaseConfigured()) {
+    return { allowed: true, isPro: true, usedCount: 0, limit };
+  }
+  const client = getSupabaseClient();
+  if (!client) {
+    return { allowed: true, isPro: true, usedCount: 0, limit };
+  }
+
+  const { data, error } = await client.rpc('consume_user_quota', {
+    p_counter_key: counterKey,
+    p_limit: limit,
+    p_cooldown_hours: cooldownHours,
+  });
+
+  if (error || !data) {
+    // Fail-closed only if user is not Pro — fallback safe response
+    return {
+      allowed: false,
+      isPro: false,
+      reason: error?.message || 'quota_check_failed',
+      usedCount: limit,
+      limit,
+      remaining: 0,
+    };
+  }
+
+  const res = data as Record<string, unknown>;
+  return {
+    allowed: Boolean(res.allowed),
+    isPro: Boolean(res.isPro),
+    reason: typeof res.reason === 'string' ? res.reason : undefined,
+    usedCount: Number(res.usedCount || 0),
+    limit: Number(res.limit || limit),
+    remaining: typeof res.remaining === 'number' ? res.remaining : undefined,
+    cooldownUntil: typeof res.cooldownUntil === 'string' ? res.cooldownUntil : null,
+  };
+}
+
+export async function submitQrisPaymentProof(payload: {
+  tierId: string;
+  tierName: string;
+  amountIdr: number;
+  uniqueCode: number;
+  durationDays: number;
+  senderName: string;
+  proofImageDataUrl: string;
+  notes?: string;
+}): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false, error: 'Supabase belum terhubung.' };
+  }
+
+  const { data, error } = await client.rpc('submit_qris_payment_proof', {
+    p_tier_id: payload.tierId,
+    p_tier_name: payload.tierName,
+    p_amount_idr: payload.amountIdr,
+    p_unique_code: payload.uniqueCode,
+    p_duration_days: payload.durationDays,
+    p_sender_name: payload.senderName,
+    p_proof_image_data_url: payload.proofImageDataUrl,
+    p_notes: payload.notes || '',
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  const res = (data || {}) as Record<string, unknown>;
+  return { ok: Boolean(res.ok), id: typeof res.id === 'string' ? res.id : undefined };
+}
+
+// ============================================================================
+// ADMIN APIs (Strictly verified via active admin_sessions token in Postgres)
+// ============================================================================
+
+function requireAdminToken(): string {
+  const session = loadAdminSession();
+  if (!session?.token) {
+    throw new Error('Sesi Admin tidak ditemukan atau sudah berakhir. Silakan login ulang.');
+  }
+  return session.token;
+}
+
+export interface AdminMonetizationOverview {
+  config: MonetizationConfig;
+  submissions: PaymentSubmissionRecord[];
+  subscriptions: AdminUserSubscriptionRow[];
+}
+
+export async function fetchAdminMonetizationOverview(): Promise<AdminMonetizationOverview> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase belum dikonfigurasi.');
+  }
+  const token = requireAdminToken();
+  const { data, error } = await client.rpc('admin_get_monetization_overview', {
+    p_token: token,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const raw = (data || {}) as Record<string, unknown>;
+  const cfg = (raw.config || {}) as Record<string, unknown>;
+  return {
+    config: {
+      isEnabled: Boolean(cfg.isEnabled),
+      qrisImageDataUrl: typeof cfg.qrisImageDataUrl === 'string' ? cfg.qrisImageDataUrl : null,
+      qrisMerchantName:
+        typeof cfg.qrisMerchantName === 'string' && cfg.qrisMerchantName.trim()
+          ? cfg.qrisMerchantName
+          : 'Cozel Studio',
+      paymentInstructions:
+        typeof cfg.paymentInstructions === 'string'
+          ? cfg.paymentInstructions
+          : DEFAULT_MONETIZATION_CONFIG.paymentInstructions,
+      whatsappContact: typeof cfg.whatsappContact === 'string' ? cfg.whatsappContact : '',
+      packages:
+        Array.isArray(cfg.packages) && cfg.packages.length > 0
+          ? (cfg.packages as MonetizationPackageTier[])
+          : DEFAULT_MONETIZATION_PACKAGES,
+      updatedAt: String(cfg.updatedAt || new Date().toISOString()),
+    },
+    submissions: Array.isArray(raw.submissions)
+      ? (raw.submissions as PaymentSubmissionRecord[])
+      : [],
+    subscriptions: Array.isArray(raw.subscriptions)
+      ? (raw.subscriptions as AdminUserSubscriptionRow[])
+      : [],
+  };
+}
+
+export async function saveAdminMonetizationConfig(config: MonetizationConfig): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase belum dikonfigurasi.');
+  }
+  const token = requireAdminToken();
+  const { error } = await client.rpc('admin_save_monetization_config', {
+    p_token: token,
+    p_is_enabled: config.isEnabled,
+    p_qris_image_data_url: config.qrisImageDataUrl || '',
+    p_qris_merchant_name: config.qrisMerchantName,
+    p_payment_instructions: config.paymentInstructions,
+    p_whatsapp_contact: config.whatsappContact,
+    p_packages: config.packages,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function reviewAdminPaymentSubmission(
+  submissionId: string,
+  decision: 'approved' | 'rejected',
+  adminNote = ''
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase belum dikonfigurasi.');
+  }
+  const token = requireAdminToken();
+  const { error } = await client.rpc('admin_review_payment_submission', {
+    p_token: token,
+    p_submission_id: submissionId,
+    p_decision: decision,
+    p_admin_note: adminNote,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function grantAdminUserSubscriptionByEmail(params: {
+  email: string;
+  tierId: string;
+  tierName: string;
+  durationDays: number; // 0 = lifetime, -1 = revoke
+  notes?: string;
+}): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase belum dikonfigurasi.');
+  }
+  const token = requireAdminToken();
+  const { error } = await client.rpc('admin_grant_user_subscription_by_email', {
+    p_token: token,
+    p_email: params.email,
+    p_tier_id: params.tierId,
+    p_tier_name: params.tierName,
+    p_duration_days: params.durationDays,
+    p_notes: params.notes || '',
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}

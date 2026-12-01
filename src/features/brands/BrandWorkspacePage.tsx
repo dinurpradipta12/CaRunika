@@ -6,7 +6,9 @@ import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { ModalDialog } from '@/components/modals/ModalDialog';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { getAllAvailableFonts } from '@/services/fonts/fontService';
+import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { Brand, FontRecord } from '@/types/domain';
 import { cn } from '@/utils/cn';
@@ -119,6 +121,11 @@ export default function BrandWorkspacePage() {
       await updateBrand(editingBrand.id, payload);
       pushToast({ title: `Brand Vault "${payload.name}" diperbarui`, variant: 'success' });
     } else {
+      const mon = useMonetizationStore.getState();
+      if (mon.isFreeRestricted() && brands.length >= FREE_TIER_LIMITS.maxBrandWorkspaces) {
+        mon.guardProFeature('multi_brand_switcher');
+        return;
+      }
       const created = await createBrand(payload);
       setActiveBrandId(created.id);
       pushToast({

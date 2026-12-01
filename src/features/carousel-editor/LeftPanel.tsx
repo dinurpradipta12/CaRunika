@@ -17,6 +17,8 @@ import {
 import { Button } from '@/components/common/Button';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
+import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { EditorAssistantPanel } from '@/features/carousel-editor/EditorAssistantPanel';
 import {
   buildEngagementSticker,
@@ -883,14 +885,21 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
                 Reference Themes
               </h3>
               <div className="mt-2 space-y-1.5">
-                {BUILT_IN_TEMPLATES.map((tpl) => {
+                {BUILT_IN_TEMPLATES.map((tpl, tplIdx) => {
                   const active =
                     project.themeStyle ? project.themeStyle === tpl.themeStyle : project.templateId === tpl.id;
+                  const lockedTheme =
+                    tplIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
+                    useMonetizationStore.getState().isFreeRestricted();
                   return (
                     <button
                       key={tpl.id}
                       type="button"
                       onClick={() => {
+                        if (lockedTheme) {
+                          useMonetizationStore.getState().guardProFeature('carousel_themes');
+                          return;
+                        }
                         if (templateScope === 'all') {
                           applyTemplateStyleToDeck(tpl);
                         } else {
@@ -899,13 +908,16 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
                       }}
                       className={cn(
                         'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer',
+                        lockedTheme && 'opacity-65',
                         active
                           ? 'border-[var(--accent-color)] bg-[var(--accent-soft)]/50'
                           : 'border-[var(--border-color)] bg-[var(--surface-secondary)] hover:bg-[var(--surface-elevated)]'
                       )}
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-[var(--text-primary)] truncate">{tpl.name}</p>
+                        <p className="font-medium text-[var(--text-primary)] truncate">
+                          {tpl.name} {lockedTheme ? '🔒' : ''}
+                        </p>
                         <p className="text-[10px] text-[var(--text-muted)]">
                           {tpl.fonts.heading} • {tpl.category}
                         </p>

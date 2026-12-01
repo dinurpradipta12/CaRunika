@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { ProFeatureLockCard } from '@/components/monetization/ProFeatureLockCard';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { InstagramIcon, LinkedInIcon, ThreadsIcon } from '@/components/common/PlatformIcons';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import {
@@ -99,6 +101,7 @@ export default function ContentAnalyticsPage() {
   const projects = useProjectsStore((s) => s.projects);
   const loadProjects = useProjectsStore((s) => s.loadProjects);
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
 
   const [activeTab, setActiveTab] = useState<AnalyticsTab>('post');
   const [savedAudits, setSavedAudits] = useState<SavedAnalyticsAuditRecord[]>([]);
@@ -381,6 +384,14 @@ export default function ContentAnalyticsPage() {
     await deleteAnalyticsAudit(id);
     setSavedAudits((prev) => prev.filter((item) => item.id !== id));
   };
+
+  if (isFreeRestricted) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12">
+        <ProFeatureLockCard feature="analytics_page" />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full space-y-5 px-2 py-4 sm:px-3">

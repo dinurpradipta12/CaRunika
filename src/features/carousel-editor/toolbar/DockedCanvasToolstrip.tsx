@@ -17,6 +17,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
+import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import {
   buildEngagementSticker,
   buildQuickTextElement,
@@ -463,23 +465,34 @@ export function DockedCanvasToolstrip({
                   Ganti Tema Deck
                 </p>
                 <div className="grid grid-cols-2 gap-1 max-h-36 overflow-y-auto cs-scroller">
-                  {BUILT_IN_TEMPLATES.slice(0, 8).map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => {
-                        applyTemplateStyleToDeck(tpl);
-                        setFlyout(null);
-                      }}
-                      className="flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] px-2 py-1 text-left text-[10px] hover:bg-[var(--surface-secondary)] cursor-pointer truncate"
-                    >
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
-                        style={{ backgroundColor: tpl.palette.accent }}
-                      />
-                      <span className="truncate">{tpl.name}</span>
-                    </button>
-                  ))}
+                  {BUILT_IN_TEMPLATES.slice(0, 8).map((tpl, tplIdx) => {
+                    const lockedTheme =
+                      tplIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
+                      useMonetizationStore.getState().isFreeRestricted();
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          if (lockedTheme) {
+                            useMonetizationStore.getState().guardProFeature('carousel_themes');
+                            return;
+                          }
+                          applyTemplateStyleToDeck(tpl);
+                          setFlyout(null);
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] px-2 py-1 text-left text-[10px] hover:bg-[var(--surface-secondary)] cursor-pointer truncate"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                          style={{ backgroundColor: tpl.palette.accent }}
+                        />
+                        <span className="truncate">
+                          {tpl.name} {lockedTheme ? '🔒' : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>

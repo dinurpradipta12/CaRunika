@@ -44,8 +44,10 @@ import {
 } from '@/services/export/contentScriptPdfExporter';
 import { executeExport } from '@/services/export/exportEngine';
 import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
+import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
 import { getAllAvailableFonts, hydrateUploadedFonts } from '@/services/fonts/fontService';
 import { useEditorStore } from '@/stores/useEditorStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { FontRecord } from '@/types/domain';
@@ -712,7 +714,16 @@ export default function DeckStagePage() {
             <span>Fine-Tune di Editor</span>
           </Button>
 
-          <Button size="sm" variant="outline" onClick={() => setReviewShareOpen(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (!useMonetizationStore.getState().guardProFeature('client_review_preview')) {
+                return;
+              }
+              setReviewShareOpen(true);
+            }}
+          >
             <Link2 className="h-3.5 w-3.5" />
             <span>Review Klien</span>
           </Button>
@@ -752,23 +763,35 @@ export default function DeckStagePage() {
             <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Deck Theme:
             </span>
-            {BUILT_IN_TEMPLATES.map((tpl) => {
+            {BUILT_IN_TEMPLATES.map((tpl, tplIdx) => {
               const active =
                 project.themeStyle ? project.themeStyle === tpl.themeStyle : project.templateId === tpl.id;
+              const lockedTheme =
+                tplIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
+                useMonetizationStore.getState().isFreeRestricted();
               return (
                 <button
                   key={tpl.id}
                   type="button"
-                  onClick={() => applyTemplateStyleToDeck(tpl)}
+                  onClick={() => {
+                    if (lockedTheme) {
+                      useMonetizationStore.getState().guardProFeature('carousel_themes');
+                      return;
+                    }
+                    applyTemplateStyleToDeck(tpl);
+                  }}
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors cs-focus cursor-pointer',
+                    lockedTheme && 'opacity-65',
                     active
                       ? 'border-[var(--accent-color)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
                       : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)]'
                   )}
                 >
                   <ThemeBadgeSwatch template={tpl} className="h-3.5 w-3.5" />
-                  <span>{tpl.name}</span>
+                  <span>
+                    {tpl.name} {lockedTheme ? '🔒' : ''}
+                  </span>
                 </button>
               );
             })}

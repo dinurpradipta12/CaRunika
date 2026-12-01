@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { ProFeatureLockCard } from '@/components/monetization/ProFeatureLockCard';
 import {
   ContentPhasingTimelineBoard,
   type PhasingItemContentDetail,
@@ -59,6 +60,7 @@ import {
 } from '@/services/pipeline/contentPlanService';
 import { listVideoScripts, saveVideoScript } from '@/services/video/videoScriptStorage';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type {
@@ -101,6 +103,7 @@ export default function ContentPipelinePage() {
   const updateProjectPipeline = useProjectsStore((s) => s.updateProjectPipeline);
   const brands = useBrandsStore((s) => s.brands);
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
   const pushToast = useToastStore((s) => s.pushToast);
 
   const initialTab = searchParams.get('tab');
@@ -821,7 +824,16 @@ export default function ContentPipelinePage() {
                           {item.kind === 'project' && item.project ? (
                             <button
                               type="button"
-                              onClick={() => setShareProject(item.project!)}
+                              onClick={() => {
+                                if (
+                                  !useMonetizationStore
+                                    .getState()
+                                    .guardProFeature('client_review_preview')
+                                ) {
+                                  return;
+                                }
+                                setShareProject(item.project!);
+                              }}
                               className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cursor-pointer"
                             >
                               <Link2 className="h-3 w-3" />
@@ -848,6 +860,11 @@ export default function ContentPipelinePage() {
           })}
         </div>
       ) : viewTab === 'plan' ? (
+        isFreeRestricted ? (
+          <div className="mx-auto max-w-2xl py-8">
+            <ProFeatureLockCard feature="pipeline_content_plan" />
+          </div>
+        ) : (
         /* Content Plan View (Table + Saved Phasing & Timeline) */
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 px-3.5 py-2.5 text-xs">
@@ -1142,6 +1159,11 @@ export default function ContentPipelinePage() {
               </table>
             </div>
           )}
+        </div>
+        )
+      ) : isFreeRestricted ? (
+        <div className="mx-auto max-w-2xl py-8">
+          <ProFeatureLockCard feature="pipeline_inbox_review" />
         </div>
       ) : (
         /* Client Review Inbox */

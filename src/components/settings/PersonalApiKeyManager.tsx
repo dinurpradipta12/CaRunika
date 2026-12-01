@@ -10,6 +10,8 @@ import {
   verifyAndConnectProviderKey,
   type CloudProviderId,
 } from '@/services/ai/byokStorage';
+import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { cn } from '@/utils/cn';
@@ -62,6 +64,11 @@ export function PersonalApiKeyManager({
     CLOUD_PROVIDER_CATALOG.find((p) => p.id === selectedProvider) || CLOUD_PROVIDER_CATALOG[0];
 
   const handleOpenAddProvider = () => {
+    const mon = useMonetizationStore.getState();
+    if (mon.isFreeRestricted() && connectedList.length >= FREE_TIER_LIMITS.maxApiKeys) {
+      mon.guardProFeature('multi_api_key');
+      return;
+    }
     const connectedIds = new Set(connectedList.map((c) => c.meta.id));
     const nextUnconnected =
       CLOUD_PROVIDER_CATALOG.find((p) => !connectedIds.has(p.id))?.id ?? 'gemini';
@@ -79,6 +86,16 @@ export function PersonalApiKeyManager({
   };
 
   const handleConnect = async () => {
+    const mon = useMonetizationStore.getState();
+    const alreadyConnected = connectedList.some((c) => c.meta.id === selectedProvider);
+    if (
+      !alreadyConnected &&
+      mon.isFreeRestricted() &&
+      connectedList.length >= FREE_TIER_LIMITS.maxApiKeys
+    ) {
+      mon.guardProFeature('multi_api_key');
+      return;
+    }
     setConnecting(true);
     setFeedback({ ok: true, text: `Memverifikasi API key ${activeMeta.name}...` });
     try {

@@ -6,6 +6,7 @@ import {
   BarChart3,
   CheckCircle2,
   Cloud,
+  Crown,
   Database,
   Download,
   ExternalLink,
@@ -29,6 +30,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { AdminPanel } from '@/components/settings/AdminPanel';
 import { AdminDashboardCharts } from '@/features/admin/AdminDashboardCharts';
+import { AdminProPackageTab } from '@/features/admin/AdminProPackageTab';
 import { APP_THEME_PRESETS } from '@/constants/themes';
 import {
   collectAdminUsageStats,
@@ -58,6 +60,7 @@ import { cn } from '@/utils/cn';
 export type AdminConsoleTab =
   | 'dashboard'
   | 'analytics'
+  | 'pro-package'
   | 'early-access'
   | 'broadcast'
   | 'app-settings';
@@ -79,6 +82,12 @@ const ADMIN_TABS: Array<{
     label: 'Analitik & User',
     description: 'Statistik pemakaian, token AI, dan daftar user',
     icon: BarChart3,
+  },
+  {
+    id: 'pro-package',
+    label: 'Pro Package',
+    description: 'Mode berbayar, QRIS, paket harga & approval Pro',
+    icon: Crown,
   },
   {
     id: 'early-access',
@@ -877,6 +886,8 @@ export function AdminConsolePage() {
           </section>
         </div>
       ) : null}
+
+      {activeTab === 'pro-package' ? <AdminProPackageTab /> : null}
     </div>
   );
 }

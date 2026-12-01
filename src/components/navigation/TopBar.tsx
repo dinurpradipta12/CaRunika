@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Cloud,
   Copy,
+  Crown,
   LogIn,
   LogOut,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
 } from '@/services/ai/prompts/promptBuilder';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { cn } from '@/utils/cn';
 
@@ -51,6 +53,9 @@ export function TopBar({
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const loadBrands = useBrandsStore((s) => s.loadBrands);
   const setActiveBrandId = useBrandsStore((s) => s.setActiveBrandId);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
+  const openUpgradeModal = useMonetizationStore((s) => s.openUpgradeModal);
+  const latestSubmissionStatus = useMonetizationStore((s) => s.latestSubmission?.status);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -326,6 +331,18 @@ export function TopBar({
             </button>
           ) : (
             <>
+          {isFreeRestricted ? (
+            <button
+              type="button"
+              onClick={() => openUpgradeModal()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-bold text-amber-800 transition hover:bg-amber-500/25 cs-focus cursor-pointer"
+            >
+              <Crown className="h-3.5 w-3.5 text-amber-600" />
+              <span>
+                {latestSubmissionStatus === 'pending' ? 'Menunggu Pro' : 'Upgrade Pro'}
+              </span>
+            </button>
+          ) : null}
           {updateAvailable ? (
             <button
               type="button"

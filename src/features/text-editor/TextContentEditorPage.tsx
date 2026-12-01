@@ -16,12 +16,14 @@ import {
 import { LinkedInIcon, ThreadsIcon } from '@/components/common/PlatformIcons';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { ProFeatureLockCard } from '@/components/monetization/ProFeatureLockCard';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
 import {
   buildContentScriptPdfInputFromProject,
   exportContentScriptToPdf,
 } from '@/services/export/contentScriptPdfExporter';
 import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
@@ -499,15 +501,19 @@ export default function TextContentEditorPage() {
 
         {/* Right Column: Live Social Preview */}
         <div className="flex min-h-0 flex-col">
-          <SocialTextPreview
-            mode={mode}
-            payload={draft}
-            defaultDisplayName={displayName || 'Creator'}
-            onChangePayload={(next) => {
-              setDraft(next);
-              setDirty(true);
-            }}
-          />
+          {useMonetizationStore.getState().isFreeRestricted() ? (
+            <ProFeatureLockCard feature="text_live_view" />
+          ) : (
+            <SocialTextPreview
+              mode={mode}
+              payload={draft}
+              defaultDisplayName={displayName || 'Creator'}
+              onChangePayload={(next) => {
+                setDraft(next);
+                setDirty(true);
+              }}
+            />
+          )}
         </div>
       </div>
     </div>

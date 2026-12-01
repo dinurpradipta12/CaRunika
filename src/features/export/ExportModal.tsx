@@ -4,6 +4,7 @@ import { Button } from '@/components/common/Button';
 import { ModalDialog } from '@/components/modals/ModalDialog';
 import { executeExport, type ExportFormat } from '@/services/export/exportEngine';
 import { useEditorStore } from '@/stores/useEditorStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
@@ -180,17 +181,29 @@ export function ExportModal({ open, onClose }: { open: boolean; onClose: () => v
               Export Format
             </p>
             <div className="mt-2 grid grid-cols-5 gap-2">
-              {(['png', 'jpg', 'pdf', 'zip', 'pptx'] as const).map((fmt) => (
-                <Button
-                  key={fmt}
-                  size="sm"
-                  variant={format === fmt ? 'primary' : 'outline'}
-                  onClick={() => setFormat(fmt)}
-                  className="uppercase"
-                >
-                  {fmt === 'pptx' ? 'PPTX' : fmt}
-                </Button>
-              ))}
+              {(['png', 'jpg', 'pdf', 'zip', 'pptx'] as const).map((fmt) => {
+                const pptxLocked =
+                  fmt === 'pptx' && useMonetizationStore.getState().isFreeRestricted();
+                return (
+                  <Button
+                    key={fmt}
+                    size="sm"
+                    variant={format === fmt ? 'primary' : 'outline'}
+                    onClick={() => {
+                      if (
+                        fmt === 'pptx' &&
+                        !useMonetizationStore.getState().guardProFeature('carousel_canva_ppt_export')
+                      ) {
+                        return;
+                      }
+                      setFormat(fmt);
+                    }}
+                    className="uppercase"
+                  >
+                    {fmt === 'pptx' ? (pptxLocked ? 'PPTX 🔒' : 'PPTX') : fmt}
+                  </Button>
+                );
+              })}
             </div>
             {format === 'pptx' ? (
               <p className="mt-2 rounded-xl border border-[var(--editorial-highlight)]/30 bg-[var(--accent-soft)]/40 px-3 py-2 text-[11px] text-[var(--text-secondary)]">

@@ -17,6 +17,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { TeleprompterModal } from '@/features/reels/TeleprompterModal';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { exportVideoScriptToPdf } from '@/services/export/videoScriptPdfExporter';
@@ -207,6 +208,7 @@ export default function ReelsScriptStudioPage() {
 
   const handleExportPdf = async () => {
     if (!activeScript) return;
+    if (!useMonetizationStore.getState().guardProFeature('reels_pdf_export')) return;
     const logoDataUrl = await loadCozelPdfLogoDataUrl();
     exportVideoScriptToPdf(activeScript, { save: true, logoDataUrl });
     pushToast({
@@ -475,7 +477,16 @@ export default function ReelsScriptStudioPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Button size="sm" variant="secondary" onClick={() => setTeleprompterOpen(true)}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        if (!useMonetizationStore.getState().guardProFeature('reels_teleprompter')) {
+                          return;
+                        }
+                        setTeleprompterOpen(true);
+                      }}
+                    >
                       <MonitorPlay className="h-3.5 w-3.5" />
                       Teleprompter
                     </Button>

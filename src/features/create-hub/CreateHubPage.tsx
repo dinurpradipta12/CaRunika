@@ -157,7 +157,9 @@ import {
 import { buildGuestChatReply } from './guestAssistantReply';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
+import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { CanonicalCarouselPayload } from '@/types/ai';
@@ -1480,6 +1482,8 @@ export default function CreateHubPage() {
       );
       return null;
     }
+    const deckQuota = await useMonetizationStore.getState().consumeDailyDeckQuota();
+    if (!deckQuota.allowed) return null;
     const payload: CanonicalCarouselPayload = {
       ...previewData,
       project: {
@@ -1536,6 +1540,12 @@ export default function CreateHubPage() {
           applyCanonicalPayloadToProject(existingProject, normalizedPayload)
         );
       } else {
+        const textQuota = await useMonetizationStore
+          .getState()
+          .consumeTextPlatformGenerateQuota();
+        if (!textQuota.allowed) return undefined;
+        const deckQuota = await useMonetizationStore.getState().consumeDailyDeckQuota();
+        if (!deckQuota.allowed) return undefined;
         savedProject = await createFromCanonical(normalizedPayload, {
           brand: activeBrand,
           template: selectedTemplate,
@@ -1638,6 +1648,7 @@ export default function CreateHubPage() {
 
   const handlePrepareCanvaPptProduction = (triggerMessage?: string) => {
     if (preparingCanvaPpt || generating) return;
+    if (!useMonetizationStore.getState().guardProFeature('carousel_canva_ppt_export')) return;
     if (isGuestMode) {
       openAuthModal(
         'Masuk dengan Google untuk membuat, menyimpan, atau mengekspor versi Canva (PPTX).'
@@ -2009,6 +2020,7 @@ export default function CreateHubPage() {
   }, []);
 
   const handleCreatePhasingPlan = () => {
+    if (!useMonetizationStore.getState().guardProFeature('ideation_phasing_timeline')) return;
     if (!ideationTree || selectedTimelineIdeaIds.length === 0) return;
     const [yStr, mStr] = phasingMonthInput.split('-');
     const year = Number(yStr) || new Date().getFullYear();
@@ -2219,6 +2231,13 @@ export default function CreateHubPage() {
       let isError = false;
 
       if (shouldUseIdeation) {
+        if (!ideationTree) {
+          const ideationQuota = await useMonetizationStore.getState().consumeIdeationCreateQuota();
+          if (!ideationQuota.allowed) {
+            setGenerating(false);
+            return;
+          }
+        }
         if (activeModelOption.provider !== 'prompt-only') {
           const provider = AI_PROVIDER_REGISTRY[activeModelOption.provider];
           if (!provider.chat) {
@@ -3161,6 +3180,9 @@ export default function CreateHubPage() {
       }
       return;
     }
+
+    const msgQuota = await useMonetizationStore.getState().consumeAssistantMessageQuota();
+    if (!msgQuota.allowed) return;
 
     if (trimmed.startsWith('/')) {
       executeSlashCommand(trimmed);
@@ -5069,7 +5091,15 @@ export default function CreateHubPage() {
                 <button
                   key={viewKey}
                   type="button"
-                  onClick={() => setRightView(viewKey)}
+                  onClick={() => {
+                    if (
+                      viewKey === 'phasing' &&
+                      !useMonetizationStore.getState().guardProFeature('ideation_phasing_timeline')
+                    ) {
+                      return;
+                    }
+                    setRightView(viewKey);
+                  }}
                   className={cn(
                     'rounded-full px-2.5 py-1 font-medium transition-colors cs-focus cursor-pointer',
                     rightView === viewKey
@@ -5078,6 +5108,9 @@ export default function CreateHubPage() {
                   )}
                 >
                   {label}
+                  {viewKey === 'phasing' && useMonetizationStore.getState().isFreeRestricted()
+                    ? ' 🔒'
+                    : ''}
                 </button>
               ))}
             </div>
@@ -5106,7 +5139,15 @@ export default function CreateHubPage() {
                         type="button"
                         role="tab"
                         aria-selected={livePreviewMode === modeKey}
-                        onClick={() => setLivePreviewMode(modeKey)}
+                        onClick={() => {
+                          if (
+                            (modeKey === 'threads' || modeKey === 'linkedin') &&
+                            !useMonetizationStore.getState().guardProFeature('text_live_view')
+                          ) {
+                            return;
+                          }
+                          setLivePreviewMode(modeKey);
+                        }}
                         className={cn(
                           'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition-colors cs-focus cursor-pointer',
                           livePreviewMode === modeKey
@@ -5121,7 +5162,13 @@ export default function CreateHubPage() {
                         ) : (
                           <LinkedInIcon className="h-3 w-3" />
                         )}
-                        <span>{modeLabel}</span>
+                        <span>
+                          {modeLabel}
+                          {(modeKey === 'threads' || modeKey === 'linkedin') &&
+                          useMonetizationStore.getState().isFreeRestricted()
+                            ? ' 🔒'
+                            : ''}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -5478,26 +5525,41 @@ export default function CreateHubPage() {
                   aria-label="Visual style preset"
                   className="cs-scroller flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 pr-6 pt-0.5"
                 >
-                  {BUILT_IN_TEMPLATES.map((tpl) => (
-                    <ThemeGalleryCard
-                      key={tpl.id}
-                      template={tpl}
-                      selected={selectedTemplateId === tpl.id}
-                      onSelect={() => {
-                        setSelectedTemplateId(tpl.id);
-                        setPreviewData((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                slides: prev.slides.map((s) =>
-                                  s.layoutLocked ? { ...s, layoutLocked: false } : s
-                                ),
-                              }
-                            : prev
-                        );
-                      }}
-                    />
-                  ))}
+                  {BUILT_IN_TEMPLATES.map((tpl, tplIdx) => {
+                    const lockedTheme =
+                      tplIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
+                      useMonetizationStore.getState().isFreeRestricted();
+                    return (
+                      <div key={tpl.id} className={lockedTheme ? 'relative opacity-60' : 'relative'}>
+                        <ThemeGalleryCard
+                          template={tpl}
+                          selected={selectedTemplateId === tpl.id}
+                          onSelect={() => {
+                            if (lockedTheme) {
+                              useMonetizationStore.getState().guardProFeature('carousel_themes');
+                              return;
+                            }
+                            setSelectedTemplateId(tpl.id);
+                            setPreviewData((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    slides: prev.slides.map((s) =>
+                                      s.layoutLocked ? { ...s, layoutLocked: false } : s
+                                    ),
+                                  }
+                                : prev
+                            );
+                          }}
+                        />
+                        {lockedTheme ? (
+                          <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                            PRO
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
                 <div
                   aria-hidden="true"

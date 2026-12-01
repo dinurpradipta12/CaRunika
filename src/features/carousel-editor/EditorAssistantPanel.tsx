@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { FormattedChatText } from '@/components/chat/ChatMessageContent';
 import { Button } from '@/components/common/Button';
+import { ProFeatureLockCard } from '@/components/monetization/ProFeatureLockCard';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import {
   areActionsMutuallyExclusiveChoices,
   executeEditorAssistantActionWithStatus,
@@ -91,7 +93,15 @@ export function EditorAssistantPanel() {
     }
   }, [messages, storageKey]);
 
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
   if (!project) return null;
+  if (isFreeRestricted) {
+    return (
+      <div className="p-3">
+        <ProFeatureLockCard feature="editor_assistant" compact />
+      </div>
+    );
+  }
   const slide = project.slides[activeSlideIndex] || project.slides[0];
   if (!slide) return null;
 
