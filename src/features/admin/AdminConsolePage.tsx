@@ -45,6 +45,10 @@ import {
 import { loadLocalAnnouncementConfig } from '@/services/admin/announcementService';
 import { loadLocalLoginModalConfig } from '@/services/admin/loginModalConfigService';
 import {
+  fetchAdminMonetizationOverview,
+  type AdminUserSubscriptionRow,
+} from '@/services/monetization/monetizationService';
+import {
   getEffectiveSupabaseConfig,
   testSupabaseConnection,
   type SupabaseConnectionTestResult,
@@ -130,6 +134,17 @@ function formatDateTime(iso?: string | number | null): string {
   });
 }
 
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 type UserSortKey = 'recent' | 'decks' | 'joined';
 
 export function AdminConsolePage() {
@@ -158,6 +173,7 @@ export function AdminConsolePage() {
   const session = loadAdminSession();
   const [localStats, setLocalStats] = useState<AdminUsageStats | null>(null);
   const [platformAnalytics, setPlatformAnalytics] = useState<AdminPlatformAnalytics | null>(null);
+  const [userSubscriptions, setUserSubscriptions] = useState<AdminUserSubscriptionRow[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
   const [eaConfig, setEaConfig] = useState<EarlyAccessConfig>(() => loadEarlyAccessConfig());
@@ -179,12 +195,16 @@ export function AdminConsolePage() {
   const refreshConsoleData = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [statsRes, platformRes] = await Promise.all([
+      const [statsRes, platformRes, monetizationRes] = await Promise.all([
         collectAdminUsageStats(),
         fetchAdminPlatformAnalytics(),
+        fetchAdminMonetizationOverview().catch(() => null),
       ]);
       setLocalStats(statsRes);
       setPlatformAnalytics(platformRes);
+      if (monetizationRes) {
+        setUserSubscriptions(monetizationRes.subscriptions);
+      }
       setEaConfig(loadEarlyAccessConfig());
       setBroadcastConfig(loadLocalAnnouncementConfig());
       setLoginShowcase(loadLocalLoginModalConfig());
@@ -192,6 +212,18 @@ export function AdminConsolePage() {
       setLoadingData(false);
     }
   }, []);
+
+  const subscriptionLookup = useMemo(() => {
+    const byId = new Map<string, AdminUserSubscriptionRow>();
+    const byEmail = new Map<string, AdminUserSubscriptionRow>();
+    for (const sub of userSubscriptions) {
+      byId.set(sub.userId, sub);
+      if (sub.userEmail) {
+        byEmail.set(sub.userEmail.trim().toLowerCase(), sub);
+      }
+    }
+    return { byId, byEmail };
+  }, [userSubscriptions]);
 
   useEffect(() => {
     void refreshConsoleData();
@@ -602,11 +634,13 @@ export function AdminConsolePage() {
                   : 'Belum ada user permanen terdaftar di Supabase.'}
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-[var(--border-color)]">
-                <table className="w-full min-w-[720px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[var(--border-color)] bg-[var(--surface-secondary)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="max-h-[520px] overflow-auto rounded-xl border border-[var(--border-color)] cs-scroller">
+                <table className="w-full min-w-[980px] border-collapse text-left text-xs">
+                  <thead className="sticky top-0 z-10 bg-[var(--surface-secondary)] shadow-2xs">
+                    <tr className="border-b border-[var(--border-color)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       <th className="px-3.5 py-2.5">User</th>
+                      <th className="px-3 py-2.5">Status Paket</th>
+                      <th className="px-3 py-2.5">Mulai / Berakhir</th>
                       <th className="px-3 py-2.5 text-right">Decks</th>
                       <th className="px-3 py-2.5 text-right">Brands</th>
                       <th className="px-3 py-2.5 text-right">Ideation</th>
@@ -617,53 +651,105 @@ export function AdminConsolePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-color)]/70">
-                    {filteredUsers.map((u) => (
-                      <tr key={u.id} className="hover:bg-[var(--surface-secondary)]/50">
-                        <td className="px-3.5 py-2.5">
-                          <div className="flex items-center gap-2.5">
-                            {u.avatarUrl ? (
-                              <img
-                                src={u.avatarUrl}
-                                alt={u.displayName}
-                                referrerPolicy="no-referrer"
-                                className="h-7 w-7 shrink-0 rounded-full object-cover"
-                              />
-                            ) : (
-                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[11px] font-bold text-[var(--accent-foreground)]">
-                                {u.displayName.charAt(0).toUpperCase()}
-                              </span>
-                            )}
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-[var(--text-primary)]">
-                                {u.displayName}
-                              </p>
-                              <p className="truncate text-[11px] text-[var(--text-muted)]">{u.email}</p>
+                    {filteredUsers.map((u) => {
+                      const sub =
+                        subscriptionLookup.byId.get(u.id) ||
+                        subscriptionLookup.byEmail.get((u.email || '').trim().toLowerCase());
+                      const isExpired = Boolean(
+                        sub &&
+                          sub.tierId !== 'free' &&
+                          sub.expiresAt &&
+                          new Date(sub.expiresAt).getTime() <= Date.now()
+                      );
+                      const isActivePro = Boolean(
+                        sub && sub.tierId !== 'free' && sub.status === 'active' && !isExpired
+                      );
+                      return (
+                        <tr key={u.id} className="hover:bg-[var(--surface-secondary)]/50">
+                          <td className="px-3.5 py-2.5">
+                            <div className="flex items-center gap-2.5">
+                              {u.avatarUrl ? (
+                                <img
+                                  src={u.avatarUrl}
+                                  alt={u.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="h-7 w-7 shrink-0 rounded-full object-cover"
+                                />
+                              ) : (
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[11px] font-bold text-[var(--accent-foreground)]">
+                                  {u.displayName.charAt(0).toUpperCase()}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-[var(--text-primary)]">
+                                  {u.displayName}
+                                </p>
+                                <p className="truncate text-[11px] text-[var(--text-muted)]">
+                                  {u.email}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-semibold text-[var(--text-primary)]">
-                          {formatNumber(u.projectsCount)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
-                          {formatNumber(u.brandsCount)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
-                          {formatNumber(u.ideationsCount)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
-                          {formatNumber(u.scriptsCount)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
-                          {formatNumber(u.reviewLinksCount)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-[11px] text-[var(--text-muted)]">
-                          {formatDateTime(u.createdAt)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)]">
-                          {formatDateTime(u.lastSignInAt || u.lastProjectAt)}
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {isActivePro && sub ? (
+                              <Badge tone="success" className="gap-1">
+                                <Crown className="h-3 w-3" />
+                                <span>{sub.tierName}</span>
+                              </Badge>
+                            ) : isExpired || sub?.status === 'expired' ? (
+                              <Badge tone="warning">Expired</Badge>
+                            ) : sub?.status === 'revoked' ? (
+                              <Badge tone="danger">Dicabut</Badge>
+                            ) : (
+                              <Badge tone="neutral">Free</Badge>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-[11px]">
+                            {sub && sub.tierId !== 'free' ? (
+                              <div className="space-y-0.5">
+                                <p className="text-[var(--text-secondary)]">
+                                  Mulai: <span className="font-medium text-[var(--text-primary)]">{formatShortDate(sub.startsAt)}</span>
+                                </p>
+                                <p className="text-[var(--text-muted)]">
+                                  Habis:{' '}
+                                  <span
+                                    className={cn(
+                                      'font-medium',
+                                      isExpired ? 'text-rose-600' : 'text-[var(--text-primary)]'
+                                    )}
+                                  >
+                                    {sub.expiresAt ? formatShortDate(sub.expiresAt) : 'Lifetime'}
+                                  </span>
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold text-[var(--text-primary)]">
+                            {formatNumber(u.projectsCount)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
+                            {formatNumber(u.brandsCount)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
+                            {formatNumber(u.ideationsCount)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
+                            {formatNumber(u.scriptsCount)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
+                            {formatNumber(u.reviewLinksCount)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-[11px] text-[var(--text-muted)]">
+                            {formatDateTime(u.createdAt)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)]">
+                            {formatDateTime(u.lastSignInAt || u.lastProjectAt)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
