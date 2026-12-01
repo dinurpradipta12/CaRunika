@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  buildGoogleSheetsCopyUrl,
   CONTENT_PLAN_HEADERS,
+  DEFAULT_MASTER_SHEETS_TEMPLATE_URL,
   extractSpreadsheetId,
   serializeContentPlanRowValues,
 } from '@/services/integrations/googleSheetsSyncService';
@@ -79,12 +81,12 @@ describe('Content Plan & Google Sheets Sync', () => {
     expect(listPlannedContentItems('brand-1')).toHaveLength(0);
   });
 
-  it('extracts Google Spreadsheet IDs from URLs and serializes Content Plan rows cleanly', () => {
-    expect(
-      extractSpreadsheetId('https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0')
-    ).toBe('1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms');
-    expect(extractSpreadsheetId('1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms')).toBe(
-      '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms'
+  it('extracts Google Spreadsheet IDs, builds /copy links, and serializes B10:G template rows cleanly', () => {
+    expect(extractSpreadsheetId(DEFAULT_MASTER_SHEETS_TEMPLATE_URL)).toBe(
+      '1n2ja3xmGBbHe1Nav2bvXUflqItPLn5IckRzAVqfPk-o'
+    );
+    expect(buildGoogleSheetsCopyUrl(DEFAULT_MASTER_SHEETS_TEMPLATE_URL)).toBe(
+      'https://docs.google.com/spreadsheets/d/1n2ja3xmGBbHe1Nav2bvXUflqItPLn5IckRzAVqfPk-o/copy'
     );
     expect(extractSpreadsheetId('invalid')).toBe('');
 
@@ -101,10 +103,15 @@ describe('Content Plan & Google Sheets Sync', () => {
       updatedAt: '2026-12-01T00:00:00Z',
     });
 
+    // B: Tanggal Posting | C: Pillar | D: Content Idea | E: Format content | F: Script Content | G: Status Content
     expect(values).toHaveLength(CONTENT_PLAN_HEADERS.length);
-    expect(values[0]).toBe('proj-1');
-    expect(values[1]).toBe('2026-12-10');
-    expect(values[5]).toBe('Review Klien');
-    expect(values[6]).toBe('https://cozel.app/review/abc123');
+    expect(values).toEqual([
+      '2026-12-10',
+      'Growth',
+      'Audit Bocil FYP',
+      'Carousel',
+      'https://cozel.app/review/abc123',
+      'Review Klien',
+    ]);
   });
 });

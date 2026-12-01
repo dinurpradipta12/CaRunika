@@ -23,13 +23,17 @@ import { Button } from '@/components/common/Button';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import {
+  buildGoogleSheetsCopyUrl,
   CONTENT_PLAN_HEADERS,
   extractSpreadsheetId,
+  fetchMasterSheetsTemplateFromCloud,
+  loadCachedMasterTemplateConfig,
   loadGoogleSheetsConfig,
   requestGoogleSheetsAccessToken,
   saveGoogleSheetsConfig,
   syncContentPlanToGoogleSheets,
   type GoogleSheetsSyncResult,
+  type MasterSheetsTemplateConfig,
 } from '@/services/integrations/googleSheetsSyncService';
 import {
   buildReviewShareUrl,
@@ -104,6 +108,9 @@ export default function ContentPipelinePage() {
 
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [sheetsConfig, setSheetsConfig] = useState(() => loadGoogleSheetsConfig(activeBrandId));
+  const [masterTemplate, setMasterTemplate] = useState<MasterSheetsTemplateConfig>(() =>
+    loadCachedMasterTemplateConfig()
+  );
   const [syncingSheets, setSyncingSheets] = useState(false);
   const [lastSyncResult, setLastSyncResult] = useState<GoogleSheetsSyncResult | null>(null);
 
@@ -136,6 +143,13 @@ export default function ContentPipelinePage() {
   useEffect(() => {
     void loadPipelineExtras();
     setSheetsConfig(loadGoogleSheetsConfig(activeBrandId));
+    void fetchMasterSheetsTemplateFromCloud().then((tpl) => {
+      setMasterTemplate(tpl);
+      setSheetsConfig((prev) => ({
+        ...prev,
+        sheetName: prev.sheetName || tpl.defaultSheetName,
+      }));
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects.length, activeBrandId]);
 
@@ -1028,9 +1042,33 @@ export default function ContentPipelinePage() {
             </div>
 
             <div className="space-y-3 text-xs">
+              {/* Master Template Banner (Copy Template to Drive) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent-color)]/35 bg-[var(--accent-soft)]/55 p-3">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                      Master Template Cozel
+                    </span>
+                    <Badge tone="accent">{masterTemplate.versionLabel}</Badge>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {masterTemplate.updateNotes || 'Salin template resmi Cozel ke Google Drive-mu, lalu paste link salinannya di bawah.'}
+                  </p>
+                </div>
+                <a
+                  href={buildGoogleSheetsCopyUrl(masterTemplate.templateUrl)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-foreground)] hover:opacity-90"
+                >
+                  <Copy className="h-3 w-3" />
+                  Salin Template
+                </a>
+              </div>
+
               <label className="block space-y-1">
                 <span className="font-semibold text-[var(--text-primary)]">
-                  URL atau ID Google Sheets Template
+                  URL atau ID Google Sheets Salinanmu
                 </span>
                 <input
                   type="url"
@@ -1047,18 +1085,38 @@ export default function ContentPipelinePage() {
                 />
               </label>
 
-              <label className="block space-y-1">
-                <span className="font-semibold text-[var(--text-primary)]">Nama Tab Sheet</span>
-                <input
-                  type="text"
-                  value={sheetsConfig.sheetName}
-                  onChange={(e) =>
-                    setSheetsConfig((prev) => ({ ...prev, sheetName: e.target.value }))
-                  }
-                  placeholder="Content Plan"
-                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-color)] focus:outline-none"
-                />
-              </label>
+              <div className="space-y-1.5">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-[var(--text-primary)]">Nama Tab Sheet</span>
+                  <input
+                    type="text"
+                    value={sheetsConfig.sheetName}
+                    onChange={(e) =>
+                      setSheetsConfig((prev) => ({ ...prev, sheetName: e.target.value }))
+                    }
+                    placeholder={masterTemplate.defaultSheetName}
+                    className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-color)] focus:outline-none"
+                  />
+                </label>
+                {masterTemplate.availableSheets.length > 0 ? (
+                  <div className="flex flex-wrap gap-1">
+                    {masterTemplate.availableSheets.map((tabName) => (
+                      <button
+                        key={tabName}
+                        type="button"
+                        onClick={() => setSheetsConfig((prev) => ({ ...prev, sheetName: tabName }))}
+                        className={`rounded-md border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer ${
+                          sheetsConfig.sheetName === tabName
+                            ? 'border-[var(--accent-color)] bg-[var(--accent-soft)] text-[var(--accent-color)]'
+                            : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {tabName}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
 
               <label className="flex items-start gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 cursor-pointer">
                 <input
@@ -1073,13 +1131,13 @@ export default function ContentPipelinePage() {
                   className="mt-0.5"
                 />
                 <span className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                  Otomatis buat <strong>Link Preview Publik Cozel</strong> untuk Carousel yang belum memiliki link sebelum disinkronkan.
+                  Otomatis buat <strong>Link Preview Publik Cozel</strong> untuk Carousel yang belum memiliki link, lalu masukkan ke kolom <strong>Script Content (F)</strong>.
                 </span>
               </label>
 
               <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Urutan Kolom yang Disinkronkan (A–H)
+                  Mapping Kolom Template (B10:G — Header Baris 8–9 Aman)
                 </p>
                 <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
                   {CONTENT_PLAN_HEADERS.join(' • ')}

@@ -9,6 +9,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   Images,
   Key,
   LayoutDashboard,
@@ -42,6 +43,13 @@ import {
 } from '@/services/admin/adminService';
 import { loadLocalAnnouncementConfig } from '@/services/admin/announcementService';
 import { loadLocalLoginModalConfig } from '@/services/admin/loginModalConfigService';
+import {
+  adminSaveMasterSheetsTemplateToCloud,
+  buildGoogleSheetsCopyUrl,
+  fetchMasterSheetsTemplateFromCloud,
+  loadCachedMasterTemplateConfig,
+  type MasterSheetsTemplateConfig,
+} from '@/services/integrations/googleSheetsSyncService';
 import {
   getEffectiveSupabaseConfig,
   testSupabaseConnection,
@@ -162,6 +170,13 @@ export function AdminConsolePage() {
   const [defaultNameInput, setDefaultNameInput] = useState(settings.displayName);
   const [testingSupabase, setTestingSupabase] = useState(false);
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseConnectionTestResult | null>(null);
+  const [masterTemplate, setMasterTemplate] = useState<MasterSheetsTemplateConfig>(() =>
+    loadCachedMasterTemplateConfig()
+  );
+  const [availableSheetsInput, setAvailableSheetsInput] = useState(() =>
+    loadCachedMasterTemplateConfig().availableSheets.join(', ')
+  );
+  const [savingMasterTemplate, setSavingMasterTemplate] = useState(false);
 
   useEffect(() => {
     setDefaultNameInput(settings.displayName);
@@ -170,12 +185,15 @@ export function AdminConsolePage() {
   const refreshConsoleData = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [statsRes, platformRes] = await Promise.all([
+      const [statsRes, platformRes, cloudMasterTpl] = await Promise.all([
         collectAdminUsageStats(),
         fetchAdminPlatformAnalytics(),
+        fetchMasterSheetsTemplateFromCloud(),
       ]);
       setLocalStats(statsRes);
       setPlatformAnalytics(platformRes);
+      setMasterTemplate(cloudMasterTpl);
+      setAvailableSheetsInput(cloudMasterTpl.availableSheets.join(', '));
       setEaConfig(loadEarlyAccessConfig());
       setBroadcastConfig(loadLocalAnnouncementConfig());
       setLoginShowcase(loadLocalLoginModalConfig());
@@ -693,6 +711,136 @@ export function AdminConsolePage() {
           <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5">
             <AdminPanel section="login-showcase" hideHeader />
           </div>
+
+          {/* Content Plan Google Sheets Master Template Manager */}
+          <section className="space-y-4 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5 text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <div>
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                    Master Template Google Sheets (Content Plan)
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Atur link master template Google Sheets resmi yang bisa disalin user &amp; nama tab sheet yang tersedia (format kolom B10:G).
+                  </p>
+                </div>
+              </div>
+              <a
+                href={buildGoogleSheetsCopyUrl(masterTemplate.templateUrl)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]"
+              >
+                Uji Link Copy
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <label className="block space-y-1 md:col-span-2">
+                <span className="font-semibold text-[var(--text-primary)]">URL Master Template Google Sheets</span>
+                <input
+                  type="url"
+                  value={masterTemplate.templateUrl}
+                  onChange={(e) =>
+                    setMasterTemplate((prev) => ({ ...prev, templateUrl: e.target.value }))
+                  }
+                  placeholder="https://docs.google.com/spreadsheets/d/.../edit?usp=sharing"
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-[var(--text-primary)]">Nama Tab Default</span>
+                <input
+                  type="text"
+                  value={masterTemplate.defaultSheetName}
+                  onChange={(e) =>
+                    setMasterTemplate((prev) => ({ ...prev, defaultSheetName: e.target.value }))
+                  }
+                  placeholder="Linkedin Content Plan"
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-[var(--text-primary)]">Versi Template</span>
+                <input
+                  type="text"
+                  value={masterTemplate.versionLabel}
+                  onChange={(e) =>
+                    setMasterTemplate((prev) => ({ ...prev, versionLabel: e.target.value }))
+                  }
+                  placeholder="v1.0"
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="block space-y-1 md:col-span-2">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  Daftar Tab Sheet Tersedia (pisahkan dengan koma)
+                </span>
+                <input
+                  type="text"
+                  value={availableSheetsInput}
+                  onChange={(e) => setAvailableSheetsInput(e.target.value)}
+                  placeholder="Linkedin Content Plan, Instagram Content Plan, TikTok Content Plan"
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </label>
+
+              <label className="block space-y-1 md:col-span-2">
+                <span className="font-semibold text-[var(--text-primary)]">Catatan Update Template</span>
+                <input
+                  type="text"
+                  value={masterTemplate.updateNotes}
+                  onChange={(e) =>
+                    setMasterTemplate((prev) => ({ ...prev, updateNotes: e.target.value }))
+                  }
+                  placeholder="Misal: v1.1 - Tambah tab Instagram & kolom CTA"
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                disabled={savingMasterTemplate}
+                onClick={async () => {
+                  setSavingMasterTemplate(true);
+                  try {
+                    const parsedSheets = availableSheetsInput
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    const saved = await adminSaveMasterSheetsTemplateToCloud(session?.token || '', {
+                      ...masterTemplate,
+                      availableSheets:
+                        parsedSheets.length > 0 ? parsedSheets : [masterTemplate.defaultSheetName],
+                    });
+                    setMasterTemplate(saved);
+                    pushToast({
+                      title: `Master Template ${saved.versionLabel} disimpan`,
+                      description: 'Semua user akan melihat link & versi template terbaru saat sync Google Sheets.',
+                      variant: 'success',
+                    });
+                  } catch (err) {
+                    pushToast({
+                      title: 'Gagal menyimpan template ke Cloud',
+                      description: err instanceof Error ? err.message : 'Pastikan migrasi SQL 023 sudah dijalankan.',
+                      variant: 'error',
+                    });
+                  } finally {
+                    setSavingMasterTemplate(false);
+                  }
+                }}
+              >
+                {savingMasterTemplate ? 'Menyimpan...' : 'Simpan & Publish Template'}
+              </Button>
+            </div>
+          </section>
 
           {/* App Defaults & Developer Controls */}
           <section className="space-y-5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5 text-xs">
