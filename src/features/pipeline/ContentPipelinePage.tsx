@@ -6,35 +6,20 @@ import {
   Clapperboard,
   Copy,
   ExternalLink,
-  FileSpreadsheet,
   Kanban,
   Link2,
   Loader2,
   MessageSquare,
   Plus,
-  RefreshCw,
   Search,
   Sparkles,
   Table2,
   Trash2,
-  X,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
-import {
-  buildGoogleSheetsCopyUrl,
-  extractSpreadsheetId,
-  fetchMasterSheetsTemplateFromCloud,
-  loadCachedMasterTemplateConfig,
-  loadGoogleSheetsConfig,
-  requestGoogleSheetsAccessToken,
-  saveGoogleSheetsConfig,
-  syncContentPlanToGoogleSheets,
-  type GoogleSheetsSyncResult,
-  type MasterSheetsTemplateConfig,
-} from '@/services/integrations/googleSheetsSyncService';
 import {
   buildReviewShareUrl,
   createOrRefreshReviewLink,
@@ -106,14 +91,6 @@ export default function ContentPipelinePage() {
   const [shareProject, setShareProject] = useState<Project | null>(null);
   const [creatingPreviewId, setCreatingPreviewId] = useState<string | null>(null);
 
-  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
-  const [sheetsConfig, setSheetsConfig] = useState(() => loadGoogleSheetsConfig(activeBrandId));
-  const [masterTemplate, setMasterTemplate] = useState<MasterSheetsTemplateConfig>(() =>
-    loadCachedMasterTemplateConfig()
-  );
-  const [syncingSheets, setSyncingSheets] = useState(false);
-  const [lastSyncResult, setLastSyncResult] = useState<GoogleSheetsSyncResult | null>(null);
-
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
 
   const loadPipelineExtras = async () => {
@@ -142,10 +119,6 @@ export default function ContentPipelinePage() {
 
   useEffect(() => {
     void loadPipelineExtras();
-    setSheetsConfig(loadGoogleSheetsConfig(activeBrandId));
-    void fetchMasterSheetsTemplateFromCloud().then((tpl) => {
-      setMasterTemplate(tpl);
-    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects.length, activeBrandId]);
 
@@ -380,80 +353,6 @@ export default function ContentPipelinePage() {
     }
   };
 
-  const handleSyncToGoogleSheets = async () => {
-    const spreadsheetId = extractSpreadsheetId(sheetsConfig.spreadsheetUrl || sheetsConfig.spreadsheetId);
-    if (!spreadsheetId) {
-      pushToast({
-        title: 'URL / ID Google Sheets tidak valid',
-        description: 'Paste link Google Sheets lengkap (https://docs.google.com/spreadsheets/d/...)',
-        variant: 'warning',
-      });
-      return;
-    }
-
-    const updatedConfig = {
-      ...sheetsConfig,
-      spreadsheetId,
-    };
-    saveGoogleSheetsConfig(updatedConfig, activeBrandId);
-    setSheetsConfig(updatedConfig);
-
-    setSyncingSheets(true);
-    try {
-      const accessToken = await requestGoogleSheetsAccessToken();
-
-      let rowsToSync = [...contentPlanRows];
-      if (updatedConfig.autoGeneratePreviewLinks) {
-        const enriched: ContentPlanRow[] = [];
-        for (const row of rowsToSync) {
-          if (row.sourceKind === 'project' && !row.previewUrl) {
-            const proj = projects.find((p) => p.id === row.id);
-            if (proj) {
-              try {
-                const created = await createOrRefreshReviewLink(proj, {
-                  allowComments: true,
-                });
-                enriched.push({ ...row, previewUrl: buildReviewShareUrl(created.shareToken) });
-                continue;
-              } catch {
-                // keep row without link if creation fails
-              }
-            }
-          }
-          enriched.push(row);
-        }
-        rowsToSync = enriched;
-        await loadPipelineExtras();
-      }
-
-      const result = await syncContentPlanToGoogleSheets({
-        accessToken,
-        spreadsheetId,
-        rows: rowsToSync,
-        availableTabs: masterTemplate.availableSheets,
-      });
-
-      const savedWithTime = { ...updatedConfig, lastSyncedAt: new Date().toISOString() };
-      saveGoogleSheetsConfig(savedWithTime, activeBrandId);
-      setSheetsConfig(savedWithTime);
-      setLastSyncResult(result);
-
-      pushToast({
-        title: 'Berhasil sinkron ke Google Sheets',
-        description: `${result.updatedCount} diperbarui, ${result.appendedCount} baris baru ditambahkan.`,
-        variant: 'success',
-      });
-    } catch (err) {
-      pushToast({
-        title: 'Gagal sinkron ke Google Sheets',
-        description: err instanceof Error ? err.message : 'Periksa izin Google Sheets & nama tab.',
-        variant: 'error',
-      });
-    } finally {
-      setSyncingSheets(false);
-    }
-  };
-
   const visibleColumns = PIPELINE_STAGES;
 
   return (
@@ -520,11 +419,6 @@ export default function ContentPipelinePage() {
               Inbox Review ({reviewBundles.length})
             </button>
           </div>
-
-          <Button size="sm" variant="outline" onClick={() => setSheetsModalOpen(true)}>
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-            Sync Google Sheets
-          </Button>
 
           <Button size="sm" variant="secondary" onClick={() => navigate('/reels')}>
             <Clapperboard className="h-3.5 w-3.5" />
@@ -718,19 +612,8 @@ export default function ContentPipelinePage() {
                 Master Content Plan ({contentPlanRows.length} item)
               </p>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Gabungan jadwal Phasing &amp; Timeline, Deck Carousel, dan Script Reels — siap disinkronkan ke template Google Sheets-mu.
+                Gabungan jadwal Phasing &amp; Timeline, Deck Carousel, dan Script Reels beserta status produksi dan link preview publik.
               </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {sheetsConfig.lastSyncedAt ? (
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Terakhir sync: {formatRelativeDate(sheetsConfig.lastSyncedAt)}
-                </span>
-              ) : null}
-              <Button size="xs" variant="primary" onClick={() => setSheetsModalOpen(true)}>
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                Sync ke Google Sheets
-              </Button>
             </div>
           </div>
 
@@ -1034,165 +917,6 @@ export default function ContentPipelinePage() {
           void loadPipelineExtras();
         }}
       />
-
-      {sheetsModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-700">
-                  <FileSpreadsheet className="h-5 w-5" />
-                </span>
-                <div>
-                  <h2 className="text-sm font-bold text-[var(--text-primary)]">
-                    Sync Content Plan ke Google Sheets
-                  </h2>
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    Hubungkan spreadsheet template-mu untuk menyinkronkan ide, tanggal, status, dan link preview Cozel.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSheetsModalOpen(false)}
-                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              {/* Master Template Banner (Copy Template to Drive) */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent-color)]/35 bg-[var(--accent-soft)]/55 p-3">
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-[var(--text-primary)]">
-                      Master Template Cozel
-                    </span>
-                    <Badge tone="accent">{masterTemplate.versionLabel}</Badge>
-                  </div>
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    {masterTemplate.updateNotes || 'Salin template resmi Cozel ke Google Drive-mu, lalu paste link salinannya di bawah.'}
-                  </p>
-                </div>
-                <a
-                  href={buildGoogleSheetsCopyUrl(masterTemplate.templateUrl)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-foreground)] hover:opacity-90"
-                >
-                  <Copy className="h-3 w-3" />
-                  Salin Template
-                </a>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="font-semibold text-[var(--text-primary)]">
-                  URL atau ID Google Sheets Salinanmu
-                </span>
-                <input
-                  type="url"
-                  value={sheetsConfig.spreadsheetUrl}
-                  onChange={(e) =>
-                    setSheetsConfig((prev) => ({
-                      ...prev,
-                      spreadsheetUrl: e.target.value,
-                      spreadsheetId: extractSpreadsheetId(e.target.value),
-                    }))
-                  }
-                  placeholder="https://docs.google.com/spreadsheets/d/1ABC.../edit"
-                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-color)] focus:outline-none"
-                />
-              </label>
-
-              <label className="flex items-start gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={sheetsConfig.autoGeneratePreviewLinks}
-                  onChange={(e) =>
-                    setSheetsConfig((prev) => ({
-                      ...prev,
-                      autoGeneratePreviewLinks: e.target.checked,
-                    }))
-                  }
-                  className="mt-0.5"
-                />
-                <span className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                  Otomatis buat <strong>Link Preview Publik Cozel</strong> untuk Carousel yang belum memiliki link sebelum sinkronisasi.
-                </span>
-              </label>
-
-              <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2.5 space-y-1">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Deteksi Tab &amp; Kolom Otomatis (Header Baris 8–9 Aman)
-                </p>
-                <ul className="space-y-0.5 text-[11px] text-[var(--text-secondary)]">
-                  <li>
-                    • <strong>Instagram / Carousel / Reels</strong> → tab <em>Instagram Content Plan</em> (B–H: Preview Content + Script Content)
-                  </li>
-                  <li>
-                    • <strong>Threads</strong> → tab <em>Threads Content Plan</em> (B–G: Script Content)
-                  </li>
-                  <li>
-                    • <strong>LinkedIn</strong> → tab <em>Linkedin Content Plan</em> (B–G: Script Content)
-                  </li>
-                </ul>
-              </div>
-
-              {lastSyncResult ? (
-                <div className="space-y-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span>
-                      Sync selesai: <strong>{lastSyncResult.updatedCount}</strong> diperbarui,{' '}
-                      <strong>{lastSyncResult.appendedCount}</strong> baru.
-                    </span>
-                    <a
-                      href={lastSyncResult.spreadsheetUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold underline"
-                    >
-                      Buka Sheets
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                  {lastSyncResult.tabSummaries.length > 0 ? (
-                    <p className="text-[10.5px] text-emerald-700">
-                      {lastSyncResult.tabSummaries
-                        .map((t) => `${t.sheetName}: ${t.updatedCount} update, ${t.appendedCount} baru`)
-                        .join(' • ')}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Button size="sm" variant="outline" onClick={() => setSheetsModalOpen(false)}>
-                Tutup
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={syncingSheets || contentPlanRows.length === 0}
-                onClick={() => void handleSyncToGoogleSheets()}
-              >
-                {syncingSheets ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Menyinkronkan...
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Connect Google &amp; Sync ({contentPlanRows.length})
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
