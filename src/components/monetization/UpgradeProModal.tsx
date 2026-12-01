@@ -44,9 +44,9 @@ export function UpgradeProModal() {
   const [submitting, setSubmitting] = useState(false);
 
   const uniqueCode = useMemo(() => {
-    if (!selectedTier) return 0;
+    if (!selectedTier || !config.useUniqueCode) return 0;
     return Math.floor(101 + Math.random() * 888);
-  }, [selectedTier]);
+  }, [selectedTier, config.useUniqueCode]);
 
   if (!open) return null;
 
@@ -301,10 +301,12 @@ export function UpgradeProModal() {
                       <span>Harga Paket ({selectedTier.name})</span>
                       <span>{formatIdr(selectedTier.priceIdr)}</span>
                     </div>
-                    <div className="flex justify-between text-[var(--text-secondary)]">
-                      <span>Kode Unik Verifikasi</span>
-                      <span>+ {formatIdr(uniqueCode)}</span>
-                    </div>
+                    {config.useUniqueCode && uniqueCode > 0 ? (
+                      <div className="flex justify-between text-[var(--text-secondary)]">
+                        <span>Kode Unik Verifikasi</span>
+                        <span>+ {formatIdr(uniqueCode)}</span>
+                      </div>
+                    ) : null}
                     <div className="flex justify-between border-t border-[var(--border-color)] pt-1.5 text-sm font-extrabold text-[var(--text-primary)]">
                       <span>Total Transfer</span>
                       <span>{formatIdr(totalAmount)}</span>

@@ -272,6 +272,36 @@ export function AdminProPackageTab() {
               </button>
             </div>
 
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/35 p-3">
+              <div className="space-y-0.5">
+                <p className="font-semibold text-[var(--text-primary)]">
+                  Kode Unik Verifikasi (3 Digit Acak)
+                </p>
+                <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  Jika <strong>ON</strong>, nominal transfer ditambah 3 digit unik (mis. +Rp 395) agar mudah dicek di mutasi. Jika <strong>OFF</strong>, user transfer sesuai harga pas paket.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.useUniqueCode}
+                onClick={() => {
+                  const next = { ...config, useUniqueCode: !config.useUniqueCode };
+                  setConfig(next);
+                  void handleSaveConfig(next);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                  config.useUniqueCode ? 'bg-[var(--accent-color)]' : 'bg-[var(--border-color)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    config.useUniqueCode ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
               <div className="space-y-3 md:col-span-7">
                 <label className="block space-y-1">

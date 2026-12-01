@@ -130,6 +130,7 @@ export interface MonetizationPackageTier {
 
 export interface MonetizationConfig {
   isEnabled: boolean;
+  useUniqueCode: boolean;
   qrisImageDataUrl: string | null;
   qrisMerchantName: string;
   paymentInstructions: string;
@@ -253,14 +254,26 @@ export const DEFAULT_MONETIZATION_PACKAGES: MonetizationPackageTier[] = [
 
 export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
   isEnabled: false,
+  useUniqueCode: true,
   qrisImageDataUrl: null,
   qrisMerchantName: 'Cozel Studio',
   paymentInstructions:
-    'Scan QRIS di atas sesuai nominal paket (termasuk kode unik), lalu upload bukti transfer agar admin segera mengaktifkan akses Pro kamu.',
+    'Scan QRIS di atas sesuai nominal paket, lalu upload bukti transfer agar admin segera mengaktifkan akses Pro kamu.',
   whatsappContact: '',
   packages: DEFAULT_MONETIZATION_PACKAGES,
   updatedAt: new Date(0).toISOString(),
 };
+
+function resolveUseUniqueCodeFromRaw(cfg: Record<string, unknown>): boolean {
+  if (typeof cfg.useUniqueCode === 'boolean') return cfg.useUniqueCode;
+  if (Array.isArray(cfg.packages) && cfg.packages.length > 0) {
+    const first = cfg.packages[0] as Record<string, unknown> | undefined;
+    if (first && typeof first.useUniqueCode === 'boolean') {
+      return first.useUniqueCode;
+    }
+  }
+  return true;
+}
 
 export function formatIdr(amount: number): string {
   return `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
@@ -303,6 +316,7 @@ export async function fetchMyMonetizationState(): Promise<MyMonetizationStateRes
   return {
     config: {
       isEnabled: Boolean(cfg.isEnabled),
+      useUniqueCode: resolveUseUniqueCodeFromRaw(cfg),
       qrisImageDataUrl: typeof cfg.qrisImageDataUrl === 'string' ? cfg.qrisImageDataUrl : null,
       qrisMerchantName:
         typeof cfg.qrisMerchantName === 'string' && cfg.qrisMerchantName.trim()
@@ -444,6 +458,7 @@ export async function fetchAdminMonetizationOverview(): Promise<AdminMonetizatio
   return {
     config: {
       isEnabled: Boolean(cfg.isEnabled),
+      useUniqueCode: resolveUseUniqueCodeFromRaw(cfg),
       qrisImageDataUrl: typeof cfg.qrisImageDataUrl === 'string' ? cfg.qrisImageDataUrl : null,
       qrisMerchantName:
         typeof cfg.qrisMerchantName === 'string' && cfg.qrisMerchantName.trim()
@@ -475,6 +490,9 @@ export async function saveAdminMonetizationConfig(config: MonetizationConfig): P
     throw new Error('Supabase belum dikonfigurasi.');
   }
   const token = requireAdminToken();
+  const packagesWithMeta = config.packages.map((pkg, idx) =>
+    idx === 0 ? { ...pkg, useUniqueCode: config.useUniqueCode } : pkg
+  );
   const { error } = await client.rpc('admin_save_monetization_config', {
     p_token: token,
     p_is_enabled: config.isEnabled,
@@ -482,7 +500,7 @@ export async function saveAdminMonetizationConfig(config: MonetizationConfig): P
     p_qris_merchant_name: config.qrisMerchantName,
     p_payment_instructions: config.paymentInstructions,
     p_whatsapp_contact: config.whatsappContact,
-    p_packages: config.packages,
+    p_packages: packagesWithMeta,
   });
   if (error) {
     throw new Error(error.message);
