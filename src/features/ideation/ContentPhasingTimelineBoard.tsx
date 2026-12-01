@@ -1,4 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Calendar,
   CalendarDays,
@@ -7,6 +8,7 @@ import {
   Layers,
   ListChecks,
   Sparkles,
+  Table2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -15,6 +17,8 @@ import { Button } from '@/components/common/Button';
 import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { exportPhasingTimelineToPdf } from '@/services/export/phasingPdfExporter';
 import { DAY_SHORT_LABELS_ID, PHASING_STRATEGY_META } from '@/services/ideation/phasingEngine';
+import { exportPhasingPlanToContentPlan } from '@/services/pipeline/contentPlanService';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { ContentIdeationTree } from '@/types/ideation';
 import type {
@@ -61,6 +65,8 @@ export function ContentPhasingTimelineBoard({
   onRemoveItem: (itemId: string) => void;
   onCreateScriptFromItem: (item: ScheduledContentItem) => void;
 }) {
+  const navigate = useNavigate();
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const pushToast = useToastStore((s) => s.pushToast);
   const [viewMode, setViewMode] = useState<'both' | 'calendar' | 'timeline'>('both');
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
@@ -204,6 +210,24 @@ export function ContentPhasingTimelineBoard({
               </button>
             ))}
           </div>
+
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={plan.items.length === 0}
+            onClick={() => {
+              const res = exportPhasingPlanToContentPlan(plan, activeBrandId);
+              pushToast({
+                title: `${res.totalExported} konten dikirim ke Content Plan`,
+                description: `${res.addedCount} baru, ${res.updatedCount} diperbarui. Membuka Content Plan...`,
+                variant: 'success',
+              });
+              navigate('/pipeline?tab=plan');
+            }}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            <span>Export ke Content Plan</span>
+          </Button>
 
           <Button size="xs" variant="primary" disabled={exportingPdf} onClick={() => void handleExportPdf()}>
             <Download className="h-3.5 w-3.5" />
