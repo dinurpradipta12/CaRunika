@@ -4,6 +4,8 @@
 
 create extension if not exists pg_net;
 
+drop function if exists public._dispatch_admin_bot_notification(text, text, text);
+
 create or replace function public._dispatch_admin_bot_notification(
   p_event_type text,
   p_title text,
