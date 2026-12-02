@@ -109,7 +109,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       style={mobileViewportStyle}
       className={
         isCreateHubRoute
-          ? 'fixed inset-x-0 top-0 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[var(--app-background)] text-[var(--text-primary)] lg:static lg:h-auto lg:min-h-screen lg:overflow-visible'
+          ? 'fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[var(--app-background)] text-[var(--text-primary)]'
           : 'flex min-h-screen w-full flex-col bg-[var(--app-background)] text-[var(--text-primary)]'
       }
     >
@@ -124,7 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main
         className={
           isCreateHubRoute
-            ? 'flex min-h-0 flex-1 flex-col overflow-hidden lg:block lg:overflow-visible'
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
             : 'flex-1'
         }
       >

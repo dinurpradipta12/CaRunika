@@ -3979,7 +3979,7 @@ export default function CreateHubPage() {
   const hasCloudModels = connectedModels.some((m) => m.provider !== 'prompt-only');
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden p-0 sm:px-2 sm:py-2 lg:block lg:h-auto lg:overflow-visible">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden p-0 sm:px-2 sm:py-2">
       <div
         ref={splitContainerRef}
         style={{ '--cozel-left-pane': `${splitRatio}%` } as CSSProperties}
@@ -3990,7 +3990,7 @@ export default function CreateHubPage() {
         onDragLeave={() => setIsDragging(false)}
         onDrop={(e) => void handleDropFile(e)}
         className={cn(
-          'cs-assistant-shell flex h-full min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none transition-colors sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:h-[calc(100svh-4.1rem)] lg:flex-none lg:flex-row lg:items-stretch lg:gap-0',
+          'cs-assistant-shell flex h-full min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none transition-colors sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:flex-row lg:items-stretch lg:gap-0',
           isResizingSplit && 'select-none cursor-col-resize',
           isDragging
             ? 'border-[var(--editorial-highlight)] ring-2 ring-[var(--editorial-highlight)]/25'
@@ -5847,7 +5847,7 @@ export default function CreateHubPage() {
         <aside
           aria-label="Live Preview Panel"
           className={cn(
-            'hidden lg:flex w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs transition-[padding] duration-300 ease-out lg:flex-1 lg:min-w-[340px]',
+            'hidden lg:flex w-full min-h-0 min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs transition-[padding] duration-300 ease-out lg:flex-1 lg:min-w-[340px]',
             embeddedEditorProjectId ? 'p-0' : 'gap-2 p-3'
           )}
         >
