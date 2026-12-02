@@ -24,6 +24,23 @@ export function extractEntryScriptFromHtml(html: string): string | null {
   return match?.[1] || null;
 }
 
+async function verifyRemoteEntryScriptReady(
+  remoteScript: string,
+  fetcher: typeof fetch
+): Promise<boolean> {
+  try {
+    const res = await fetcher(remoteScript, {
+      method: 'HEAD',
+      cache: 'no-store',
+    });
+    if (!res.ok) return false;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    return ct.includes('javascript') || ct.includes('ecmascript');
+  } catch {
+    return false;
+  }
+}
+
 async function checkIndexHtmlEntryScript(
   currentEntryScript: string | null,
   fetcher: typeof fetch
@@ -32,7 +49,7 @@ async function checkIndexHtmlEntryScript(
     return { hasUpdate: false, remoteVersion: null };
   }
   try {
-    const res = await fetcher(`/index.html?t=${Date.now()}`, {
+    const res = await fetcher(`/?_chk=${Date.now()}`, {
       cache: 'no-store',
     });
     if (!res.ok || typeof res.text !== 'function') {
@@ -41,7 +58,10 @@ async function checkIndexHtmlEntryScript(
     const html = await res.text();
     const remoteScript = extractEntryScriptFromHtml(html);
     if (remoteScript && remoteScript !== currentEntryScript) {
-      return { hasUpdate: true, remoteVersion: remoteScript };
+      const ready = await verifyRemoteEntryScriptReady(remoteScript, fetcher);
+      if (ready) {
+        return { hasUpdate: true, remoteVersion: remoteScript };
+      }
     }
     return { hasUpdate: false, remoteVersion: null };
   } catch {
@@ -66,10 +86,17 @@ export async function checkForAppUpdate(
       const data = (await res.json()) as Partial<VersionManifest> | null;
       const remoteVersion = typeof data?.version === 'string' ? data.version.trim() : '';
       if (remoteVersion && remoteVersion !== currentVersion) {
+        // Confirm the live HTML & entry JS bundle are actually propagated on this edge PoP
+        // before enabling the Update button (prevents text/html MIME errors mid-deploy).
+        if (currentEntryScript) {
+          const htmlReady = await checkIndexHtmlEntryScript(currentEntryScript, fetcher);
+          return htmlReady.hasUpdate
+            ? { hasUpdate: true, remoteVersion }
+            : { hasUpdate: false, remoteVersion: null };
+        }
         return { hasUpdate: true, remoteVersion };
       }
       if (remoteVersion === currentVersion) {
-        // Double-check entry bundle hash in case CDN served a stale cached version.json
         const htmlCheck = await checkIndexHtmlEntryScript(currentEntryScript, fetcher);
         if (htmlCheck.hasUpdate) return htmlCheck;
         return { hasUpdate: false, remoteVersion };
