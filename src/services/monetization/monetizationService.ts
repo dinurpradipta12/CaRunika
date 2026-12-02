@@ -33,7 +33,8 @@ export type ProFeatureKey =
   | 'pipeline_inbox_review'
   | 'reels_pdf_export'
   | 'reels_teleprompter'
-  | 'analytics_page';
+  | 'analytics_page'
+  | 'bio_optimizer';
 
 export const PRO_FEATURE_DESCRIPTIONS: Record<ProFeatureKey, { title: string; summary: string }> = {
   assistant_quota: {
@@ -115,6 +116,10 @@ export const PRO_FEATURE_DESCRIPTIONS: Record<ProFeatureKey, { title: string; su
   analytics_page: {
     title: 'Halaman Content Analytics (Pro)',
     summary: 'Dashboard analitik performa & audit konten hanya tersedia untuk paket Pro.',
+  },
+  bio_optimizer: {
+    title: 'Bio Optimizer Whiteboard (Pro)',
+    summary: 'Audit screenshot profil IG, TikTok & LinkedIn beserta saran bio efektif dan preview Sebelum/Sesudah khusus untuk paket Pro.',
   },
 };
 

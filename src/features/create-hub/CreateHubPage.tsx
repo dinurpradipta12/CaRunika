@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ClipboardEvent,
   type CSSProperties,
   type DragEvent,
   type FormEvent,
@@ -34,6 +35,7 @@ import {
   FileUp,
   GitBranch,
   History,
+  ImagePlus,
   Layers,
   Loader2,
   Menu,
@@ -119,7 +121,12 @@ import {
   getSelectableModelsForProvider,
   getStoredProviderRecord,
   refreshConnectedProviderModels,
+  type CloudProviderId,
 } from '@/services/ai/byokStorage';
+import {
+  analyzeBioScreenshotWithAI,
+  generateLocalBioFallback,
+} from '@/services/ai/bioOptimizerEngine';
 import {
   buildInteractivePromptText,
   type PromptOutputFormat,
@@ -175,6 +182,7 @@ import {
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { CanonicalCarouselPayload } from '@/types/ai';
+import type { BioOptimizationResult } from '@/types/bioOptimizer';
 import type { FontRecord } from '@/types/domain';
 import type { ContentIdeationTree, IdeationLineage } from '@/types/ideation';
 import type {
@@ -215,8 +223,13 @@ import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPr
 const EmbeddedCarouselEditor = lazy(
   () => import('@/features/carousel-editor/CarouselEditorPage')
 );
+const BioOptimizerBoard = lazy(() =>
+  import('@/features/bio-optimizer/BioOptimizerBoard').then((m) => ({
+    default: m.BioOptimizerBoard,
+  }))
+);
 
-type RightStageView = 'carousel' | 'ideation' | 'phasing';
+type RightStageView = 'carousel' | 'bio' | 'ideation' | 'phasing';
 
 interface ConnectedModelOption {
   key: string;
@@ -548,6 +561,11 @@ export default function CreateHubPage() {
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
   const [settledAnnouncement, setSettledAnnouncement] = useState('');
 
+  // Bio Optimizer state (raw screenshot is strictly in-memory, NEVER persisted to DB, auto-purged on apply)
+  const [bioResult, setBioResult] = useState<BioOptimizationResult | null>(null);
+  const [bioScreenshotDataUrl, setBioScreenshotDataUrl] = useState<string | null>(null);
+  const [analyzingBio, setAnalyzingBio] = useState(false);
+
   // Refs
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const attachWrapRef = useRef<HTMLDivElement | null>(null);
@@ -560,6 +578,7 @@ export default function CreateHubPage() {
   const historyTriggerRef = useRef<HTMLButtonElement | null>(null);
   const themeGalleryRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bioFileInputRef = useRef<HTMLInputElement | null>(null);
   const chatTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const hasPositionedInitialChatRef = useRef(false);
@@ -1675,11 +1694,202 @@ export default function CreateHubPage() {
     chatTextareaRef.current?.focus();
   };
 
+  const compressBioScreenshotToDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar screenshot.'));
+      reader.onload = () => {
+        const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!rawDataUrl) {
+          reject(new Error('File gambar kosong.'));
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => resolve(rawDataUrl);
+        img.onload = () => {
+          const maxDim = 1280;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          try {
+            resolve(canvas.toDataURL('image/jpeg', 0.86));
+          } catch {
+            resolve(rawDataUrl);
+          }
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const handleBioScreenshotFile = async (file: File, userNotes?: string) => {
+    if (!useMonetizationStore.getState().guardProFeature('bio_optimizer')) return;
+    if (!file.type.startsWith('image/')) {
+      pushToast({
+        title: 'Format gambar tidak didukung',
+        description: 'Unggah file screenshot profil (.png, .jpg, atau .webp).',
+        variant: 'error',
+      });
+      return;
+    }
+
+    const thinkId = createMessageId('a-think');
+    try {
+      const dataUrl = await compressBioScreenshotToDataUrl(file);
+      setBioScreenshotDataUrl(dataUrl);
+      setRightView('bio');
+      setAnalyzingBio(true);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: createMessageId('u'),
+          role: 'user',
+          text: userNotes?.trim()
+            ? `[Screenshot Profil: ${file.name}] ${userNotes.trim()}`
+            : `Tolong audit & optimasi bio dari screenshot profil ini (${file.name}).`,
+        },
+        {
+          id: thinkId,
+          role: 'assistant',
+          kind: 'thinking',
+          label: 'AI Vision sedang membaca screenshot profil & mengevaluasi bio...',
+        },
+      ]);
+
+      let nextResult: BioOptimizationResult;
+      let replyText: string;
+
+      if (activeModelOption.provider !== 'prompt-only') {
+        const res = await analyzeBioScreenshotWithAI({
+          provider: activeModelOption.provider as CloudProviderId,
+          model: activeModelOption.model,
+          imageDataUrl: dataUrl,
+          userNotes: userNotes?.trim() || rawInput.trim() || undefined,
+        });
+        nextResult = res.result;
+        replyText = res.replySummary;
+      } else {
+        nextResult = generateLocalBioFallback(userNotes || rawInput);
+        replyText =
+          'Papan **Bio Optimizer** siap! Hubungkan provider AI Vision (**Gemini / OpenAI / Claude**) di **Settings → AI & Usage** agar AI bisa membaca langsung teks dari gambar screenshot profilmu. Sementara ini, struktur evaluasi awal sudah ditampilkan di kanan.';
+      }
+
+      setBioResult(nextResult);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === thinkId
+            ? {
+                id: thinkId,
+                role: 'assistant',
+                kind: 'chat',
+                text: replyText,
+              }
+            : m
+        )
+      );
+      pushToast({
+        title: 'Audit Bio Optimizer selesai',
+        description: 'Lihat papan whiteboard di panel kanan.',
+        variant: 'success',
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Gagal menganalisis screenshot profil.';
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === thinkId
+            ? {
+                id: thinkId,
+                role: 'assistant',
+                kind: 'chat',
+                text: `Gagal menganalisis screenshot profil: ${errMsg}`,
+                isError: true,
+              }
+            : m
+        )
+      );
+      pushToast({
+        title: 'Gagal menganalisis screenshot',
+        description: errMsg,
+        variant: 'error',
+      });
+    } finally {
+      setAnalyzingBio(false);
+    }
+  };
+
+  const handleRefineBioSuggestion = async (customNotes?: string) => {
+    if (!bioResult) return;
+    if (!useMonetizationStore.getState().guardProFeature('bio_optimizer')) return;
+    if (activeModelOption.provider === 'prompt-only') {
+      pushToast({
+        title: 'Hubungkan AI Vision',
+        description: 'Hubungkan Gemini / OpenAI / Claude di Settings untuk membuat variasi saran bio baru.',
+        variant: 'info',
+      });
+      return;
+    }
+
+    setAnalyzingBio(true);
+    try {
+      const res = await analyzeBioScreenshotWithAI({
+        provider: activeModelOption.provider as CloudProviderId,
+        model: activeModelOption.model,
+        existingResult: bioResult,
+        userNotes:
+          customNotes?.trim() ||
+          'Buatkan alternatif bio yang lebih tajam, natural (tidak kaku seperti AI), dan makin kuat konversinya.',
+      });
+      setBioResult({ ...res.result, optimizedApplied: true });
+      setBioScreenshotDataUrl(null);
+      pushToast({
+        title: 'Variasi saran bio baru diterapkan',
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal memperbarui saran bio',
+        description: err instanceof Error ? err.message : 'Terjadi kesalahan.',
+        variant: 'error',
+      });
+    } finally {
+      setAnalyzingBio(false);
+    }
+  };
+
+  const handlePasteChatImage = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          void handleBioScreenshotFile(file, rawInput.trim() || undefined);
+          return;
+        }
+      }
+    }
+  };
+
   const handleDropFile = async (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
+    if (file.type.startsWith('image/')) {
+      void handleBioScreenshotFile(file);
+      return;
+    }
     const text = await file.text();
     setBatchMode(false);
     setLocalDraft({});
@@ -2400,8 +2610,16 @@ export default function CreateHubPage() {
       /\b(buatkan\s+script|generate\s+script|jadikan\s+carousel|buat(?:kan)?\s+carousel|bikin\s+carousel|revisi\s+slide|slide\s+\d+|tulis\s+thread|buatkan\s+caption|script\s+reels|naskah\s+reels)\b/i.test(
         cleanText
       );
+    const shouldRefineActiveBio = Boolean(
+      rightView === 'bio' &&
+        bioResult &&
+        !explicitScriptRequest &&
+        !opts?.forceIdeationMode &&
+        !/^\/ideation\b/i.test(cleanText)
+    );
     const shouldMutateExistingIdeation = Boolean(
-      ideationTree &&
+      !shouldRefineActiveBio &&
+        ideationTree &&
         !explicitScriptRequest &&
         !opts?.forceIdeationMode &&
         !/^\/ideation\b/i.test(cleanText) &&
@@ -2414,11 +2632,14 @@ export default function CreateHubPage() {
     }
     const wantsScriptGeneration =
       explicitScriptRequest ||
-      (!shouldMutateExistingIdeation && Boolean(activeLocalAngleCtxRef.current));
+      (!shouldRefineActiveBio &&
+        !shouldMutateExistingIdeation &&
+        Boolean(activeLocalAngleCtxRef.current));
     const shouldUseIdeation = Boolean(
-      shouldMutateExistingIdeation ||
-        opts?.forceIdeationMode ||
-        (!wantsScriptGeneration && (ideationMode || isIdeationIntent(cleanText)))
+      !shouldRefineActiveBio &&
+        (shouldMutateExistingIdeation ||
+          opts?.forceIdeationMode ||
+          (!wantsScriptGeneration && (ideationMode || isIdeationIntent(cleanText))))
     );
 
     if (shouldUseIdeation && !shouldMutateExistingIdeation) {
@@ -2466,7 +2687,30 @@ export default function CreateHubPage() {
       let clarifyQuestions: ClarifyQuestionItem[] | undefined;
       let isError = false;
 
-      if (shouldMutateExistingIdeation && ideationTree) {
+      if (shouldRefineActiveBio && bioResult) {
+        if (activeModelOption.provider !== 'prompt-only') {
+          try {
+            setAnalyzingBio(true);
+            const res = await analyzeBioScreenshotWithAI({
+              provider: activeModelOption.provider as CloudProviderId,
+              model: activeModelOption.model,
+              existingResult: bioResult,
+              userNotes: cleanText,
+            });
+            setBioResult({ ...res.result, optimizedApplied: true });
+            setBioScreenshotDataUrl(null);
+            replyText = res.replySummary;
+          } catch (err) {
+            isError = true;
+            replyText = `Gagal memperbarui optimasi bio: ${err instanceof Error ? err.message : 'Unknown error'}`;
+          } finally {
+            setAnalyzingBio(false);
+          }
+        } else {
+          replyText =
+            'Hubungkan provider AI (Gemini / OpenAI / Claude) di **Settings → AI & Usage** agar saya bisa merevisi bio kamu secara langsung sesuai arahan chat.';
+        }
+      } else if (shouldMutateExistingIdeation && ideationTree) {
         if (activeModelOption.provider !== 'prompt-only') {
           const provider = AI_PROVIDER_REGISTRY[activeModelOption.provider];
           if (!provider.chat) {
@@ -5031,6 +5275,17 @@ export default function CreateHubPage() {
                   className="sr-only"
                   onChange={handlePasteFile}
                 />
+                <input
+                  ref={bioFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void handleBioScreenshotFile(file);
+                  }}
+                />
 
                 <div>
                   <label htmlFor={chatInputId} className="sr-only">
@@ -5043,7 +5298,8 @@ export default function CreateHubPage() {
                     value={rawInput}
                     onChange={(e) => handleRawInputChange(e.target.value)}
                     onKeyDown={handleChatKeyDown}
-                    placeholder="Tanya Cozel, ketik /prompt, /ideation, atau tempel CSV..."
+                    onPaste={handlePasteChatImage}
+                    placeholder="Tanya Cozel, ketik /prompt, /ideation, tempel CSV, atau paste screenshot profil..."
                     className="cs-chat-textarea cs-scroller block w-full bg-transparent px-1 py-0.5 text-[13px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--text-primary)] placeholder:text-[12px] sm:placeholder:text-sm placeholder:text-[var(--text-muted)] focus:outline-none"
                   />
                 </div>
@@ -5077,6 +5333,30 @@ export default function CreateHubPage() {
                           aria-label="Attachment options"
                           className="cs-popover-up absolute bottom-full left-0 z-40 mb-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 shadow-xl"
                         >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setAttachMenuOpen(false);
+                              if (!useMonetizationStore.getState().guardProFeature('bio_optimizer')) {
+                                return;
+                              }
+                              bioFileInputRef.current?.click();
+                            }}
+                            className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-secondary)] cs-focus cursor-pointer"
+                          >
+                            <ImagePlus className="mt-0.5 h-4 w-4 shrink-0 text-[var(--editorial-highlight)]" />
+                            <div>
+                              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                                Bio Optimizer (Screenshot)
+                                {useMonetizationStore.getState().isFreeRestricted() ? ' 🔒' : ''}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                Upload screenshot profil IG / TikTok / LinkedIn
+                              </p>
+                            </div>
+                          </button>
+
                           <button
                             type="button"
                             role="menuitem"
@@ -5592,11 +5872,13 @@ export default function CreateHubPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                {rightView === 'ideation'
-                  ? 'Content Ideation Map'
-                  : rightView === 'phasing'
-                    ? 'Content Phasing & Timeline'
-                    : 'Live Preview'}
+                {rightView === 'bio'
+                  ? 'Bio Optimizer Whiteboard'
+                  : rightView === 'ideation'
+                    ? 'Content Ideation Map'
+                    : rightView === 'phasing'
+                      ? 'Content Phasing & Timeline'
+                      : 'Live Preview'}
               </h2>
               {rightView === 'carousel' ? (
                 <>
@@ -5616,6 +5898,14 @@ export default function CreateHubPage() {
                     <Badge tone="neutral">Menunggu Script</Badge>
                   )}
                 </>
+              ) : rightView === 'bio' ? (
+                bioResult ? (
+                  <Badge tone="success">
+                    {bioResult.platform.toUpperCase()} • Skor {bioResult.beforeScore} → {bioResult.afterScore}
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">Upload Screenshot Profil</Badge>
+                )
               ) : rightView === 'ideation' ? (
                 ideationTree ? (
                   <Badge tone="accent">
@@ -5641,6 +5931,7 @@ export default function CreateHubPage() {
               {(
                 [
                   ['carousel', 'Carousel'],
+                  ['bio', 'Bio Optimizer'],
                   [
                     'ideation',
                     ideationTree
@@ -5661,6 +5952,12 @@ export default function CreateHubPage() {
                   data-pill-active={rightView === viewKey ? 'true' : undefined}
                   onClick={() => {
                     if (
+                      viewKey === 'bio' &&
+                      !useMonetizationStore.getState().guardProFeature('bio_optimizer')
+                    ) {
+                      return;
+                    }
+                    if (
                       viewKey === 'phasing' &&
                       !useMonetizationStore.getState().guardProFeature('ideation_phasing_timeline')
                     ) {
@@ -5676,7 +5973,8 @@ export default function CreateHubPage() {
                   )}
                 >
                   {label}
-                  {viewKey === 'phasing' && useMonetizationStore.getState().isFreeRestricted()
+                  {(viewKey === 'bio' || viewKey === 'phasing') &&
+                  useMonetizationStore.getState().isFreeRestricted()
                     ? ' 🔒'
                     : ''}
                 </button>
@@ -5905,6 +6203,27 @@ export default function CreateHubPage() {
                   />
                 )}
               </>
+            ) : rightView === 'bio' ? (
+              <Suspense fallback={<PageSkeleton />}>
+                <BioOptimizerBoard
+                  result={bioResult}
+                  screenshotDataUrl={bioScreenshotDataUrl}
+                  analyzing={analyzingBio}
+                  onUploadScreenshot={(file) => void handleBioScreenshotFile(file)}
+                  onApplyEffectiveBio={() => {
+                    setBioResult((prev) => (prev ? { ...prev, optimizedApplied: true } : prev));
+                    pushToast({
+                      title: 'Bio efektif diterapkan',
+                      description: 'Screenshot mentah otomatis dibersihkan agar tidak membebani database.',
+                      variant: 'success',
+                    });
+                  }}
+                  onPurgeScreenshot={() => {
+                    setBioScreenshotDataUrl(null);
+                  }}
+                  onRequestFreshSuggestion={() => void handleRefineBioSuggestion()}
+                />
+              </Suspense>
             ) : rightView === 'ideation' ? (
               <ContentIdeationBoard
                 tree={ideationTree}
