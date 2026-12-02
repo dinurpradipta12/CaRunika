@@ -4970,8 +4970,8 @@ export default function CreateHubPage() {
                     value={rawInput}
                     onChange={(e) => handleRawInputChange(e.target.value)}
                     onKeyDown={handleChatKeyDown}
-                    placeholder="Ngobrol dengan Cozel Agent, ketik /prompt, /ideation, atau tempel CSV..."
-                    className="cs-chat-textarea cs-scroller block w-full bg-transparent px-1 py-0.5 text-[13px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                    placeholder="Tanya Cozel, ketik /prompt, /ideation, atau tempel CSV..."
+                    className="cs-chat-textarea cs-scroller block w-full bg-transparent px-1 py-0.5 text-[13px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--text-primary)] placeholder:text-[12px] sm:placeholder:text-sm placeholder:text-[var(--text-muted)] focus:outline-none"
                   />
                 </div>
 
