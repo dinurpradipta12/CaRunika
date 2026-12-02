@@ -82,7 +82,44 @@ export async function checkForAppUpdate(
   return checkIndexHtmlEntryScript(currentEntryScript, fetcher);
 }
 
-export async function applyAppUpdate(): Promise<void> {
+function showLightweightUpdateSplash(message = 'Memperbarui Cozel ke versi terbaru...'): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('cozel-update-splash')) return;
+
+  const styleEl = document.createElement('style');
+  styleEl.textContent =
+    '@keyframes czUpdSpin{0%{transform:rotate(0deg) scale(1)}50%{transform:rotate(180deg) scale(1.06)}100%{transform:rotate(360deg) scale(1)}}' +
+    '@keyframes czUpdBar{0%{transform:translateX(-100%)}100%{transform:translateX(220%)}}';
+  document.head.appendChild(styleEl);
+
+  const overlay = document.createElement('div');
+  overlay.id = 'cozel-update-splash';
+  overlay.setAttribute('role', 'status');
+  overlay.setAttribute('aria-live', 'polite');
+  overlay.style.cssText =
+    'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+    'background:#f7f5f0;color:#1c1917;font-family:-apple-system,BlinkMacSystemFont,"Plus Jakarta Sans",Inter,sans-serif;' +
+    'padding:24px;text-align:center;';
+
+  overlay.innerHTML =
+    '<div style="width:72px;height:72px;border-radius:999px;background:#ffffff;border:1px solid #e7e5e4;' +
+    'display:flex;align-items:center;justify-content:center;box-shadow:0 6px 24px rgba(0,0,0,0.06);margin-bottom:20px;">' +
+    '<img src="/carousel-favicon.png?v=2" alt="Cozel" style="width:44px;height:44px;object-fit:contain;animation:czUpdSpin 1.8s cubic-bezier(0.22,1,0.36,1) infinite;" />' +
+    '</div>' +
+    '<div style="font-size:11px;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;color:#115e59;">COZEL CONTENT SYSTEM</div>' +
+    '<div style="margin-top:8px;font-size:16px;font-weight:700;color:#1c1917;">' +
+    message +
+    '</div>' +
+    '<div style="margin-top:16px;width:180px;height:5px;border-radius:999px;background:#e7e5e4;overflow:hidden;">' +
+    '<div style="width:45%;height:100%;border-radius:999px;background:#115e59;animation:czUpdBar 1.1s ease-in-out infinite;"></div>' +
+    '</div>';
+
+  document.body.appendChild(overlay);
+}
+
+export async function applyAppUpdate(message?: string): Promise<void> {
+  showLightweightUpdateSplash(message);
+
   try {
     if (typeof window !== 'undefined' && 'caches' in window) {
       const keys = await window.caches.keys();
@@ -99,8 +136,17 @@ export async function applyAppUpdate(): Promise<void> {
   } catch {
     // Ignore ServiceWorker errors
   }
+
   if (typeof window !== 'undefined') {
-    window.location.reload();
+    // Cache-busting navigation guarantees browser & Cloudflare edge fetch the brand-new index.html
+    // instead of re-serving a stale cached HTML referencing deleted /assets/*.js & *.css hashes.
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('_upd', String(Date.now()));
+      window.location.replace(url.toString());
+    } catch {
+      window.location.reload();
+    }
   }
 }
 

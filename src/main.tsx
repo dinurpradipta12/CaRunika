@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { applyAppUpdate } from '@/services/app/updateChecker';
 import { App } from './app/App';
 import './styles/index.css';
 
@@ -11,10 +12,10 @@ if (typeof window !== 'undefined') {
       const lastReload = Number(window.sessionStorage.getItem('cozel_chunk_reload_at') || '0');
       if (Date.now() - lastReload > 15_000) {
         window.sessionStorage.setItem('cozel_chunk_reload_at', String(Date.now()));
-        window.location.reload();
+        void applyAppUpdate('Memuat versi Cozel terbaru...');
       }
     } catch {
-      window.location.reload();
+      void applyAppUpdate('Memuat versi Cozel terbaru...');
     }
   });
 }

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { applyAppUpdate } from '@/services/app/updateChecker';
 import { Button } from './Button';
 
 interface Props {
@@ -40,7 +41,7 @@ export class ErrorBoundary extends Component<Props, State> {
         const lastReload = Number(window.sessionStorage.getItem('cozel_chunk_reload_at') || '0');
         if (Date.now() - lastReload > 15_000) {
           window.sessionStorage.setItem('cozel_chunk_reload_at', String(Date.now()));
-          window.location.reload();
+          void applyAppUpdate('Memuat versi Cozel terbaru...');
         }
       } catch {
         // Ignore storage restrictions
@@ -69,7 +70,7 @@ export class ErrorBoundary extends Component<Props, State> {
             variant="secondary"
             onClick={() => {
               if (chunkErr && typeof window !== 'undefined') {
-                window.location.reload();
+                void applyAppUpdate('Memuat versi Cozel terbaru...');
               } else {
                 this.setState({ hasError: false, errorMessage: '' });
               }

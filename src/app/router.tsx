@@ -4,6 +4,7 @@ import { RequireAdmin } from '@/components/auth/RequireAdmin';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { PageSkeleton } from '@/components/common/Skeleton';
 import { AppShell } from '@/components/layout/AppShell';
+import { applyAppUpdate } from '@/services/app/updateChecker';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function lazyWithChunkRetry<T extends ComponentType<any>>(
@@ -22,7 +23,7 @@ function lazyWithChunkRetry<T extends ComponentType<any>>(
           const lastReload = Number(window.sessionStorage.getItem('cozel_chunk_reload_at') || '0');
           if (Date.now() - lastReload > 15_000) {
             window.sessionStorage.setItem('cozel_chunk_reload_at', String(Date.now()));
-            window.location.reload();
+            void applyAppUpdate('Memuat versi Cozel terbaru...');
             return new Promise<never>(() => {});
           }
         } catch {

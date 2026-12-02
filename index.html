@@ -69,6 +69,15 @@
     </noscript>
     <script>
       (function () {
+        // Strip cache-busting ?_upd param cleanly after fresh deploy reload
+        try {
+          if (window.location.search.indexOf('_upd=') !== -1 && window.history && window.history.replaceState) {
+            var cleanUrl = new URL(window.location.href);
+            cleanUrl.searchParams.delete('_upd');
+            window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+          }
+        } catch (e) {}
+
         var RELOAD_KEY = '__cz_stale_chunk_reload_v1';
         function triggerSafeReload() {
           try {
@@ -76,18 +85,26 @@
             if (Date.now() - last < 15000) return;
             sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
           } catch (e) {}
-          window.location.reload();
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('_upd', String(Date.now()));
+            window.location.replace(u.toString());
+          } catch (e) {
+            window.location.reload();
+          }
         }
         window.addEventListener(
           'error',
           function (ev) {
             var target = ev && ev.target;
-            if (
-              target &&
-              target.tagName === 'SCRIPT' &&
-              typeof target.src === 'string' &&
-              target.src.indexOf('/assets/') !== -1
-            ) {
+            if (!target) return;
+            var assetUrl =
+              target.tagName === 'SCRIPT'
+                ? target.src
+                : target.tagName === 'LINK'
+                  ? target.href
+                  : '';
+            if (typeof assetUrl === 'string' && assetUrl.indexOf('/assets/') !== -1) {
               triggerSafeReload();
             }
           },
