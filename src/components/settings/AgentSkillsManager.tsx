@@ -1,8 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { BookOpen, Check, Cloud, FileUp, Save, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  Briefcase,
+  Check,
+  CheckCircle2,
+  Cloud,
+  FileUp,
+  Save,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import {
+  BUILTIN_AGENT_ROLES,
   hydrateAgentSkillsFromCloud,
   loadAgentSkillsState,
   parseSkillMarkdown,
@@ -30,9 +44,23 @@ export function AgentSkillsManager() {
   );
   const [saving, setSaving] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
-  const [activeSubTab, setActiveSubTab] = useState<'active-skills' | 'role-library'>('active-skills');
+  const [activeSubTab, setActiveSubTab] = useState<'active-skills' | 'role-guide' | 'role-library'>('active-skills');
   const [libraryRole, setLibraryRole] = useState<CuratedSkillRoleId>('social-media-specialist');
   const [libraryQuery, setLibraryQuery] = useState('');
+  const [roleGuideQuery, setRoleGuideQuery] = useState('');
+
+  const filteredRolesGuide = useMemo(() => {
+    const q = roleGuideQuery.trim().toLowerCase();
+    if (!q) return BUILTIN_AGENT_ROLES;
+    return BUILTIN_AGENT_ROLES.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.tagline.toLowerCase().includes(q) ||
+        r.roleSummary.toLowerCase().includes(q) ||
+        r.scopeTasks.some((t) => t.toLowerCase().includes(q)) ||
+        r.cozelUseCases.some((u) => u.toLowerCase().includes(q))
+    );
+  }, [roleGuideQuery]);
 
   const filteredRoleSkills = useMemo(() => {
     const list = CURATED_ROLE_SKILLS_MAP[libraryRole];
@@ -138,6 +166,19 @@ export function AgentSkillsManager() {
           >
             <BookOpen className="h-3.5 w-3.5" />
             <span>Skill Aktif &amp; Gaya ({enabledCount})</span>
+          </button>
+          <button
+            type="button"
+            data-pill-active={activeSubTab === 'role-guide' ? 'true' : undefined}
+            onClick={() => setActiveSubTab('role-guide')}
+            className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors cursor-pointer ${
+              activeSubTab === 'role-guide'
+                ? 'text-[var(--text-primary)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Briefcase className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+            <span>Detail &amp; Scope Role ({BUILTIN_AGENT_ROLES.length})</span>
           </button>
           <button
             type="button"
@@ -261,6 +302,130 @@ export function AgentSkillsManager() {
                 <span>{saving ? 'Menyimpan...' : 'Simpan Aturan'}</span>
               </Button>
             </div>
+          </div>
+        </div>
+      ) : activeSubTab === 'role-guide' ? (
+        /* Dedicated Auto-Registered Role Guide: Every role in BUILTIN_AGENT_ROLES appears here automatically */
+        <div className="space-y-3">
+          <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 px-3.5 py-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            <strong className="text-[var(--text-primary)]">Panduan Role Otomatis:</strong> Setiap role yang tersedia di Cozel (termasuk role baru yang ditambahkan ke depannya) otomatis terdaftar di sini lengkap dengan karakter spesifik, scope tugas, dan fitur Cozel tempat role tersebut paling tajam dipakai.
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={roleGuideQuery}
+              onChange={(e) => setRoleGuideQuery(e.target.value)}
+              placeholder="Cari role, scope tugas, atau fitur Cozel (mis. Bio Optimizer, Affiliate, Funnel, Reels)..."
+              className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] py-2 pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+            />
+          </div>
+
+          <div className="space-y-3">
+            {filteredRolesGuide.map((role) => {
+              const curatedKey = role.id as CuratedSkillRoleId;
+              const curatedSkills =
+                curatedKey in CURATED_ROLE_SKILLS_MAP ? CURATED_ROLE_SKILLS_MAP[curatedKey] : null;
+
+              return (
+                <div
+                  key={role.id}
+                  className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 shadow-2xs space-y-3"
+                >
+                  {/* Card Header */}
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-sm font-bold text-[var(--text-primary)]">{role.name}</h4>
+                        {curatedSkills ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                            <ShieldCheck className="h-3 w-3" />
+                            <span>{curatedSkills.length} Skill Terkurasi</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                            <span>Role Preset</span>
+                          </span>
+                        )}
+                        <span className="rounded-full bg-[var(--surface-secondary)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                          Gaya: {role.localTone}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                        {role.tagline}
+                      </p>
+                    </div>
+
+                    {curatedSkills ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLibraryRole(curatedKey);
+                          setLibraryQuery('');
+                          setActiveSubTab('role-library');
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cursor-pointer"
+                      >
+                        <span>Lihat {curatedSkills.length} Skill</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {/* Spesifik Role */}
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {role.roleSummary}
+                  </p>
+
+                  {/* 2-Column Detail: Scope Tugas & Digunakan Untuk Apa di Cozel */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-3">
+                      <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        Scope &amp; Detail Tugas
+                      </p>
+                      <ul className="mt-2 space-y-1.5">
+                        {role.scopeTasks.map((task, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-start gap-1.5 text-[11px] leading-snug text-[var(--text-secondary)]"
+                          >
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            <span>{task}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-3">
+                      <div>
+                        <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          Digunakan Untuk Apa di Cozel
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {role.cozelUseCases.map((uc) => (
+                            <span
+                              key={uc}
+                              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-0.5 text-[10.5px] font-semibold text-[var(--text-primary)]"
+                            >
+                              <Sparkles className="h-2.5 w-2.5 text-[var(--editorial-highlight)]" />
+                              <span>{uc}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="border-t border-[var(--border-color)]/70 pt-2">
+                        <p className="text-[10.5px] leading-snug text-[var(--text-muted)]">
+                          <strong className="text-[var(--text-primary)]">Paling pas saat:</strong>{' '}
+                          {role.bestFor}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : (

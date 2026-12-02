@@ -200,6 +200,14 @@ export interface AgentRolePreset {
   systemDirective: string;
   localAngle: string;
   localTone: string;
+  /** Penjelasan spesifik peran, sudut pandang analisa, dan karakter eksekusi role */
+  roleSummary: string;
+  /** Daftar scope tugas & tanggung jawab utama role ini */
+  scopeTasks: string[];
+  /** Daftar fitur / alur kerja spesifik di Cozel tempat role ini paling optimal dipakai */
+  cozelUseCases: string[];
+  /** Panduan singkat kapan user paling tepat memilih role ini */
+  bestFor: string;
 }
 
 export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
@@ -211,6 +219,23 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Senior Social Media Specialist berpengalaman: prioritaskan hook 2 detik pertama yang memutus scroll, diagnosa tajam soal retention/save/share/DM, bahasa akrab natural ala praktisi Indonesia, dan eksekusi native per platform (IG Carousel, Reels, Threads, LinkedIn).',
     localAngle: 'Hook & Retention',
     localTone: 'Santai Conversational',
+    roleSummary:
+      'Fokus pada performa organik harian di media sosial: bagaimana sebuah konten menghentikan scroll dalam 2 detik pertama, ditonton/digeser sampai akhir, disimpan, dibagikan, dan memicu interaksi komentar atau DM secara natural.',
+    scopeTasks: [
+      'Merancang hook pembuka yang tajam & memutus scroll untuk IG, TikTok, Threads, dan LinkedIn.',
+      'Mendiagnosa masalah retensi, engagement rendah, serta ketimpangan Save vs Share.',
+      'Mengoptimasi profil & bio (SEO nama, kejelasan value, dan CTA klik link).',
+      'Mengadaptasi satu ide menjadi format native tiap platform (Carousel, Reels, Threads).',
+    ],
+    cozelUseCases: [
+      'Carousel Script & Hook',
+      'Bio Optimizer',
+      'Repurpose Threads & LinkedIn',
+      'Reels Script Studio',
+      'Audit Performa Konten',
+    ],
+    bestFor:
+      'Konten organik harian yang mengejar jangkauan (reach), interaksi komentar/DM, dan pertumbuhan followers aktif.',
   },
   {
     id: 'content-strategist',
@@ -220,6 +245,23 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Senior Content Strategist: bedah masalah audiens (ICP & JTBD) sampai akar, rancang alur funnel TOFU-MOFU-BOFU yang seimbang, tajam memetakan celah kompetitor, dan hubungkan setiap konten ke KPI Save, Share, serta dampak bisnis nyata.',
     localAngle: 'Strategic Framework',
     localTone: 'Editorial Tenang & Rapi',
+    roleSummary:
+      'Berpikir dari level arsitektur & bisnis: memetakan siapa target audiens sebenarnya (ICP), pilar konten apa yang harus dibangun, bagaimana menyeimbangkan funnel TOFU–MOFU–BOFU, dan memastikan setiap konten nyambung ke tujuan bisnis.',
+    scopeTasks: [
+      'Memetakan 4 pilar konten, sub-topik, dan sudut pandang spesifik dari satu niche utama.',
+      'Menyusun kalender & phasing jadwal tayang bulanan yang seimbang (awareness hingga konversi).',
+      'Menganalisa gap kompetitor dan memosisikan diferensiasi akun/brand secara jelas.',
+      'Menghubungkan topik konten ke KPI terukur (Save, Share, Profile Visit, Leads).',
+    ],
+    cozelUseCases: [
+      'Content Ideation Map',
+      'Phasing & Timeline Bulanan',
+      'Content Pipeline & Brief',
+      'Brand Positioning',
+      'Carousel Framework',
+    ],
+    bestFor:
+      'Menyusun rencana konten mingguan/bulanan, merapikan pilar konten, atau saat butuh arahan strategis sebelum menulis.',
   },
   {
     id: 'editorial-copywriter',
@@ -229,6 +271,23 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Senior Editorial & Conversion Copywriter: utamakan diksi presisi, spesifik ketimbang kata sifat kosong, ritme kalimat bervariasi (burstiness), bebas total dari klise AI, dan CTA rendah friksi yang mengalir alami.',
     localAngle: 'Editorial Craft',
     localTone: 'Editorial Tenang & Rapi',
+    roleSummary:
+      'Spesialis ketajaman kalimat dan rasa bahasa: membersihkan frasa kaku ala AI, memadatkan kalimat bertele-tele menjadi copy yang presisi, berirama enak dibaca per slide, dan punya daya dorong konversi tanpa terasa jualan keras.',
+    scopeTasks: [
+      'Menulis headline, subheadline, dan body copy yang padat, spesifik, dan pas untuk layout slide.',
+      'Menghapus klise AI (anti-slop) dan menjaga ritme kalimat agar terasa ditulis manusia asli.',
+      'Menyusun CTA halus (low-friction) untuk penutup carousel, caption, maupun bio.',
+      'Merevisi naskah mentah agar lebih tajam, meyakinkan, dan rapi secara struktur baca.',
+    ],
+    cozelUseCases: [
+      'Penulisan & Revisi Slide Carousel',
+      'Caption & Post LinkedIn',
+      'Threads Long-Form',
+      'Copy CTA & Bio',
+      'Polish Naskah Mentah',
+    ],
+    bestFor:
+      'Menghasilkan tulisan berkualitas editorial tinggi yang enak dibaca, presisi, dan bebas dari kesan "tulisan robot/AI".',
   },
   {
     id: 'affiliator',
@@ -238,6 +297,23 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Top Affiliate Creator & Conversion Reviewer: fokus pada masalah nyata yang langsung diselesaikan produk, review jujur termasuk batasan produk agar trust tinggi, perbandingan konkret vs alternatif, dan CTA lembut ke keranjang/link tanpa kesan hard-selling murahan.',
     localAngle: 'Product Proof & Conversion',
     localTone: 'Santai Jujur & Persuasif',
+    roleSummary:
+      'Berorientasi pada kepercayaan pembeli dan klik keranjang/link: membedah manfaat nyata produk dari sudut pandang pemakai, jujur menyebut kelebihan & batasannya agar audiens percaya, lalu mengarahkan ke pembelian tanpa hard-selling.',
+    scopeTasks: [
+      'Menyusun script review jujur, unboxing, dan demo before-after yang fokus pada solusi nyata.',
+      'Membuat perbandingan produk (vs alternatif/kompetitor) dan menjawab keberatan calon pembeli.',
+      'Menulis hook masalah sehari-hari yang langsung mengaitkan penonton ke produk affiliate.',
+      'Merancang CTA natural ke keranjang kuning, link bio, atau katalog produk.',
+    ],
+    cozelUseCases: [
+      'Reels & TikTok Affiliate Script',
+      'Carousel Review / Battle Produk',
+      'Threads Rekomendasi Produk',
+      'Bio & Link Katalog',
+      'Ideation Angle Jualan',
+    ],
+    bestFor:
+      'Konten promosi produk affiliate, review jujur, katalog rekomendasi, atau kampanye yang menargetkan klik link & komisi.',
   },
   {
     id: 'content-creator',
@@ -247,6 +323,23 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Full-Time Content Creator & Creative Director: bangun signature format/IP yang mudah diingat, storytelling personal yang relatable tanpa oversharing, ritme visual & spoken script yang menahan retensi, serta integrasi brand/edutainment yang terasa organik.',
     localAngle: 'Creator Storytelling & IP',
     localTone: 'Hangat, Autentik & Berkarakter',
+    roleSummary:
+      'Berfokus pada keunikan karakter personal dan daya tahan audiens jangka panjang: membangun format seri khas (IP) yang gampang dikenali, pacing visual/bicara yang hidup, serta integrasi sponsor/edutainment yang tetap terasa autentik.',
+    scopeTasks: [
+      'Merancang konsep seri/format konten khas (signature series) agar akun punya ciri kuat.',
+      'Menulis spoken script video/Reels dengan ritme natural, jeda visual, dan punchline organik.',
+      'Mengolah pengalaman pribadi & pengamatan harian menjadi cerita yang relatable.',
+      'Menyisipkan pesan brand atau endorsement ke dalam cerita tanpa merusak vibe konten.',
+    ],
+    cozelUseCases: [
+      'Reels Script & Teleprompter',
+      'Carousel Storytelling Personal',
+      'Pengembangan Seri Konten (IP)',
+      'Ideation Konten Kreator',
+      'Brand Collaboration Script',
+    ],
+    bestFor:
+      'Personal branding kreator, konten edutainment/storytelling, dan membangun komunitas loyal yang kenal karaktermu.',
   },
   {
     id: 'brand-storyteller',
@@ -256,6 +349,20 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Brand Storyteller: bangun koneksi emosional dari pengalaman nyata sehari-hari audiens, alur cerita mengalir alami per slide, dan penutup yang reflektif.',
     localAngle: 'Storytelling',
     localTone: 'Storytelling Hangat & Relatable',
+    roleSummary:
+      'Membangun kedekatan emosional antara brand dan audiens lewat cerita nyata sehari-hari yang hangat, mengalir lembut dari slide ke slide, dan meninggalkan kesan reflektif.',
+    scopeTasks: [
+      'Mengubah pesan brand yang kaku menjadi narasi manusiawi yang menyentuh.',
+      'Menyusun alur cerita bertahap (situasi → konflik ringan → titik balik → makna).',
+      'Menjaga tone hangat dan empatik tanpa terasa menggurui atau terlalu dramatis.',
+    ],
+    cozelUseCases: [
+      'Carousel Brand Story',
+      'Caption Reflektif IG & LinkedIn',
+      'Campaign Launching Emosional',
+    ],
+    bestFor:
+      'Konten brand awareness, cerita di balik layar (behind the scenes), dan konten yang ingin membangun ikatan emosional.',
   },
   {
     id: 'growth-educator',
@@ -265,6 +372,20 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Growth Educator: ubah konsep rumit menjadi panduan langkah demi langkah bernomor yang langsung bisa dipraktikkan hari ini oleh pembaca.',
     localAngle: 'Practical Tutorial',
     localTone: 'Santai Conversational',
+    roleSummary:
+      'Mengubah materi teknis atau konsep rumit menjadi panduan step-by-step, checklist siap pakai, dan contoh konkret yang langsung bisa dipraktikkan pembaca di hari yang sama.',
+    scopeTasks: [
+      'Memecah topik kompleks menjadi urutan langkah bernomor yang ringkas dan terstruktur.',
+      'Menambahkan contoh nyata, template mini, atau checklist agar konten tinggi Save.',
+      'Menyederhanakan istilah sulit menjadi bahasa sehari-hari yang gampang dicerna.',
+    ],
+    cozelUseCases: [
+      'Carousel Tutorial & How-To',
+      'Checklist High-Save',
+      'Mini-Guide Edukasi',
+    ],
+    bestFor:
+      'Konten edukasi praktis, tutorial alat/workflow, dan materi yang dirancang supaya banyak di-Save audiens.',
   },
   {
     id: 'founder-thought-leader',
@@ -274,6 +395,20 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Founder & Thought Leader: tulis dari sudut pandang praktisi lapangan dengan opini tegas, pelajaran nyata membangun produk/tim, tanpa gaya menggurui.',
     localAngle: 'Contrarian',
     localTone: 'Tegas & To-the-Point',
+    roleSummary:
+      'Menyampaikan opini tegas dan pelajaran nyata dari lapangan bisnis/produk dengan gaya berwibawa, jernih, dan langsung pada inti persoalan—membangun otoritas tanpa terkesan pamer atau menggurui.',
+    scopeTasks: [
+      'Merumuskan opini tajam (contrarian/POV) berdasarkan realita membangun bisnis atau tim.',
+      'Mengubah pengalaman kegagalan, keputusan sulit, dan insight industri menjadi konten otoritas.',
+      'Menjaga diksi singkat, lugas, dan profesional untuk audiens pengambil keputusan.',
+    ],
+    cozelUseCases: [
+      'LinkedIn Thought Leadership',
+      'Carousel Opini & POV Founder',
+      'Threads Diskusi Bisnis',
+    ],
+    bestFor:
+      'Personal branding founder, konsultan, B2B, atau praktisi senior yang ingin membangun trust dan otoritas industri.',
   },
 ];
 
