@@ -77,7 +77,7 @@ export default function BioLibraryPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+    <div className="w-full space-y-5 px-2.5 py-4 sm:px-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -161,7 +161,7 @@ export default function BioLibraryPage() {
           ) : null}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {filtered.map((rec) => {
             const pMeta = PLATFORM_BADGE[rec.platform];
             const delta = rec.afterScore - rec.beforeScore;
