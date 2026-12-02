@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   CheckCircle2,
+  Clock,
   Cloud,
   Crown,
   Database,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import { AdminPanel } from '@/components/settings/AdminPanel';
 import { AdminDashboardCharts } from '@/features/admin/AdminDashboardCharts';
 import { AdminProPackageTab } from '@/features/admin/AdminProPackageTab';
@@ -45,6 +47,7 @@ import {
 import { loadLocalAnnouncementConfig } from '@/services/admin/announcementService';
 import { loadLocalLoginModalConfig } from '@/services/admin/loginModalConfigService';
 import {
+  computeProSubscriptionBadgeInfo,
   fetchAdminMonetizationOverview,
   type AdminUserSubscriptionRow,
 } from '@/services/monetization/monetizationService';
@@ -146,6 +149,7 @@ function formatShortDate(iso?: string | null): string {
 }
 
 type UserSortKey = 'recent' | 'decks' | 'joined';
+type UserSubscriptionFilterTab = 'all' | 'subscribed' | 'expiring-soon';
 
 export function AdminConsolePage() {
   const navigate = useNavigate();
@@ -182,6 +186,7 @@ export function AdminConsolePage() {
 
   const [userSearch, setUserSearch] = useState('');
   const [userSort, setUserSort] = useState<UserSortKey>('recent');
+  const [userSubFilter, setUserSubFilter] = useState<UserSubscriptionFilterTab>('all');
 
   // App & Developer Settings controls
   const [defaultNameInput, setDefaultNameInput] = useState(settings.displayName);
@@ -243,30 +248,100 @@ export function AdminConsolePage() {
     };
   }, [refreshConsoleData]);
 
-  const filteredUsers = useMemo(() => {
+  const enrichedUsers = useMemo(() => {
     const list = platformAnalytics?.users ?? [];
+    const nowMs = Date.now();
+    return list.map((u) => {
+      const sub =
+        subscriptionLookup.byId.get(u.id) ||
+        subscriptionLookup.byEmail.get((u.email || '').trim().toLowerCase());
+      const expiresMs = sub?.expiresAt ? new Date(sub.expiresAt).getTime() : NaN;
+      const isExpired = Boolean(
+        sub &&
+          sub.tierId !== 'free' &&
+          sub.expiresAt &&
+          Number.isFinite(expiresMs) &&
+          expiresMs <= nowMs
+      );
+      const isActivePro = Boolean(
+        sub && sub.tierId !== 'free' && sub.status === 'active' && !isExpired
+      );
+      const proBadgeInfo = sub
+        ? computeProSubscriptionBadgeInfo(
+            {
+              tierId: sub.tierId,
+              tierName: sub.tierName,
+              status: sub.status,
+              startsAt: sub.startsAt,
+              expiresAt: sub.expiresAt,
+              updatedAt: sub.updatedAt,
+            },
+            isActivePro,
+            nowMs
+          )
+        : null;
+      const isExpiringSoon = Boolean(proBadgeInfo?.hasProBadge && proBadgeInfo.canRenewNow);
+
+      return {
+        user: u,
+        sub,
+        expiresMs,
+        isExpired,
+        isActivePro,
+        isExpiringSoon,
+        remainingLabel: proBadgeInfo?.remainingLabel || '',
+      };
+    });
+  }, [platformAnalytics?.users, subscriptionLookup]);
+
+  const userTabCounts = useMemo(() => {
+    let subscribed = 0;
+    let expiringSoon = 0;
+    for (const row of enrichedUsers) {
+      if (row.isActivePro) subscribed += 1;
+      if (row.isExpiringSoon) expiringSoon += 1;
+    }
+    return {
+      all: enrichedUsers.length,
+      subscribed,
+      expiringSoon,
+    };
+  }, [enrichedUsers]);
+
+  const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
+    const byTab = enrichedUsers.filter((row) => {
+      if (userSubFilter === 'subscribed') return row.isActivePro;
+      if (userSubFilter === 'expiring-soon') return row.isExpiringSoon;
+      return true;
+    });
+
     const filtered = q
-      ? list.filter(
-          (u) =>
+      ? byTab.filter(
+          ({ user: u }) =>
             u.displayName.toLowerCase().includes(q) ||
             u.email.toLowerCase().includes(q) ||
             u.id.toLowerCase().includes(q)
         )
-      : list;
+      : byTab;
 
     return [...filtered].sort((a, b) => {
+      if (userSubFilter === 'expiring-soon') {
+        const aExp = Number.isFinite(a.expiresMs) ? a.expiresMs : Number.MAX_SAFE_INTEGER;
+        const bExp = Number.isFinite(b.expiresMs) ? b.expiresMs : Number.MAX_SAFE_INTEGER;
+        if (aExp !== bExp) return aExp - bExp;
+      }
       if (userSort === 'decks') {
-        return b.projectsCount - a.projectsCount || b.brandsCount - a.brandsCount;
+        return b.user.projectsCount - a.user.projectsCount || b.user.brandsCount - a.user.brandsCount;
       }
       if (userSort === 'joined') {
-        return Date.parse(b.createdAt || '0') - Date.parse(a.createdAt || '0');
+        return Date.parse(b.user.createdAt || '0') - Date.parse(a.user.createdAt || '0');
       }
-      const aRecent = Date.parse(a.lastSignInAt || a.lastProjectAt || a.createdAt || '0');
-      const bRecent = Date.parse(b.lastSignInAt || b.lastProjectAt || b.createdAt || '0');
+      const aRecent = Date.parse(a.user.lastSignInAt || a.user.lastProjectAt || a.user.createdAt || '0');
+      const bRecent = Date.parse(b.user.lastSignInAt || b.user.lastProjectAt || b.user.createdAt || '0');
       return bRecent - aRecent;
     });
-  }, [platformAnalytics?.users, userSearch, userSort]);
+  }, [enrichedUsers, userSubFilter, userSearch, userSort]);
 
   const handleLogoutAdmin = () => {
     logoutAdmin();
@@ -627,117 +702,183 @@ export function AdminConsolePage() {
                     'Jalankan SQL migration 019_admin_platform_analytics.sql di Supabase dan login ulang Admin untuk melihat daftar user & pemakaian cloud.'}
                 </p>
               </div>
-            ) : filteredUsers.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[var(--border-color)] p-6 text-center text-xs text-[var(--text-muted)]">
-                {userSearch.trim()
-                  ? 'Tidak ada user yang cocok dengan kata kunci pencarian.'
-                  : 'Belum ada user permanen terdaftar di Supabase.'}
-              </p>
             ) : (
-              <div className="max-h-[520px] overflow-auto rounded-xl border border-[var(--border-color)] cs-scroller">
-                <table className="w-full min-w-[980px] border-collapse text-left text-xs">
-                  <thead className="sticky top-0 z-10 bg-[var(--surface-secondary)] shadow-2xs">
-                    <tr className="border-b border-[var(--border-color)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      <th className="px-3.5 py-2.5">User</th>
-                      <th className="px-3 py-2.5">Status Paket</th>
-                      <th className="px-3 py-2.5">Mulai / Berakhir</th>
-                      <th className="px-3 py-2.5 text-right">Decks</th>
-                      <th className="px-3 py-2.5 text-right">Brands</th>
-                      <th className="px-3 py-2.5 text-right">Ideation</th>
-                      <th className="px-3 py-2.5 text-right">Reels Script</th>
-                      <th className="px-3 py-2.5 text-right">Review Link</th>
-                      <th className="px-3.5 py-2.5">Gabung</th>
-                      <th className="px-3.5 py-2.5">Aktivitas Terakhir</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-color)]/70">
-                    {filteredUsers.map((u) => {
-                      const sub =
-                        subscriptionLookup.byId.get(u.id) ||
-                        subscriptionLookup.byEmail.get((u.email || '').trim().toLowerCase());
-                      const isExpired = Boolean(
-                        sub &&
-                          sub.tierId !== 'free' &&
-                          sub.expiresAt &&
-                          new Date(sub.expiresAt).getTime() <= Date.now()
-                      );
-                      const isActivePro = Boolean(
-                        sub && sub.tierId !== 'free' && sub.status === 'active' && !isExpired
-                      );
-                      return (
-                        <tr key={u.id} className="hover:bg-[var(--surface-secondary)]/50">
-                          <td className="px-3.5 py-2.5">
-                            <div className="flex items-center gap-2.5">
-                              {u.avatarUrl ? (
-                                <img
-                                  src={u.avatarUrl}
-                                  alt={u.displayName}
-                                  referrerPolicy="no-referrer"
-                                  className="h-7 w-7 shrink-0 rounded-full object-cover"
-                                />
-                              ) : (
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[11px] font-bold text-[var(--accent-foreground)]">
-                                  {u.displayName.charAt(0).toUpperCase()}
-                                </span>
-                              )}
-                              <div className="min-w-0">
-                                <p className="truncate font-semibold text-[var(--text-primary)]">
-                                  {u.displayName}
-                                </p>
-                                <p className="truncate text-[11px] text-[var(--text-muted)]">
-                                  {u.email}
-                                </p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            {isActivePro && sub ? (
-                              <Badge tone="success" className="gap-1">
-                                <Crown className="h-3 w-3" />
-                                <span>{sub.tierName}</span>
-                              </Badge>
-                            ) : isExpired || sub?.status === 'expired' ? (
-                              <Badge tone="warning">Expired</Badge>
-                            ) : sub?.status === 'revoked' ? (
-                              <Badge tone="danger">Dicabut</Badge>
-                            ) : (
-                              <Badge tone="neutral">Free</Badge>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5 text-[11px]">
-                            {sub && sub.tierId !== 'free' ? (
-                              <div className="space-y-0.5">
-                                <p className="text-[var(--text-secondary)]">
-                                  Mulai: <span className="font-medium text-[var(--text-primary)]">{formatShortDate(sub.startsAt)}</span>
-                                </p>
-                                <p className="text-[var(--text-muted)]">
-                                  Habis:{' '}
-                                  <span
-                                    className={cn(
-                                      'font-medium',
-                                      isExpired ? 'text-rose-600' : 'text-[var(--text-primary)]'
-                                    )}
-                                  >
-                                    {sub.expiresAt ? formatShortDate(sub.expiresAt) : 'Lifetime'}
-                                  </span>
-                                </p>
-                              </div>
-                            ) : (
-                              <span className="text-[var(--text-muted)]">—</span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono font-semibold text-[var(--text-primary)]">
-                            {formatNumber(u.projectsCount)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
-                            {formatNumber(u.brandsCount)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
-                            {formatNumber(u.ideationsCount)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
-                            {formatNumber(u.scriptsCount)}
-                          </td>
+              <>
+                {/* Subscription Filter Sub-Tabs */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <SlidingPillTrack
+                    activeKey={userSubFilter}
+                    className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-xs"
+                    pillClassName="rounded-lg bg-[var(--surface-primary)] shadow-2xs"
+                  >
+                    <button
+                      type="button"
+                      data-pill-active={userSubFilter === 'all' ? 'true' : undefined}
+                      onClick={() => setUserSubFilter('all')}
+                      className={cn(
+                        'relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors cursor-pointer',
+                        userSubFilter === 'all'
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      <span>Semua User ({userTabCounts.all})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-pill-active={userSubFilter === 'subscribed' ? 'true' : undefined}
+                      onClick={() => setUserSubFilter('subscribed')}
+                      className={cn(
+                        'relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors cursor-pointer',
+                        userSubFilter === 'subscribed'
+                          ? 'text-[var(--text-primary)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      <Crown className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Berlangganan Pro ({userTabCounts.subscribed})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-pill-active={userSubFilter === 'expiring-soon' ? 'true' : undefined}
+                      onClick={() => setUserSubFilter('expiring-soon')}
+                      className={cn(
+                        'relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors cursor-pointer',
+                        userSubFilter === 'expiring-soon'
+                          ? 'text-amber-900'
+                          : userTabCounts.expiringSoon > 0
+                            ? 'text-amber-800 hover:text-amber-950'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      <Clock className="h-3.5 w-3.5 text-amber-600" />
+                      <span>Mau Jatuh Tempo &lt;5 Hari</span>
+                      <span
+                        className={cn(
+                          'rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold',
+                          userTabCounts.expiringSoon > 0
+                            ? 'bg-amber-500/20 text-amber-900'
+                            : 'bg-[var(--surface-secondary)] text-[var(--text-muted)]'
+                        )}
+                      >
+                        {userTabCounts.expiringSoon}
+                      </span>
+                    </button>
+                  </SlidingPillTrack>
+                </div>
+
+                {filteredUsers.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[var(--border-color)] p-6 text-center text-xs text-[var(--text-muted)]">
+                    {userSearch.trim()
+                      ? 'Tidak ada user yang cocok dengan kata kunci pencarian.'
+                      : userSubFilter === 'subscribed'
+                        ? 'Belum ada user dengan paket Pro aktif saat ini.'
+                        : userSubFilter === 'expiring-soon'
+                          ? 'Belum ada member Pro yang masa aktifnya kurang dari 5 hari.'
+                          : 'Belum ada user permanen terdaftar di Supabase.'}
+                  </p>
+                ) : (
+                  <div className="max-h-[520px] overflow-auto rounded-xl border border-[var(--border-color)] cs-scroller">
+                    <table className="w-full min-w-[980px] border-collapse text-left text-xs">
+                      <thead className="sticky top-0 z-10 bg-[var(--surface-secondary)] shadow-2xs">
+                        <tr className="border-b border-[var(--border-color)] text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          <th className="px-3.5 py-2.5">User</th>
+                          <th className="px-3 py-2.5">Status Paket</th>
+                          <th className="px-3 py-2.5">Mulai / Berakhir</th>
+                          <th className="px-3 py-2.5 text-right">Decks</th>
+                          <th className="px-3 py-2.5 text-right">Brands</th>
+                          <th className="px-3 py-2.5 text-right">Ideation</th>
+                          <th className="px-3 py-2.5 text-right">Reels Script</th>
+                          <th className="px-3 py-2.5 text-right">Review Link</th>
+                          <th className="px-3.5 py-2.5">Gabung</th>
+                          <th className="px-3.5 py-2.5">Aktivitas Terakhir</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-color)]/70">
+                        {filteredUsers.map(({ user: u, sub, isExpired, isActivePro, isExpiringSoon, remainingLabel }) => {
+                          return (
+                            <tr key={u.id} className="hover:bg-[var(--surface-secondary)]/50">
+                              <td className="px-3.5 py-2.5">
+                                <div className="flex items-center gap-2.5">
+                                  {u.avatarUrl ? (
+                                    <img
+                                      src={u.avatarUrl}
+                                      alt={u.displayName}
+                                      referrerPolicy="no-referrer"
+                                      className="h-7 w-7 shrink-0 rounded-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[11px] font-bold text-[var(--accent-foreground)]">
+                                      {u.displayName.charAt(0).toUpperCase()}
+                                    </span>
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="truncate font-semibold text-[var(--text-primary)]">
+                                      {u.displayName}
+                                    </p>
+                                    <p className="truncate text-[11px] text-[var(--text-muted)]">
+                                      {u.email}
+                                    </p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                {isActivePro && sub ? (
+                                  <Badge tone="success" className="gap-1">
+                                    <Crown className="h-3 w-3" />
+                                    <span>{sub.tierName}</span>
+                                  </Badge>
+                                ) : isExpired || sub?.status === 'expired' ? (
+                                  <Badge tone="warning">Expired</Badge>
+                                ) : sub?.status === 'revoked' ? (
+                                  <Badge tone="danger">Dicabut</Badge>
+                                ) : (
+                                  <Badge tone="neutral">Free</Badge>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 text-[11px]">
+                                {sub && sub.tierId !== 'free' ? (
+                                  <div className="space-y-0.5">
+                                    <p className="text-[var(--text-secondary)]">
+                                      Mulai: <span className="font-medium text-[var(--text-primary)]">{formatShortDate(sub.startsAt)}</span>
+                                    </p>
+                                    <p className="text-[var(--text-muted)]">
+                                      Habis:{' '}
+                                      <span
+                                        className={cn(
+                                          'font-medium',
+                                          isExpired ? 'text-rose-600' : 'text-[var(--text-primary)]'
+                                        )}
+                                      >
+                                        {sub.expiresAt ? formatShortDate(sub.expiresAt) : 'Lifetime'}
+                                      </span>
+                                    </p>
+                                    {isExpiringSoon && remainingLabel ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                                        <Clock className="h-2.5 w-2.5" />
+                                        {remainingLabel}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                ) : (
+                                  <span className="text-[var(--text-muted)]">—</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-semibold text-[var(--text-primary)]">
+                                {formatNumber(u.projectsCount)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
+                                {formatNumber(u.brandsCount)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
+                                {formatNumber(u.ideationsCount)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
+                                {formatNumber(u.scriptsCount)}
+                              </td>
                           <td className="px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]">
                             {formatNumber(u.reviewLinksCount)}
                           </td>
@@ -753,6 +894,8 @@ export function AdminConsolePage() {
                   </tbody>
                 </table>
               </div>
+            )}
+              </>
             )}
           </section>
 
