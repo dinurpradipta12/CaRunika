@@ -601,6 +601,13 @@ export default function CreateHubPage() {
   const consumeIncomingRemotePayload = useRemoteSyncStore((s) => s.consumeIncomingPayload);
   const lastAutoPushedSignatureRef = useRef<string>('');
   const [justPushedToPc, setJustPushedToPc] = useState(false);
+  const [hasAppUpdateBadge, setHasAppUpdateBadge] = useState(false);
+
+  useEffect(() => {
+    const onUpdateAvailable = () => setHasAppUpdateBadge(true);
+    window.addEventListener('cozel:app-update-available', onUpdateAvailable);
+    return () => window.removeEventListener('cozel:app-update-available', onUpdateAvailable);
+  }, []);
 
   const handlePushCurrentResultToPc = useCallback(
     async (silentIfOffline = false) => {
@@ -3696,9 +3703,15 @@ export default function CreateHubPage() {
                   onClick={() =>
                     window.dispatchEvent(new CustomEvent('cozel:open-mobile-left-sidebar'))
                   }
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] lg:hidden cursor-pointer"
+                  className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] lg:hidden cursor-pointer"
                 >
                   <Menu className="h-4 w-4" />
+                  {hasAppUpdateBadge ? (
+                    <span
+                      aria-label="Update tersedia"
+                      className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--surface-primary)] bg-amber-500"
+                    />
+                  ) : null}
                 </button>
               ) : null}
               <span

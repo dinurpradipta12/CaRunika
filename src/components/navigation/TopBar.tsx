@@ -95,6 +95,7 @@ export function TopBar({
   useEffect(() => {
     return subscribeToAppUpdates(() => {
       setUpdateAvailable(true);
+      window.dispatchEvent(new CustomEvent('cozel:app-update-available'));
     }, 15_000);
   }, []);
 
@@ -674,8 +675,23 @@ export function TopBar({
             </div>
           </div>
 
-          {/* Sidebar Footer: PC Status, Upgrade Pro, Settings, Sync, & User Profile */}
+          {/* Sidebar Footer: App Update, PC Status, Upgrade Pro, Settings, Sync, & User Profile */}
           <div className="shrink-0 border-t border-[var(--border-color)] bg-[var(--surface-primary)] p-3 space-y-2">
+            {updateAvailable ? (
+              <button
+                type="button"
+                disabled={updatingApp}
+                onClick={() => {
+                  setUpdatingApp(true);
+                  void applyAppUpdate();
+                }}
+                className="cs-press flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5 shrink-0', updatingApp && 'animate-spin')} />
+                <span>{updatingApp ? 'Memperbarui Cozel...' : 'Update Tersedia — Perbarui'}</span>
+              </button>
+            ) : null}
+
             {/* PC Remote Connection Status */}
             <div
               className={cn(
