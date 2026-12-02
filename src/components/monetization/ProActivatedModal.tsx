@@ -114,11 +114,11 @@ export function ProActivatedModal() {
       aria-modal="true"
       aria-label="Akses Cozel Pro Aktif"
       onClick={handleClose}
-      className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      className="cs-backdrop-in fixed inset-0 z-[115] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="cs-panel-stack-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl"
+        className="cs-modal-in flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl"
       >
         {/* Top Celebratory Header */}
         <div className="relative border-b border-[var(--border-color)] bg-gradient-to-br from-emerald-500/10 via-[var(--accent-soft)]/35 to-amber-500/10 px-6 py-5 text-center">

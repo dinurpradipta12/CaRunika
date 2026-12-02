@@ -15,6 +15,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import {
   AlertCircle,
   ArrowRight,
@@ -3818,7 +3819,7 @@ export default function CreateHubPage() {
                     id={historyMenuId}
                     role="dialog"
                     aria-label="Riwayat Chat 24 Jam"
-                    className="absolute right-0 top-full z-40 mt-2 w-72 sm:w-80 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 text-xs shadow-xl"
+                    className="cs-popover-in absolute right-0 top-full z-40 mt-2 w-72 sm:w-80 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 text-xs shadow-xl"
                   >
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-color)]">
                       <div>
@@ -4077,7 +4078,7 @@ export default function CreateHubPage() {
                 {messages.map((msg) => {
                   if (msg.role === 'user') {
                     return (
-                      <div key={msg.id} className="flex justify-end">
+                      <div key={msg.id} className="cs-msg-in flex justify-end">
                         <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[var(--accent-color)] px-3.5 py-2 text-xs leading-relaxed font-medium text-[var(--accent-foreground)] shadow-xs">
                           {msg.text}
                         </div>
@@ -4087,7 +4088,7 @@ export default function CreateHubPage() {
 
                   if (msg.kind === 'thinking') {
                     return (
-                      <div key={msg.id} className="flex items-start gap-2.5">
+                      <div key={msg.id} className="cs-msg-in flex items-start gap-2.5">
                         <span
                           aria-hidden="true"
                           className="cs-thinking-avatar mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 shadow-2xs"
@@ -4988,7 +4989,7 @@ export default function CreateHubPage() {
                           id={attachMenuId}
                           role="menu"
                           aria-label="Attachment options"
-                          className="absolute bottom-full left-0 z-40 mb-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 shadow-xl"
+                          className="cs-popover-up absolute bottom-full left-0 z-40 mb-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 shadow-xl"
                         >
                           <button
                             type="button"
@@ -5084,7 +5085,7 @@ export default function CreateHubPage() {
                           id={modelMenuId}
                           role="menu"
                           aria-label="Connected AI models"
-                          className="absolute bottom-full left-0 z-40 mb-2 w-80 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 text-[var(--text-primary)] shadow-xl"
+                          className="cs-popover-up absolute bottom-full left-0 z-40 mb-2 w-80 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 text-[var(--text-primary)] shadow-xl"
                         >
                           <div className="flex items-center justify-between gap-2 px-3 py-1.5">
                             <p className="text-[11px] font-medium text-[var(--text-muted)]">Model Terhubung</p>
@@ -5341,7 +5342,7 @@ export default function CreateHubPage() {
                           id={roleMenuId}
                           role="menu"
                           aria-label="AI roles"
-                          className="absolute bottom-full left-0 z-40 mb-2 w-76 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 text-xs shadow-2xl"
+                          className="cs-popover-up absolute bottom-full left-0 z-40 mb-2 w-76 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 text-xs shadow-2xl"
                         >
                           <p className="px-3 py-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
                             Pilih Role / Sudut Pandang AI
@@ -5414,7 +5415,7 @@ export default function CreateHubPage() {
                       onClick={handleStopGeneration}
                       aria-label="Hentikan proses"
                       title="Hentikan proses"
-                      className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[var(--text-primary)] text-[var(--surface-primary)] transition-opacity hover:opacity-85 cs-focus cursor-pointer"
+                      className="cs-press flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[var(--text-primary)] text-[var(--surface-primary)] transition-opacity hover:opacity-85 cs-focus cursor-pointer"
                     >
                       <Square className="h-3 w-3 sm:h-3.5 sm:w-3.5 fill-current" />
                     </button>
@@ -5423,7 +5424,7 @@ export default function CreateHubPage() {
                       type="submit"
                       aria-label="Send message"
                       disabled={!rawInput.trim() && !previewData}
-                      className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[var(--accent-foreground)] transition-opacity hover:bg-[var(--accent-hover)] disabled:opacity-40 cs-focus cursor-pointer disabled:cursor-not-allowed"
+                      className="cs-press flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-[var(--accent-foreground)] transition-opacity hover:bg-[var(--accent-hover)] disabled:opacity-40 cs-focus cursor-pointer disabled:cursor-not-allowed"
                     >
                       <ArrowUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </button>
@@ -5546,7 +5547,11 @@ export default function CreateHubPage() {
               )}
             </div>
 
-            <div className="inline-flex items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[11px]">
+            <SlidingPillTrack
+              activeKey={rightView}
+              className="inline-flex items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[11px]"
+              pillClassName="rounded-full bg-[var(--surface-primary)] shadow-2xs"
+            >
               {(
                 [
                   ['carousel', 'Carousel'],
@@ -5567,6 +5572,7 @@ export default function CreateHubPage() {
                 <button
                   key={viewKey}
                   type="button"
+                  data-pill-active={rightView === viewKey ? 'true' : undefined}
                   onClick={() => {
                     if (
                       viewKey === 'phasing' &&
@@ -5577,9 +5583,9 @@ export default function CreateHubPage() {
                     setRightView(viewKey);
                   }}
                   className={cn(
-                    'rounded-full px-2.5 py-1 font-medium transition-colors cs-focus cursor-pointer',
+                    'relative z-10 rounded-full px-2.5 py-1 font-medium transition-colors duration-200 cs-focus cursor-pointer',
                     rightView === viewKey
-                      ? 'bg-[var(--surface-primary)] font-semibold text-[var(--text-primary)] shadow-2xs'
+                      ? 'font-semibold text-[var(--text-primary)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   )}
                 >
@@ -5589,7 +5595,7 @@ export default function CreateHubPage() {
                     : ''}
                 </button>
               ))}
-            </div>
+            </SlidingPillTrack>
           </div>
 
           {/* Enlarged Live Preview Stage (fills vertical height cleanly without cropping) */}
@@ -5598,10 +5604,12 @@ export default function CreateHubPage() {
               <>
                 {/* 3-Mode Live Preview Switcher: Carousel Gambar | Threads Teks | LinkedIn Teks */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-0.5">
-                  <div
+                  <SlidingPillTrack
+                    activeKey={livePreviewMode}
                     role="tablist"
                     aria-label="Mode Live Preview"
                     className="inline-flex items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[11px]"
+                    pillClassName="rounded-lg bg-[var(--surface-primary)] shadow-2xs"
                   >
                     {(
                       [
@@ -5614,6 +5622,7 @@ export default function CreateHubPage() {
                         key={modeKey}
                         type="button"
                         role="tab"
+                        data-pill-active={livePreviewMode === modeKey ? 'true' : undefined}
                         aria-selected={livePreviewMode === modeKey}
                         onClick={() => {
                           if (
@@ -5625,9 +5634,9 @@ export default function CreateHubPage() {
                           setLivePreviewMode(modeKey);
                         }}
                         className={cn(
-                          'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition-colors cs-focus cursor-pointer',
+                          'relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition-colors duration-200 cs-focus cursor-pointer',
                           livePreviewMode === modeKey
-                            ? 'bg-[var(--surface-primary)] font-semibold text-[var(--text-primary)] shadow-2xs'
+                            ? 'font-semibold text-[var(--text-primary)]'
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                         )}
                       >
@@ -5647,7 +5656,7 @@ export default function CreateHubPage() {
                         </span>
                       </button>
                     ))}
-                  </div>
+                  </SlidingPillTrack>
 
                   <span className="text-[10.5px] text-[var(--text-muted)]">
                     {livePreviewMode === 'threads'

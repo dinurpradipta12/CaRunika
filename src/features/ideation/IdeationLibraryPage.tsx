@@ -162,7 +162,7 @@ export default function IdeationLibraryPage() {
             return (
               <article
                 key={item.id}
-                className="group flex flex-col justify-between overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] transition-shadow hover:shadow-md"
+                className="cs-card-lift group flex flex-col justify-between overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] hover:shadow-md"
               >
                 <button
                   type="button"

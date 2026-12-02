@@ -502,3 +502,147 @@
   min-height: 0;
   scroll-snap-align: center;
 }
+
+/* =============================================================================
+   Kurato-Inspired Lightweight Motion Primitives (GPU transform + opacity only)
+   ============================================================================= */
+:root {
+  --ease-expo-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@keyframes cs-popover-drop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cs-popover-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cs-msg-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cs-modal-enter-desktop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cs-modal-enter-mobile {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cs-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.cs-popover-in {
+  transform-origin: top center;
+  animation: cs-popover-drop 190ms var(--ease-expo-out) both;
+}
+
+.cs-popover-up {
+  transform-origin: bottom left;
+  animation: cs-popover-rise 190ms var(--ease-expo-out) both;
+}
+
+.cs-msg-in {
+  animation: cs-msg-enter 240ms var(--ease-expo-out) both;
+}
+
+.cs-modal-in {
+  animation: cs-modal-enter-desktop 240ms var(--ease-expo-out) both;
+}
+
+@media (max-width: 639px) {
+  .cs-modal-in {
+    animation: cs-modal-enter-mobile 280ms var(--ease-expo-out) both;
+  }
+}
+
+.cs-backdrop-in {
+  animation: cs-fade-in 180ms ease-out both;
+}
+
+.cs-drawer-ease {
+  transition-timing-function: var(--ease-expo-out) !important;
+}
+
+.cs-press {
+  transition: transform 140ms var(--ease-expo-out);
+}
+.cs-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cs-card-lift {
+  transition:
+    transform 240ms var(--ease-expo-out),
+    box-shadow 240ms var(--ease-expo-out),
+    border-color 200ms ease-out;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cs-card-lift:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-popover-in,
+  .cs-popover-up,
+  .cs-msg-in,
+  .cs-modal-in,
+  .cs-backdrop-in,
+  .cs-panel-stack-in,
+  .cs-editor-reveal {
+    animation: none !important;
+  }
+  .cs-card-lift,
+  .cs-press,
+  .cs-drawer-ease {
+    transition-duration: 0.01ms !important;
+  }
+  .cs-card-lift:hover,
+  .cs-press:active {
+    transform: none !important;
+  }
+}

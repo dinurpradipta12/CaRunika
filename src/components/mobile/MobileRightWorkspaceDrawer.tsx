@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import {
   Calendar,
   Check,
@@ -281,7 +282,7 @@ export function MobileRightWorkspaceDrawer({
         <div
           aria-hidden="true"
           onClick={() => setOpen(false)}
-          className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] transition-opacity lg:hidden"
+          className="cs-backdrop-in fixed inset-0 z-40 bg-black/35 lg:hidden"
         />
       ) : null}
 
@@ -290,7 +291,7 @@ export function MobileRightWorkspaceDrawer({
         aria-label="Mobile Workspace Drawer"
         aria-hidden={!open}
         className={cn(
-          'fixed inset-y-0 right-0 z-50 flex w-[88vw] max-w-[360px] flex-col border-l border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl transition-transform duration-250 ease-out lg:hidden',
+          'cs-drawer-ease fixed inset-y-0 right-0 z-50 flex w-[88vw] max-w-[360px] flex-col border-l border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl transition-transform duration-300 lg:hidden',
           open ? 'translate-x-0' : 'translate-x-full pointer-events-none'
         )}
       >
@@ -327,15 +328,21 @@ export function MobileRightWorkspaceDrawer({
 
         {/* Segmented Tabs */}
         <div className="border-b border-[var(--border-color)] px-3 py-2">
-          <div className="flex items-center gap-1 rounded-xl bg-[var(--surface-secondary)] p-1 text-xs">
+          <SlidingPillTrack
+            activeKey={`${activeTab}-${isAdmin ? 'a' : 'u'}-${open ? 'o' : 'c'}`}
+            className="flex items-center gap-1 rounded-xl bg-[var(--surface-secondary)] p-1 text-xs"
+            pillClassName={cn(
+              'rounded-lg shadow-2xs',
+              activeTab === 'admin' ? 'bg-[var(--accent-color)]' : 'bg-[var(--surface-primary)]'
+            )}
+          >
             <button
               type="button"
+              data-pill-active={activeTab === 'pipeline' ? 'true' : undefined}
               onClick={() => setActiveTab('pipeline')}
               className={cn(
-                'flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition-colors cursor-pointer',
-                activeTab === 'pipeline'
-                  ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
-                  : 'text-[var(--text-muted)]'
+                'relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition-colors duration-200 cursor-pointer',
+                activeTab === 'pipeline' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
               )}
             >
               <Kanban className="h-3.5 w-3.5" />
@@ -343,12 +350,11 @@ export function MobileRightWorkspaceDrawer({
             </button>
             <button
               type="button"
+              data-pill-active={activeTab === 'plan' ? 'true' : undefined}
               onClick={() => setActiveTab('plan')}
               className={cn(
-                'flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition-colors cursor-pointer',
-                activeTab === 'plan'
-                  ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-2xs'
-                  : 'text-[var(--text-muted)]'
+                'relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition-colors duration-200 cursor-pointer',
+                activeTab === 'plan' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
               )}
             >
               <Calendar className="h-3.5 w-3.5" />
@@ -357,12 +363,11 @@ export function MobileRightWorkspaceDrawer({
             {isAdmin ? (
               <button
                 type="button"
+                data-pill-active={activeTab === 'admin' ? 'true' : undefined}
                 onClick={() => setActiveTab('admin')}
                 className={cn(
-                  'flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition-colors cursor-pointer',
-                  activeTab === 'admin'
-                    ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
-                    : 'text-emerald-800'
+                  'relative z-10 flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition-colors duration-200 cursor-pointer',
+                  activeTab === 'admin' ? 'text-[var(--accent-foreground)]' : 'text-emerald-800'
                 )}
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
@@ -374,7 +379,7 @@ export function MobileRightWorkspaceDrawer({
                 ) : null}
               </button>
             ) : null}
-          </div>
+          </SlidingPillTrack>
         </div>
 
         {/* Scrollable Content */}

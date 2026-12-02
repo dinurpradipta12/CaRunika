@@ -285,7 +285,7 @@ export default function DecksPage() {
                 return (
                   <article
                     key={deck.id}
-                    className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] transition-shadow hover:shadow-md"
+                    className="cs-card-lift group flex flex-col overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] hover:shadow-md"
                   >
                     <button
                       type="button"
@@ -411,7 +411,7 @@ export default function DecksPage() {
                 return (
                   <article
                     key={deck.id}
-                    className="flex flex-col justify-between space-y-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 transition-shadow hover:shadow-md"
+                    className="cs-card-lift flex flex-col justify-between space-y-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 hover:shadow-md"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-1.5">
@@ -500,7 +500,7 @@ export default function DecksPage() {
                 return (
                   <article
                     key={deck.id}
-                    className="flex flex-col justify-between space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 transition-shadow hover:shadow-md"
+                    className="cs-card-lift flex flex-col justify-between space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 hover:shadow-md"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-1.5">

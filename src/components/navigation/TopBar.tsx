@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import {
   BarChart3,
   Building2,
@@ -149,11 +150,22 @@ export function TopBar({
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'relative rounded-full px-3 py-1.5 text-xs transition-colors cs-focus whitespace-nowrap',
+      'relative rounded-full px-3 py-1.5 text-xs transition-colors duration-200 cs-focus whitespace-nowrap',
       isActive
-        ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold shadow-xs'
-        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] font-medium'
+        ? 'text-[var(--accent-foreground)] font-semibold'
+        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
     );
+
+  const navItems: Array<{ to: string; label: string; end?: boolean; title?: string; isAdminLink?: boolean }> = [
+    { to: '/', label: 'Create', end: true },
+    { to: '/decks', label: 'Decks' },
+    { to: '/pipeline', label: 'Pipeline' },
+    { to: '/reels', label: 'Reels' },
+    { to: '/ideation', label: 'Ideation' },
+    { to: '/analytics', label: 'Analytics' },
+    { to: '/style', label: 'Style', title: 'Templates & Fonts' },
+    ...(isAdmin ? [{ to: '/admin', label: 'Admin', isAdminLink: true }] : []),
+  ];
 
   return (
     <>
@@ -312,42 +324,33 @@ export function TopBar({
             aria-label="Primary"
             className="hidden lg:flex items-center justify-center"
           >
-            <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1">
-              <NavLink to="/" end className={navLinkClass}>
-                Create
-              </NavLink>
-              <NavLink to="/decks" className={navLinkClass}>
-                Decks
-              </NavLink>
-              <NavLink to="/pipeline" className={navLinkClass}>
-                Pipeline
-              </NavLink>
-              <NavLink to="/reels" className={navLinkClass}>
-                Reels
-              </NavLink>
-              <NavLink to="/ideation" className={navLinkClass}>
-                Ideation
-              </NavLink>
-              <NavLink to="/analytics" className={navLinkClass}>
-                Analytics
-              </NavLink>
-              <NavLink
-                to="/style"
-                aria-label="Templates & Fonts"
-                title="Templates & Fonts"
-                className={navLinkClass}
-              >
-                Style
-              </NavLink>
-              {isAdmin ? (
-                <NavLink to="/admin" className={navLinkClass}>
-                  <span className="inline-flex items-center gap-1">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>Admin</span>
-                  </span>
-                </NavLink>
-              ) : null}
-            </div>
+            <SlidingPillTrack
+              activeKey={location.pathname}
+              className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1"
+              pillClassName="rounded-full bg-[var(--accent-color)] shadow-xs"
+            >
+              {navItems.map((item) => {
+                const active = item.end
+                  ? location.pathname === item.to
+                  : location.pathname.startsWith(item.to);
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    data-pill-active={active ? 'true' : undefined}
+                    aria-label={item.title || item.label}
+                    title={item.title}
+                    className={navLinkClass}
+                  >
+                    <span className="relative z-10 inline-flex items-center gap-1">
+                      {item.isAdminLink ? <ShieldCheck className="h-3.5 w-3.5" /> : null}
+                      <span>{item.label}</span>
+                    </span>
+                  </NavLink>
+                );
+              })}
+            </SlidingPillTrack>
           </nav>
         ) : null}
 
@@ -421,7 +424,7 @@ export function TopBar({
             </div>
 
             {menuOpen ? (
-              <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 shadow-lg">
+              <div className="cs-popover-in absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 shadow-lg">
                 {PROMPT_OPTIONS.map((opt) => (
                   <button
                     key={opt.fmt}
@@ -487,7 +490,7 @@ export function TopBar({
               </button>
 
               {accountMenuOpen ? (
-                <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2 shadow-lg">
+                <div className="cs-popover-in absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2 shadow-lg">
                   <div className="border-b border-[var(--border-color)]/70 px-2.5 pb-2.5 pt-1">
                     <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
                       {authUser.displayName}
@@ -550,7 +553,7 @@ export function TopBar({
         <div
           aria-hidden="true"
           onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] lg:hidden"
+          className="cs-backdrop-in fixed inset-0 z-40 bg-black/40 lg:hidden"
         />
       ) : null}
       {!isGuestMode ? (
@@ -558,7 +561,7 @@ export function TopBar({
           aria-label="Mobile Sidebar Menu"
           aria-hidden={!mobileSidebarOpen}
           className={cn(
-            'fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[82vw] max-w-[300px] flex-col border-r border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl transition-transform duration-250 ease-out lg:hidden',
+            'cs-drawer-ease fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[82vw] max-w-[300px] flex-col border-r border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl transition-transform duration-300 lg:hidden',
             mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
           )}
         >
