@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MobileRightWorkspaceDrawer } from '@/components/mobile/MobileRightWorkspaceDrawer';
 import { SettingsDrawer } from '@/components/modals/SettingsDrawer';
@@ -67,12 +67,49 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [navigate]);
 
   const isCreateHubRoute = location.pathname === '/';
+  const [mobileViewportStyle, setMobileViewportStyle] = useState<CSSProperties | undefined>(undefined);
+
+  // Keep mobile chat header & composer pinned inside the visible area when iOS Safari keyboard opens
+  useEffect(() => {
+    if (!isCreateHubRoute || typeof window === 'undefined') {
+      setMobileViewportStyle(undefined);
+      return;
+    }
+
+    const syncViewport = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileViewportStyle(undefined);
+        return;
+      }
+      const vv = window.visualViewport;
+      if (!vv) {
+        setMobileViewportStyle(undefined);
+        return;
+      }
+      setMobileViewportStyle({
+        height: `${Math.round(vv.height)}px`,
+        top: `${Math.max(0, Math.round(vv.offsetTop))}px`,
+      });
+    };
+
+    syncViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [isCreateHubRoute]);
 
   return (
     <div
+      style={mobileViewportStyle}
       className={
         isCreateHubRoute
-          ? 'flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[var(--app-background)] text-[var(--text-primary)] lg:h-auto lg:min-h-screen lg:overflow-visible'
+          ? 'fixed inset-x-0 top-0 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[var(--app-background)] text-[var(--text-primary)] lg:static lg:h-auto lg:min-h-screen lg:overflow-visible'
           : 'flex min-h-screen w-full flex-col bg-[var(--app-background)] text-[var(--text-primary)]'
       }
     >
