@@ -25,6 +25,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Upload,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
@@ -67,6 +68,7 @@ import { cn } from '@/utils/cn';
 export type AdminConsoleTab =
   | 'dashboard'
   | 'analytics'
+  | 'pro-members'
   | 'pro-package'
   | 'early-access'
   | 'broadcast'
@@ -91,9 +93,15 @@ const ADMIN_TABS: Array<{
     icon: BarChart3,
   },
   {
+    id: 'pro-members',
+    label: 'Member & Approval',
+    description: 'Antrean approval QRIS, kelola akses member Pro & grant manual',
+    icon: UserCheck,
+  },
+  {
     id: 'pro-package',
     label: 'Pro Package',
-    description: 'Mode berbayar, QRIS, paket harga & approval Pro',
+    description: 'Mode berbayar, QRIS, paket harga & bot notifikasi',
     icon: Crown,
   },
   {
@@ -1116,7 +1124,8 @@ export function AdminConsolePage() {
         </div>
       ) : null}
 
-      {activeTab === 'pro-package' ? <AdminProPackageTab /> : null}
+      {activeTab === 'pro-members' ? <AdminProPackageTab view="members" /> : null}
+      {activeTab === 'pro-package' ? <AdminProPackageTab view="settings" /> : null}
     </div>
   );
 }

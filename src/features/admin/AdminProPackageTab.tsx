@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import {
   BellRing,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   QrCode,
   RefreshCw,
   Save,
+  Search,
   Send,
   ShieldCheck,
   Trash2,
@@ -41,7 +42,11 @@ import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { compressImageFile } from '@/utils/imageUtils';
 
-export function AdminProPackageTab() {
+export function AdminProPackageTab({
+  view = 'all',
+}: {
+  view?: 'settings' | 'members' | 'all';
+}) {
   const pushToast = useToastStore((s) => s.pushToast);
   const hydrateMonetization = useMonetizationStore((s) => s.hydrateMonetization);
 
@@ -57,6 +62,12 @@ export function AdminProPackageTab() {
   const [loadingProofId, setLoadingProofId] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [rejectReasonById, setRejectReasonById] = useState<Record<string, string>>({});
+
+  // Search & filter states for high-volume Approval Queue & Member Access
+  const [submissionSearch, setSubmissionSearch] = useState('');
+  const [submissionFilter, setSubmissionFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberFilter, setMemberFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
   // Bot Notification Config state
   const [botConfig, setBotConfig] = useState<AdminBotNotificationConfig>({
@@ -361,40 +372,109 @@ export function AdminProPackageTab() {
   };
 
   const pendingCount = submissions.filter((s) => s.status === 'pending').length;
+  const activeMembersCount = useMemo(
+    () =>
+      subscriptions.filter((s) => {
+        if (s.tierId === 'free' || s.status !== 'active') return false;
+        if (!s.expiresAt) return true;
+        return new Date(s.expiresAt).getTime() > Date.now();
+      }).length,
+    [subscriptions]
+  );
+
+  const filteredSubmissions = useMemo(() => {
+    const q = submissionSearch.trim().toLowerCase();
+    return submissions.filter((sub) => {
+      if (submissionFilter !== 'all' && sub.status !== submissionFilter) return false;
+      if (!q) return true;
+      return (
+        (sub.userEmail || '').toLowerCase().includes(q) ||
+        (sub.userName || '').toLowerCase().includes(q) ||
+        (sub.senderName || '').toLowerCase().includes(q) ||
+        (sub.tierName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [submissions, submissionFilter, submissionSearch]);
+
+  const filteredSubscriptions = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    return subscriptions.filter((sub) => {
+      const isActive =
+        sub.tierId !== 'free' &&
+        sub.status === 'active' &&
+        (!sub.expiresAt || new Date(sub.expiresAt).getTime() > Date.now());
+      if (memberFilter === 'active' && !isActive) return false;
+      if (memberFilter === 'inactive' && isActive) return false;
+      if (!q) return true;
+      return (
+        (sub.userEmail || '').toLowerCase().includes(q) ||
+        (sub.userId || '').toLowerCase().includes(q) ||
+        (sub.tierName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [subscriptions, memberFilter, memberSearch]);
+
+  const showSettings = view === 'settings' || view === 'all';
+  const showMembers = view === 'members' || view === 'all';
 
   return (
     <div className="space-y-5">
       {/* Header Status + Refresh */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Crown className="h-4 w-4 text-amber-600" />
-            <h2 className="text-sm font-bold text-[var(--text-primary)]">
-              Kontrol Pro Package &amp; Pembayaran QRIS
-            </h2>
-            <Badge tone={config.isEnabled ? 'warning' : 'success'}>
-              {config.isEnabled ? 'Mode Berbayar AKTIF' : 'Mode Gratis / Beta'}
-            </Badge>
-            {pendingCount > 0 ? (
-              <Badge tone="accent">{pendingCount} Menunggu Approval</Badge>
-            ) : null}
+      {showSettings ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Crown className="h-4 w-4 text-amber-600" />
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                Kontrol Pro Package &amp; Pembayaran QRIS
+              </h2>
+              <Badge tone={config.isEnabled ? 'warning' : 'success'}>
+                {config.isEnabled ? 'Mode Berbayar AKTIF' : 'Mode Gratis / Beta'}
+              </Badge>
+              {pendingCount > 0 ? (
+                <Badge tone="accent">{pendingCount} Menunggu Approval</Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Aktifkan saklar di bawah untuk mengunci 14 fitur Pro bagi user yang belum berlangganan. Seluruh verifikasi kuota &amp; status langganan dikunci penuh di server Supabase.
+            </p>
           </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Aktifkan saklar di bawah untuk mengunci 14 fitur Pro bagi user yang belum berlangganan. Seluruh verifikasi kuota &amp; status langganan dikunci penuh di server Supabase.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
+            <Button size="xs" variant="outline" onClick={() => void loadOverview()} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </Button>
+            <Button size="sm" onClick={() => void handleSaveConfig()} disabled={saving || loading}>
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              <span>Simpan Pengaturan</span>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <UserCheck className="h-4 w-4 text-[var(--editorial-highlight)]" />
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                Member Pro &amp; Antrean Approval Pembayaran QRIS
+              </h2>
+              <Badge tone="success">{activeMembersCount} Member Aktif</Badge>
+              {pendingCount > 0 ? (
+                <Badge tone="warning">{pendingCount} Pending Approval</Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Verifikasi bukti transfer QRIS dari user serta kelola masa aktif atau grant akses Pro manual untuk akun terdaftar.
+            </p>
+          </div>
+
           <Button size="xs" variant="outline" onClick={() => void loadOverview()} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
-          <Button size="sm" onClick={() => void handleSaveConfig()} disabled={saving || loading}>
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-            <span>Simpan Pengaturan</span>
+            <span>Refresh Data</span>
           </Button>
         </div>
-      </div>
+      )}
 
       {errorMsg ? (
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-800">
@@ -405,7 +485,8 @@ export function AdminProPackageTab() {
 
       {/* Main 2-Column Workspace Layout */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-        {/* LEFT COLUMN (7 cols): Config, QRIS, and Packages */}
+        {/* LEFT COLUMN (Settings: 7 cols Config/QRIS/Packages) */}
+        {showSettings ? (
         <div className="space-y-5 xl:col-span-7">
           {/* Section 1: Master Toggle + QRIS Setup (Compact Side-by-Side) */}
           <section className="space-y-4 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs">
@@ -702,28 +783,74 @@ export function AdminProPackageTab() {
             </div>
           </section>
         </div>
+        ) : null}
 
-        {/* RIGHT COLUMN (5 cols): Payment Approvals + Member Access */}
-        <div className="space-y-5 xl:col-span-5">
+        {/* Dedicated Members & Approval Columns when view === 'members' or 'all' */}
+        {showMembers ? (
+          <>
           {/* Section 3: QRIS Payment Approval Queue */}
-          <section className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs">
-            <div className="flex items-center justify-between gap-2">
+          <section
+            className={`space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs ${
+              view === 'members' ? 'xl:col-span-6' : 'xl:col-span-5'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-600" />
                 <h3 className="font-bold text-[var(--text-primary)]">
-                  Antrean Approval Pembayaran QRIS ({submissions.length})
+                  Antrean Approval Pembayaran QRIS ({filteredSubmissions.length}/{submissions.length})
                 </h3>
               </div>
               {pendingCount > 0 ? <Badge tone="warning">{pendingCount} Pending</Badge> : null}
             </div>
 
-            {submissions.length === 0 ? (
+            {submissions.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[180px] flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <input
+                    type="search"
+                    value={submissionSearch}
+                    onChange={(e) => setSubmissionSearch(e.target.value)}
+                    placeholder="Cari email, pengirim, paket..."
+                    className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] py-1.5 pl-8 pr-2.5 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      ['all', 'Semua'],
+                      ['pending', 'Pending'],
+                      ['approved', 'Disetujui'],
+                      ['rejected', 'Ditolak'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSubmissionFilter(key)}
+                      className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition cursor-pointer ${
+                        submissionFilter === key
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                          : 'bg-[var(--surface-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {filteredSubmissions.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border-color)] p-6 text-center text-[var(--text-muted)]">
-                Belum ada pengajuan bukti transfer QRIS dari user.
+                {submissions.length === 0
+                  ? 'Belum ada pengajuan bukti transfer QRIS dari user.'
+                  : 'Tidak ada pengajuan QRIS yang cocok dengan filter.'}
               </div>
             ) : (
-              <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-1 cs-scroller">
-                {submissions.map((sub) => (
+              <div className={`${view === 'members' ? 'max-h-[620px]' : 'max-h-[420px]'} space-y-2.5 overflow-y-auto pr-1 cs-scroller`}>
+                {filteredSubmissions.map((sub) => (
                   <div
                     key={sub.id}
                     className="space-y-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/35 p-3"
@@ -826,12 +953,19 @@ export function AdminProPackageTab() {
           </section>
 
           {/* Section 4: Active Pro Members & Manual Grant / Revoke */}
-          <section className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs">
-            <div className="flex items-center gap-2">
-              <UserCheck className="h-4 w-4 text-[var(--editorial-highlight)]" />
-              <h3 className="font-bold text-[var(--text-primary)]">
-                Kelola Akses Member Pro &amp; Grant Manual
-              </h3>
+          <section
+            className={`space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs ${
+              view === 'members' ? 'xl:col-span-6' : 'xl:col-span-5'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-[var(--editorial-highlight)]" />
+                <h3 className="font-bold text-[var(--text-primary)]">
+                  Kelola Akses Member Pro &amp; Grant Manual
+                </h3>
+              </div>
+              <Badge tone="success">{activeMembersCount} Aktif</Badge>
             </div>
 
             <div className="space-y-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-3">
@@ -900,8 +1034,45 @@ export function AdminProPackageTab() {
             </div>
 
             {subscriptions.length > 0 ? (
-              <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1 cs-scroller">
-                {subscriptions.map((sub) => (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="relative min-w-[160px] flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <input
+                    type="search"
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                    placeholder="Cari email atau paket member..."
+                    className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] py-1.5 pl-8 pr-2.5 text-xs"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      ['all', `Semua (${subscriptions.length})`],
+                      ['active', `Aktif (${activeMembersCount})`],
+                      ['inactive', 'Nonaktif'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setMemberFilter(key)}
+                      className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition cursor-pointer ${
+                        memberFilter === key
+                          ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                          : 'bg-[var(--surface-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {filteredSubscriptions.length > 0 ? (
+              <div className={`${view === 'members' ? 'max-h-[540px]' : 'max-h-[340px]'} space-y-2 overflow-y-auto pr-1 cs-scroller`}>
+                {filteredSubscriptions.map((sub) => (
                   <div
                     key={sub.userId}
                     className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/30 px-3 py-2"
@@ -961,11 +1132,18 @@ export function AdminProPackageTab() {
               </div>
             ) : (
               <p className="text-center text-[11px] text-[var(--text-muted)]">
-                Belum ada member Pro terdaftar.
+                {subscriptions.length === 0
+                  ? 'Belum ada member Pro terdaftar.'
+                  : 'Tidak ada member yang cocok dengan filter.'}
               </p>
             )}
           </section>
+          </>
+        ) : null}
 
+        {/* RIGHT COLUMN FOR SETTINGS VIEW: Bot Notifikasi Real-Time Telegram */}
+        {showSettings ? (
+          <div className="space-y-5 xl:col-span-5">
           {/* Section 5: Bot Notifikasi Real-Time Telegram (Langsung dari Cozel) */}
           <section className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 text-xs">
             <div className="flex items-start justify-between gap-2">
@@ -1120,6 +1298,7 @@ export function AdminProPackageTab() {
             </div>
           </section>
         </div>
+        ) : null}
       </div>
 
       {/* Lightbox Preview for Payment Proof (Already Purged from DB) */}
