@@ -3,6 +3,7 @@ import { saveAs } from 'file-saver';
 import { Check, Cloud, Download, HelpCircle, RefreshCw, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { AgentSkillsManager } from '@/components/settings/AgentSkillsManager';
 
@@ -41,8 +42,6 @@ export function SettingsDrawer({
   onClose: () => void;
   initialTab?: DrawerTab;
 }) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  // Stable ref so the mount-only event listener always calls the latest onClose
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   const settings = useSettingsStore((s) => s.settings);
@@ -84,74 +83,18 @@ export function SettingsDrawer({
     setNameInput(settings.displayName);
   }, [settings.displayName]);
 
-  // Sync <dialog> open/close state with the `open` prop.
-  // We deliberately do NOT call onClose() inside the native 'close' event
-  // to avoid an infinite loop where React closes the dialog → 'close' fires →
-  // onClose() changes `open` → effect runs again.
+  // Close on Escape key when open
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (open) {
-      if (!dialog.open) {
-        try {
-          dialog.showModal();
-        } catch {
-          // already open or not in DOM — ignore
-        }
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
       }
-    } else {
-      if (dialog.open) {
-        try {
-          dialog.close();
-        } catch {
-          // already closed — ignore
-        }
-      }
-    }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
-
-  // Attach event listeners once (not on every open/onClose change).
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    // Escape key → cancel event → call parent onClose
-    const handleCancel = (e: Event) => {
-      e.preventDefault();
-      onCloseRef.current();
-    };
-
-    // Click-outside via backdrop hit-test
-    let pressedOutside = false;
-    const isOutside = (e: PointerEvent) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      pressedOutside = isOutside(e);
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e)) onCloseRef.current();
-      pressedOutside = false;
-    };
-
-    dialog.addEventListener('cancel', handleCancel);
-    dialog.addEventListener('pointerdown', onPointerDown);
-    dialog.addEventListener('pointerup', onPointerUp);
-
-    return () => {
-      dialog.removeEventListener('cancel', handleCancel);
-      dialog.removeEventListener('pointerdown', onPointerDown);
-      dialog.removeEventListener('pointerup', onPointerUp);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // mount-only — uses stable ref
 
   const handleCheckProviders = async () => {
     setCheckingAi(true);
@@ -214,73 +157,204 @@ export function SettingsDrawer({
     }
   };
 
+  const NAV_ITEMS = [
+    {
+      id: 'profile' as const,
+      label: 'Profile & Theme',
+      subtitle: 'Nama, tema & tampilan',
+      icon: User,
+      badgeBg: 'bg-sky-500/15 text-sky-700',
+    },
+    {
+      id: 'ai-sync' as const,
+      label: 'AI & Skills',
+      subtitle: 'API Key, model & 96 skill',
+      icon: Sparkles,
+      badgeBg: 'bg-emerald-500/15 text-emerald-700',
+    },
+    {
+      id: 'export' as const,
+      label: 'Export & Defaults',
+      subtitle: 'Format, JPG & JSON',
+      icon: Download,
+      badgeBg: 'bg-amber-500/15 text-amber-700',
+    },
+  ];
+
+  const activeNav = NAV_ITEMS.find((n) => n.id === tab) || NAV_ITEMS[0];
+
+  if (!open && !adminLoginOpen && !clearConfirmOpen) {
+    return null;
+  }
+
   return (
     <>
-      <dialog ref={dialogRef} aria-label="Workspace Settings" className="cs-drawer-dialog">
-        {/* Drawer Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border-color)] px-5 py-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">Workspace Settings</h2>
-              {isAdmin ? <Badge tone="success">Admin</Badge> : null}
-            </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              Profil, tema tampilan, AI &amp; backup lokal
-              <span
-                role="presentation"
-                onClick={() => {
-                  if (isAdmin) {
-                    onClose();
-                    window.dispatchEvent(new CustomEvent('carousel:open-admin'));
-                  } else {
-                    setAdminLoginOpen(true);
-                  }
-                }}
-                className="inline cursor-default select-none"
-              >
-                .
-              </span>
-            </p>
-          </div>
-          <button
-            type="button"
-            autoFocus
-            aria-label="Close settings"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+      {open ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workspace Settings"
+          onClick={onClose}
+          className="cs-backdrop-in fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="cs-modal-in flex h-[90dvh] sm:h-[82vh] max-h-[820px] w-full max-w-5xl flex-col md:flex-row overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl"
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+            {/* macOS / iOS Left Navigation Sidebar (desktop md+) */}
+            <aside className="hidden md:flex w-64 shrink-0 flex-col justify-between border-r border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-4">
+              <div className="space-y-4">
+                <div className="px-2 pt-1">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold tracking-tight text-[var(--text-primary)]">
+                      Settings
+                    </h2>
+                    {isAdmin ? <Badge tone="success">Admin</Badge> : null}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Profil, tema, AI &amp; backup lokal
+                    <span
+                      role="presentation"
+                      onClick={() => {
+                        if (isAdmin) {
+                          onClose();
+                          window.dispatchEvent(new CustomEvent('carousel:open-admin'));
+                        } else {
+                          setAdminLoginOpen(true);
+                        }
+                      }}
+                      className="inline cursor-default select-none"
+                    >
+                      .
+                    </span>
+                  </p>
+                </div>
 
-        {/* Drawer Tabs */}
-        <div className="flex flex-wrap gap-1 border-b border-[var(--border-color)] bg-[var(--surface-secondary)] px-5 py-2">
-          {(
-            [
-              ['profile', 'Profile & Theme', User],
-              ['ai-sync', 'AI & Sync', Sparkles],
-              ['export', 'Export', Download],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors cs-focus cursor-pointer',
-                tab === id
-                  ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)]'
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
+                <nav aria-label="Settings sections" className="space-y-1">
+                  {NAV_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setTab(item.id)}
+                        className={cn(
+                          'flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 cs-focus cursor-pointer',
+                          active
+                            ? 'bg-[var(--surface-primary)] text-[var(--text-primary)] shadow-xs ring-1 ring-[var(--border-color)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--surface-primary)]/60 hover:text-[var(--text-primary)]'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl',
+                            active
+                              ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                              : item.badgeBg
+                          )}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold leading-tight">
+                            {item.label}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-muted)]">
+                            {item.subtitle}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
 
-        {/* Drawer Scrollable Body */}
-        <div className="cs-scroller flex-1 space-y-6 overflow-y-auto px-5 py-5">
+              <div className="rounded-2xl border border-[var(--border-color)]/80 bg-[var(--surface-primary)]/80 px-3 py-2.5 text-[11px] text-[var(--text-muted)]">
+                <p className="font-semibold text-[var(--text-primary)] truncate">
+                  {settings.displayName || 'Creator'}
+                </p>
+                <p className="mt-0.5 text-[10.5px]">
+                  {isSupabaseConfigured() ? 'Cloud Sync aktif' : 'Penyimpanan lokal'}
+                </p>
+              </div>
+            </aside>
+
+            {/* Right Detail Pane (Full width on mobile, flexible on desktop) */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {/* Top Header Bar */}
+              <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-color)] bg-[var(--surface-primary)] px-5 py-3.5 sm:px-7">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="truncate text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                      {activeNav.label}
+                    </h2>
+                    {isAdmin ? (
+                      <span className="md:hidden">
+                        <Badge tone="success">Admin</Badge>
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {activeNav.subtitle}
+                    <span
+                      role="presentation"
+                      onClick={() => {
+                        if (isAdmin) {
+                          onClose();
+                          window.dispatchEvent(new CustomEvent('carousel:open-admin'));
+                        } else {
+                          setAdminLoginOpen(true);
+                        }
+                      }}
+                      className="inline md:hidden cursor-default select-none"
+                    >
+                      .
+                    </span>
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  autoFocus
+                  aria-label="Close settings"
+                  onClick={onClose}
+                  className="cs-press inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Mobile Segmented Tabs (shown on < md) */}
+              <div className="shrink-0 border-b border-[var(--border-color)] bg-[var(--surface-secondary)]/50 px-4 py-2 md:hidden">
+                <SlidingPillTrack
+                  activeKey={tab}
+                  className="flex items-center gap-1 rounded-xl bg-[var(--surface-secondary)] p-1 text-xs"
+                  pillClassName="rounded-lg bg-[var(--surface-primary)] shadow-2xs"
+                >
+                  {NAV_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-pill-active={tab === item.id ? 'true' : undefined}
+                        onClick={() => setTab(item.id)}
+                        className={cn(
+                          'relative z-10 flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 font-semibold transition-colors cursor-pointer',
+                          tab === item.id ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span className="truncate">{item.label.split(' ')[0]}</span>
+                      </button>
+                    );
+                  })}
+                </SlidingPillTrack>
+              </div>
+
+              {/* Spacious Scrollable Settings Body */}
+              <div className="cs-scroller flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
           {tab === 'profile' ? (
             <>
               <section className="space-y-2.5">
@@ -312,7 +386,7 @@ export function SettingsDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Appearance Theme
                 </h3>
-                <div className="grid grid-cols-1 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {APP_THEME_PRESETS.map((t) => {
                     const active = settings.themeId === t.id;
                     return (
@@ -607,8 +681,11 @@ export function SettingsDrawer({
               </label>
             </section>
           ) : null}
+              </div>
+            </div>
+          </div>
         </div>
-      </dialog>
+      ) : null}
 
       {adminLoginOpen ? (
         <Suspense fallback={null}>
