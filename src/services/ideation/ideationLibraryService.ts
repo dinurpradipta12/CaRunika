@@ -1,3 +1,4 @@
+import { ideationMutationQueue } from '@/lib/infra';
 import { computeIdeationAudit } from '@/services/ai/ideationEngine';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db, type SavedIdeationRecord, type StoredChatMessage } from '@/services/storage/db';
@@ -134,6 +135,7 @@ export async function loadSavedIdeations(
           .limit(60);
 
         if (Array.isArray(data)) {
+          const toPersist: SavedIdeationRecord[] = [];
           for (const row of data as CloudIdeationBoardRow[]) {
             if (!row.tree_data) continue;
             const localExisting = merged.get(row.id);
@@ -158,8 +160,11 @@ export async function loadSavedIdeations(
                 syncStatus: 'synced',
               };
               merged.set(cloudRecord.id, cloudRecord);
-              await db.ideationBoards.put(cloudRecord);
+              toPersist.push(cloudRecord);
             }
+          }
+          if (toPersist.length > 0) {
+            await db.ideationBoards.bulkPut(toPersist);
           }
         }
       }
@@ -241,38 +246,42 @@ export async function saveIdeationBoard(input: {
   status?: 'active' | 'archived';
 }): Promise<SavedIdeationRecord> {
   const activeOwnerId = localPrefs.getWorkspaceUserId() || 'usr_anonymous_local';
-  const existing = input.id ? await db.ideationBoards.get(input.id) : undefined;
-  if (existing && !isOwnedByActiveUser(existing.ownerId, activeOwnerId)) {
-    throw new Error('Cross-user modification denied');
-  }
+  const boardId = input.id || createId('idea');
 
-  const nowIso = new Date().toISOString();
-  const audit = computeIdeationAudit(input.tree);
-  const scriptedIdeas = countScriptedIdeas(input.tree);
+  return ideationMutationQueue.enqueue(`ideation:${boardId}`, async () => {
+    const existing = input.id ? await db.ideationBoards.get(input.id) : undefined;
+    if (existing && !isOwnedByActiveUser(existing.ownerId, activeOwnerId)) {
+      throw new Error('Cross-user modification denied');
+    }
 
-  const record: SavedIdeationRecord = {
-    id: existing ? existing.id : input.id || createId('idea'),
-    ownerId: activeOwnerId,
-    brandId: input.brandId !== undefined ? input.brandId : existing?.brandId ?? null,
-    title:
-      (input.title || input.tree.mainNiche || existing?.title || 'Peta Content Ideation').trim(),
-    mainNiche: input.tree.mainNiche,
-    brandObjective: input.tree.brandObjective,
-    status: input.status || existing?.status || 'active',
-    totalIdeas: audit.specificsCount,
-    scriptedIdeas,
-    tree: input.tree,
-    phasingPlan: input.phasingPlan !== undefined ? input.phasingPlan : existing?.phasingPlan ?? null,
-    chatSessionId: input.chatSessionId || existing?.chatSessionId,
-    chatMessages: input.chatMessages ?? existing?.chatMessages ?? [],
-    createdAt: existing?.createdAt || nowIso,
-    updatedAt: nowIso,
-    syncStatus: isSupabaseConfigured() ? 'synced' : 'local-only',
-  };
+    const nowIso = new Date().toISOString();
+    const audit = computeIdeationAudit(input.tree);
+    const scriptedIdeas = countScriptedIdeas(input.tree);
 
-  await db.ideationBoards.put(record);
-  await pushIdeationToCloud(record, activeOwnerId);
-  return record;
+    const record: SavedIdeationRecord = {
+      id: existing ? existing.id : boardId,
+      ownerId: activeOwnerId,
+      brandId: input.brandId !== undefined ? input.brandId : existing?.brandId ?? null,
+      title:
+        (input.title || input.tree.mainNiche || existing?.title || 'Peta Content Ideation').trim(),
+      mainNiche: input.tree.mainNiche,
+      brandObjective: input.tree.brandObjective,
+      status: input.status || existing?.status || 'active',
+      totalIdeas: audit.specificsCount,
+      scriptedIdeas,
+      tree: input.tree,
+      phasingPlan: input.phasingPlan !== undefined ? input.phasingPlan : existing?.phasingPlan ?? null,
+      chatSessionId: input.chatSessionId || existing?.chatSessionId,
+      chatMessages: input.chatMessages ?? existing?.chatMessages ?? [],
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+      syncStatus: isSupabaseConfigured() ? 'synced' : 'local-only',
+    };
+
+    await db.ideationBoards.put(record);
+    await pushIdeationToCloud(record, activeOwnerId);
+    return record;
+  });
 }
 
 export async function archiveIdeationBoard(id: string): Promise<void> {

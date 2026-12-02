@@ -128,6 +128,10 @@ import {
   generateLocalBioFallback,
 } from '@/services/ai/bioOptimizerEngine';
 import {
+  cropAndCompressBioScreenshot,
+  extractImageFileFromClipboard,
+} from '@/features/bio-optimizer/bioScreenshotProcessor';
+import {
   buildInteractivePromptText,
   type PromptOutputFormat,
 } from '@/services/ai/prompts/promptBuilder';
@@ -1718,59 +1722,6 @@ export default function CreateHubPage() {
     chatTextareaRef.current?.focus();
   };
 
-  const compressBioScreenshotToDataUrl = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Gagal membaca file gambar screenshot.'));
-      reader.onload = () => {
-        const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
-        if (!rawDataUrl) {
-          reject(new Error('File gambar kosong.'));
-          return;
-        }
-        const img = new Image();
-        img.onerror = () => resolve(rawDataUrl);
-        img.onload = () => {
-          const srcW = img.width || 1;
-          const srcH = img.height || 1;
-          const aspectRatioHtoW = srcH / srcW;
-
-          // If user uploads a full-screen vertical mobile screenshot (e.g. IG/TikTok/LinkedIn phone capture),
-          // automatically smart-crop to the Profile + Bio header region (skip status bar notch & bottom feed grid)
-          // so preview is clean and Vision OCR gets crisp, enlarged bio text.
-          const isTallMobileFullScreen = aspectRatioHtoW > 1.38;
-          const sy = isTallMobileFullScreen ? Math.round(srcH * 0.032) : 0;
-          const sh = isTallMobileFullScreen
-            ? Math.min(srcH - sy, Math.round(srcW * 1.15))
-            : srcH;
-
-          const maxDim = 1440;
-          const scale = Math.min(1, maxDim / Math.max(srcW, sh));
-          const outW = Math.max(1, Math.round(srcW * scale));
-          const outH = Math.max(1, Math.round(sh * scale));
-
-          const canvas = document.createElement('canvas');
-          canvas.width = outW;
-          canvas.height = outH;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(rawDataUrl);
-            return;
-          }
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(img, 0, sy, srcW, sh, 0, 0, outW, outH);
-          try {
-            resolve(canvas.toDataURL('image/jpeg', 0.94));
-          } catch {
-            resolve(rawDataUrl);
-          }
-        };
-        img.src = rawDataUrl;
-      };
-      reader.readAsDataURL(file);
-    });
-
   const handleBioScreenshotFile = async (file: File, userNotes?: string) => {
     if (!useMonetizationStore.getState().guardProFeature('bio_optimizer')) return;
     if (!file.type.startsWith('image/')) {
@@ -1784,7 +1735,7 @@ export default function CreateHubPage() {
 
     const thinkId = createMessageId('a-think');
     try {
-      const dataUrl = await compressBioScreenshotToDataUrl(file);
+      const dataUrl = await cropAndCompressBioScreenshot(file);
       setBioScreenshotDataUrl(dataUrl);
       setRightView('bio');
       setAnalyzingBio(true);
@@ -1907,19 +1858,10 @@ export default function CreateHubPage() {
   };
 
   const handlePasteChatImage = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (let i = 0; i < items.length; i += 1) {
-      const item = items[i];
-      if (item && item.type.startsWith('image/')) {
-        const file = item.getAsFile();
-        if (file) {
-          e.preventDefault();
-          void handleBioScreenshotFile(file, rawInput.trim() || undefined);
-          return;
-        }
-      }
-    }
+    const file = extractImageFileFromClipboard(e.clipboardData?.items);
+    if (!file) return;
+    e.preventDefault();
+    void handleBioScreenshotFile(file, rawInput.trim() || undefined);
   };
 
   const handleDropFile = async (e: DragEvent<HTMLElement>) => {

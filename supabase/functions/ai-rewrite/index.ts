@@ -1,10 +1,14 @@
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { guardEdgeRequest } from '../_shared/edgeSecurity.ts';
 import { callAIProvider, type ProviderName } from '../_shared/providers.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
+
+  const guard = guardEdgeRequest(req, { scope: 'ai-rewrite', maxPerMinute: 30 });
+  if (guard.blockedResponse) return guard.blockedResponse;
 
   try {
     const body = await req.json();
@@ -24,7 +28,9 @@ Deno.serve(async (req) => {
     if (res.error) {
       return jsonResponse({ error: res.error, code: res.code }, res.status || 400);
     }
-    return jsonResponse({ text: (res.text || '').trim() });
+    const payload = { text: (res.text || '').trim() };
+    guard.saveIdempotentResult(200, payload);
+    return jsonResponse(payload);
   } catch (err) {
     return jsonResponse(
       { error: err instanceof Error ? err.message : 'Rewrite failed', code: 'REQUEST_FAILED' },

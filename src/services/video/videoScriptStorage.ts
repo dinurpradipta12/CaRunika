@@ -79,6 +79,7 @@ export async function listVideoScripts(
           const merged = new Map<string, VideoScriptRecord>();
           for (const item of owned) merged.set(item.id, item);
 
+          const toPersist: VideoScriptRecord[] = [];
           for (const row of data) {
             const existing = merged.get(row.id);
             if (!existing || new Date(row.updated_at).getTime() >= new Date(existing.updatedAt).getTime()) {
@@ -110,8 +111,11 @@ export async function listVideoScripts(
                 syncStatus: 'synced',
               };
               merged.set(rec.id, rec);
-              await db.videoScripts.put(rec);
+              toPersist.push(rec);
             }
+          }
+          if (toPersist.length > 0) {
+            await db.videoScripts.bulkPut(toPersist);
           }
           const sorted = Array.from(merged.values()).sort(
             (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()

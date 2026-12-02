@@ -1,3 +1,4 @@
+import { chatSessionQueue } from '@/lib/infra';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db, type ChatSessionRecord } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
@@ -188,28 +189,30 @@ export async function saveChatSession(
     expiresAt?: string;
   }
 ): Promise<ChatSessionRecord> {
-  const activeOwnerId = input.ownerId || localPrefs.ensureWorkspaceUserId();
-  const nowMs = Date.now();
-  const nowIso = input.updatedAt || new Date(nowMs).toISOString();
-  const expiresAt = input.expiresAt || computeExpiryIso(nowMs);
+  return chatSessionQueue.enqueue(`chat:${input.id}`, async () => {
+    const activeOwnerId = input.ownerId || localPrefs.ensureWorkspaceUserId();
+    const nowMs = Date.now();
+    const nowIso = input.updatedAt || new Date(nowMs).toISOString();
+    const expiresAt = input.expiresAt || computeExpiryIso(nowMs);
 
-  const sanitizedMessages = input.messages.filter(
-    (m) => !(m.role === 'assistant' && m.kind === 'chat' && !m.text?.trim() && !m.payload)
-  );
+    const sanitizedMessages = input.messages.filter(
+      (m) => !(m.role === 'assistant' && m.kind === 'chat' && !m.text?.trim() && !m.payload)
+    );
 
-  const record: ChatSessionRecord = {
-    ...input,
-    ownerId: activeOwnerId,
-    title: input.title || deriveChatSessionTitle(sanitizedMessages, input.previewData),
-    messages: sanitizedMessages,
-    updatedAt: nowIso,
-    expiresAt,
-    syncStatus: isSupabaseConfigured() ? 'pending' : 'local-only',
-  };
+    const record: ChatSessionRecord = {
+      ...input,
+      ownerId: activeOwnerId,
+      title: input.title || deriveChatSessionTitle(sanitizedMessages, input.previewData),
+      messages: sanitizedMessages,
+      updatedAt: nowIso,
+      expiresAt,
+      syncStatus: isSupabaseConfigured() ? 'pending' : 'local-only',
+    };
 
-  await db.chatSessions.put(record);
-  void pushChatSessionToSupabase(record);
-  return record;
+    await db.chatSessions.put(record);
+    void pushChatSessionToSupabase(record);
+    return record;
+  });
 }
 
 export async function loadActiveChatSessions(
@@ -219,13 +222,14 @@ export async function loadActiveChatSessions(
   await pruneExpiredChatSessions();
   const localActive = await db.chatSessions.toArray();
   const mergedMap = new Map<string, ChatSessionRecord>();
+  const toPersist: ChatSessionRecord[] = [];
 
   for (const s of localActive) {
     if (!belongsToActiveUser(s.ownerId, activeOwnerId)) continue;
     if (!isSessionExpired(s.expiresAt)) {
       const normalized = s.ownerId || !activeOwnerId ? s : { ...s, ownerId: activeOwnerId };
       if (!s.ownerId && activeOwnerId) {
-        await db.chatSessions.put(normalized);
+        toPersist.push(normalized);
       }
       mergedMap.set(normalized.id, normalized);
     }
@@ -284,7 +288,7 @@ export async function loadActiveChatSessions(
             const existing = mergedMap.get(cloudRec.id);
             if (!existing || Date.parse(cloudRec.updatedAt) > Date.parse(existing.updatedAt)) {
               mergedMap.set(cloudRec.id, cloudRec);
-              await db.chatSessions.put(cloudRec);
+              toPersist.push(cloudRec);
             }
           }
         }
@@ -292,6 +296,10 @@ export async function loadActiveChatSessions(
     } catch {
       // Fall back to local IndexedDB sessions smoothly
     }
+  }
+
+  if (toPersist.length > 0) {
+    await db.chatSessions.bulkPut(toPersist);
   }
 
   const allOwned = [...mergedMap.values()].sort(

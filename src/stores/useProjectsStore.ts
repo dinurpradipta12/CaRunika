@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
+import { projectMutationQueue } from '@/lib/infra';
 import { applyTemplateToCanonicalSlides, resolveThemeSlideAppearance } from '@/constants/templates';
 import { buildLayoutElements, buildPaletteFromBrand, buildSlidesFromCanonical } from '@/features/templates/layoutEngine';
 import { db } from '@/services/storage/db';
@@ -104,6 +105,45 @@ async function triggerProjectCloudSync(
   } else if (res.status === 'failed') {
     set({ saveStatus: 'sync-failed' });
   }
+}
+
+async function persistProjectUnlocked(
+  project: Project,
+  options: { silent?: boolean },
+  set: (
+    partial:
+      | Partial<ProjectsState>
+      | ((state: ProjectsState) => Partial<ProjectsState>)
+  ) => void
+): Promise<Project> {
+  if (!options.silent) set({ saveStatus: 'saving' });
+  const now = new Date().toISOString();
+  const activeOwnerId = localPrefs.ensureWorkspaceUserId();
+  const nextProject: Project = {
+    ...project,
+    ownerId: project.ownerId || activeOwnerId,
+    updatedAt: now,
+    thumbnailDataUrl: generateProjectThumbnail(project),
+    syncStatus: project.syncStatus === 'synced' ? 'pending' : project.syncStatus,
+  };
+
+  await db.projects.put(nextProject);
+  localPrefs.setLastProjectId(nextProject.id);
+
+  set((s) => {
+    const exists = s.projects.some((p) => p.id === nextProject.id);
+    const nextList = exists
+      ? s.projects.map((p) => (p.id === nextProject.id ? nextProject : p))
+      : [nextProject, ...s.projects];
+    nextList.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    return {
+      projects: nextList,
+      saveStatus: 'saved-local',
+      lastSavedAt: now,
+    };
+  });
+  void triggerProjectCloudSync(nextProject, set);
+  return nextProject;
 }
 
 export const useProjectsStore = create<ProjectsState>((set, get) => ({
@@ -418,97 +458,88 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
   },
 
   saveProject: async (project, options = {}) => {
-    if (!options.silent) set({ saveStatus: 'saving' });
-    const now = new Date().toISOString();
-    const activeOwnerId = localPrefs.ensureWorkspaceUserId();
-    const nextProject: Project = {
-      ...project,
-      ownerId: project.ownerId || activeOwnerId,
-      updatedAt: now,
-      thumbnailDataUrl: generateProjectThumbnail(project),
-      syncStatus: project.syncStatus === 'synced' ? 'pending' : project.syncStatus,
-    };
-
-    await db.projects.put(nextProject);
-    localPrefs.setLastProjectId(nextProject.id);
-
-    set((s) => {
-      const exists = s.projects.some((p) => p.id === nextProject.id);
-      const nextList = exists
-        ? s.projects.map((p) => (p.id === nextProject.id ? nextProject : p))
-        : [nextProject, ...s.projects];
-      nextList.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-      return {
-        projects: nextList,
-        saveStatus: 'saved-local',
-        lastSavedAt: now,
-      };
-    });
-    void triggerProjectCloudSync(nextProject, set);
-    return nextProject;
+    return projectMutationQueue.enqueue(project.id, () =>
+      persistProjectUnlocked(project, options, set)
+    );
   },
 
   renameProject: async (id, title) => {
-    const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
-    if (!existing) return;
-    await get().saveProject({
-      ...existing,
-      title: title.trim() || existing.title,
+    await projectMutationQueue.enqueue(id, async () => {
+      const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+      if (!existing) return;
+      await persistProjectUnlocked(
+        {
+          ...existing,
+          title: title.trim() || existing.title,
+        },
+        {},
+        set
+      );
     });
   },
 
   updateProjectStatus: async (id, status) => {
-    const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
-    if (!existing) return;
-    await get().saveProject({ ...existing, status });
+    await projectMutationQueue.enqueue(id, async () => {
+      const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+      if (!existing) return;
+      await persistProjectUnlocked({ ...existing, status }, {}, set);
+    });
   },
 
   updateProjectPipeline: async (id, patch) => {
-    const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
-    if (!existing) return null;
-    const nextStatus: ProjectStatus =
-      patch.pipelineStage === 'approved' ||
-      patch.pipelineStage === 'scheduled' ||
-      patch.pipelineStage === 'published'
-        ? 'ready'
-        : existing.status === 'archived'
-          ? 'archived'
-          : 'in-progress';
-    return await get().saveProject(
-      {
-        ...existing,
-        ...patch,
-        status: nextStatus,
-      },
-      { silent: true }
-    );
+    return projectMutationQueue.enqueue(id, async () => {
+      const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+      if (!existing) return null;
+      const nextStatus: ProjectStatus =
+        patch.pipelineStage === 'approved' ||
+        patch.pipelineStage === 'scheduled' ||
+        patch.pipelineStage === 'published'
+          ? 'ready'
+          : existing.status === 'archived'
+            ? 'archived'
+            : 'in-progress';
+      return await persistProjectUnlocked(
+        {
+          ...existing,
+          ...patch,
+          status: nextStatus,
+        },
+        { silent: true },
+        set
+      );
+    });
   },
 
   moveProjectToBrand: async (id, brand) => {
-    const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
-    if (!existing) return null;
+    return projectMutationQueue.enqueue(id, async () => {
+      const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+      if (!existing) return null;
 
-    const updated = await get().saveProject(
-      {
-        ...existing,
-        brandId: brand ? brand.id : null,
-        brandSnapshot: brand ? { ...brand } : null,
-      },
-      { silent: true }
-    );
+      const updated = await persistProjectUnlocked(
+        {
+          ...existing,
+          brandId: brand ? brand.id : null,
+          brandSnapshot: brand ? { ...brand } : null,
+        },
+        { silent: true },
+        set
+      );
 
-    // Keep any matching Client Review Links aligned to the new brand scope
-    const links = await db.clientReviewLinks.where('projectId').equals(id).toArray();
-    for (const link of links) {
-      await db.clientReviewLinks.put({
-        ...link,
-        brandId: brand ? brand.id : null,
-        brandName: brand?.name,
-        updatedAt: updated.updatedAt,
-      });
-    }
+      // Keep any matching Client Review Links aligned to the new brand scope (batch N+1-free update)
+      const links = await db.clientReviewLinks.where('projectId').equals(id).toArray();
+      if (links.length > 0) {
+        await db.clientReviewLinks.bulkPut(
+          links.map((link) => ({
+            ...link,
+            brandId: brand ? brand.id : null,
+            brandName: brand?.name,
+            updatedAt: updated.updatedAt,
+          }))
+        );
+      }
 
-    return updated;
+      return updated;
+    });
   },
 
   duplicateProject: async (id) => {
@@ -541,20 +572,22 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
   },
 
   deleteProject: async (id) => {
-    const activeOwnerId = localPrefs.getWorkspaceUserId();
-    const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
-    if (existing?.ownerId && existing.ownerId !== activeOwnerId) return;
+    await projectMutationQueue.enqueue(id, async () => {
+      const activeOwnerId = localPrefs.getWorkspaceUserId();
+      const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+      if (existing?.ownerId && existing.ownerId !== activeOwnerId) return;
 
-    await db.transaction('rw', [db.projects, db.projectVersions, db.referenceImages], async () => {
-      await db.projects.delete(id);
-      await db.projectVersions.where('projectId').equals(id).delete();
-      await db.referenceImages.where('projectId').equals(id).delete();
+      await db.transaction('rw', [db.projects, db.projectVersions, db.referenceImages], async () => {
+        await db.projects.delete(id);
+        await db.projectVersions.where('projectId').equals(id).delete();
+        await db.referenceImages.where('projectId').equals(id).delete();
+      });
+      if (localPrefs.getLastProjectId() === id) {
+        localPrefs.setLastProjectId(null);
+      }
+      set((s) => ({ projects: s.projects.filter((p) => p.id !== id) }));
+      void deleteProjectFromCloud(id);
     });
-    if (localPrefs.getLastProjectId() === id) {
-      localPrefs.setLastProjectId(null);
-    }
-    set((s) => ({ projects: s.projects.filter((p) => p.id !== id) }));
-    void deleteProjectFromCloud(id);
   },
 
   getProjectById: async (id) => {
@@ -567,18 +600,20 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
   },
 
   createVersionSnapshot: async (project, label = 'Saved snapshot') => {
-    const existing = await db.projectVersions.where('projectId').equals(project.id).toArray();
-    const maxVersion = existing.reduce((max, item) => Math.max(max, item.versionNumber), 0);
-    const snapshot: ProjectVersion = {
-      id: createId('ver'),
-      projectId: project.id,
-      versionNumber: maxVersion + 1,
-      label,
-      projectSnapshot: structuredClone(project),
-      createdAt: new Date().toISOString(),
-    };
-    await db.projectVersions.put(snapshot);
-    return snapshot;
+    return db.transaction('rw', db.projectVersions, async () => {
+      const existing = await db.projectVersions.where('projectId').equals(project.id).toArray();
+      const maxVersion = existing.reduce((max, item) => Math.max(max, item.versionNumber), 0);
+      const snapshot: ProjectVersion = {
+        id: createId('ver'),
+        projectId: project.id,
+        versionNumber: maxVersion + 1,
+        label,
+        projectSnapshot: structuredClone(project),
+        createdAt: new Date().toISOString(),
+      };
+      await db.projectVersions.put(snapshot);
+      return snapshot;
+    });
   },
 
   getVersions: async (projectId) => {

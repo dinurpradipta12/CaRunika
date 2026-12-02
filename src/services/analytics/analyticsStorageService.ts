@@ -69,6 +69,7 @@ export async function listSavedAnalyticsAudits(
         if (!error && Array.isArray(data)) {
           const merged = new Map<string, SavedAnalyticsAuditRecord>();
           for (const row of owned) merged.set(row.id, row);
+          const toPersist: SavedAnalyticsAuditRecord[] = [];
 
           for (const row of data) {
             const existing = merged.get(row.id);
@@ -94,8 +95,11 @@ export async function listSavedAnalyticsAudits(
                 syncStatus: 'synced',
               };
               merged.set(rec.id, rec);
-              await db.analyticsAudits.put(rec);
+              toPersist.push(rec);
             }
+          }
+          if (toPersist.length > 0) {
+            await db.analyticsAudits.bulkPut(toPersist);
           }
           const sorted = Array.from(merged.values()).sort(
             (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()

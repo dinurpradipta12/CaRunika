@@ -1,5 +1,11 @@
 export type ProviderName = 'gemini' | 'openai' | 'grok';
 
+export function getExpectedSecretHint(provider: ProviderName): string {
+  if (provider === 'gemini') return 'GEMINI_API_KEY';
+  if (provider === 'openai') return 'OPENAI_API_KEY';
+  return 'XAI_API_KEY atau GROK_API_KEY';
+}
+
 export function getProviderSecret(provider: ProviderName): string {
   if (provider === 'gemini') {
     return Deno.env.get('GEMINI_API_KEY') || Deno.env.get('GOOGLE_API_KEY') || '';

@@ -1,3 +1,9 @@
+import {
+  IdempotencyGuard,
+  globalIdempotencyGuard,
+  mutationRpcRateLimiter,
+  quotaMutationQueue,
+} from '@/lib/infra';
 import { loadAdminSession } from '@/services/admin/adminService';
 import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
 
@@ -379,34 +385,38 @@ export async function consumeServerUserQuota(
     return { allowed: true, isPro: true, usedCount: 0, limit };
   }
 
-  const { data, error } = await client.rpc('consume_user_quota', {
-    p_counter_key: counterKey,
-    p_limit: limit,
-    p_cooldown_hours: cooldownHours,
-  });
+  return quotaMutationQueue.enqueue(`quota:${counterKey}`, async () => {
+    mutationRpcRateLimiter.assertAllowed(`quota:${counterKey}`, 'Kuota Layanan');
 
-  if (error || !data) {
-    // Fail-closed only if user is not Pro — fallback safe response
+    const { data, error } = await client.rpc('consume_user_quota', {
+      p_counter_key: counterKey,
+      p_limit: limit,
+      p_cooldown_hours: cooldownHours,
+    });
+
+    if (error || !data) {
+      // Fail-closed only if user is not Pro — fallback safe response
+      return {
+        allowed: false,
+        isPro: false,
+        reason: error?.message || 'quota_check_failed',
+        usedCount: limit,
+        limit,
+        remaining: 0,
+      };
+    }
+
+    const res = data as Record<string, unknown>;
     return {
-      allowed: false,
-      isPro: false,
-      reason: error?.message || 'quota_check_failed',
-      usedCount: limit,
-      limit,
-      remaining: 0,
+      allowed: Boolean(res.allowed),
+      isPro: Boolean(res.isPro),
+      reason: typeof res.reason === 'string' ? res.reason : undefined,
+      usedCount: Number(res.usedCount || 0),
+      limit: Number(res.limit || limit),
+      remaining: typeof res.remaining === 'number' ? res.remaining : undefined,
+      cooldownUntil: typeof res.cooldownUntil === 'string' ? res.cooldownUntil : null,
     };
-  }
-
-  const res = data as Record<string, unknown>;
-  return {
-    allowed: Boolean(res.allowed),
-    isPro: Boolean(res.isPro),
-    reason: typeof res.reason === 'string' ? res.reason : undefined,
-    usedCount: Number(res.usedCount || 0),
-    limit: Number(res.limit || limit),
-    remaining: typeof res.remaining === 'number' ? res.remaining : undefined,
-    cooldownUntil: typeof res.cooldownUntil === 'string' ? res.cooldownUntil : null,
-  };
+  });
 }
 
 async function dataUrlToBlob(dataUrl: string): Promise<Blob | null> {
@@ -433,51 +443,62 @@ export async function submitQrisPaymentProof(payload: {
     return { ok: false, error: 'Supabase belum terhubung.' };
   }
 
-  // Upload compressed proof image to Supabase Storage so Telegram sendPhoto can attach it
-  let proofPublicUrl = '';
-  let proofStoragePath = '';
-  try {
-    const { data: userData } = await client.auth.getUser();
-    const uid = userData.user?.id;
-    const blob = uid ? await dataUrlToBlob(payload.proofImageDataUrl) : null;
-    if (uid && blob) {
-      const ext = blob.type.includes('png') ? 'png' : 'jpg';
-      const path = `${uid}/qris_${Date.now()}.${ext}`;
-      const { error: uploadErr } = await client.storage
-        .from('payment-proofs')
-        .upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
-      if (!uploadErr) {
-        const { data: pub } = client.storage.from('payment-proofs').getPublicUrl(path);
-        if (pub?.publicUrl) {
-          proofPublicUrl = pub.publicUrl;
-          proofStoragePath = path;
-        }
-      }
-    }
-  } catch {
-    // Non-fatal: still submit payment with base64 proof & text Telegram notification
-  }
-
-  const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const { data, error } = await client.rpc('submit_qris_payment_proof', {
-    p_tier_id: payload.tierId,
-    p_tier_name: payload.tierName,
-    p_amount_idr: payload.amountIdr,
-    p_unique_code: payload.uniqueCode,
-    p_duration_days: payload.durationDays,
-    p_sender_name: payload.senderName,
-    p_proof_image_data_url: payload.proofImageDataUrl,
-    p_notes: payload.notes || '',
-    p_proof_public_url: proofPublicUrl,
-    p_proof_storage_path: proofStoragePath,
-    p_app_origin: appOrigin,
+  const idemKey = IdempotencyGuard.createKey('qris_submit', {
+    tierId: payload.tierId,
+    amountIdr: payload.amountIdr,
+    uniqueCode: payload.uniqueCode,
+    senderName: payload.senderName.trim().toLowerCase(),
   });
 
-  if (error) {
-    return { ok: false, error: error.message };
-  }
-  const res = (data || {}) as Record<string, unknown>;
-  return { ok: Boolean(res.ok), id: typeof res.id === 'string' ? res.id : undefined };
+  return globalIdempotencyGuard.executeOnce(idemKey, 45_000, async () => {
+    mutationRpcRateLimiter.assertAllowed('qris:submit', 'Kirim Bukti Pembayaran');
+
+    // Upload compressed proof image to Supabase Storage so Telegram sendPhoto can attach it
+    let proofPublicUrl = '';
+    let proofStoragePath = '';
+    try {
+      const { data: userData } = await client.auth.getUser();
+      const uid = userData.user?.id;
+      const blob = uid ? await dataUrlToBlob(payload.proofImageDataUrl) : null;
+      if (uid && blob) {
+        const ext = blob.type.includes('png') ? 'png' : 'jpg';
+        const path = `${uid}/qris_${Date.now()}.${ext}`;
+        const { error: uploadErr } = await client.storage
+          .from('payment-proofs')
+          .upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
+        if (!uploadErr) {
+          const { data: pub } = client.storage.from('payment-proofs').getPublicUrl(path);
+          if (pub?.publicUrl) {
+            proofPublicUrl = pub.publicUrl;
+            proofStoragePath = path;
+          }
+        }
+      }
+    } catch {
+      // Non-fatal: still submit payment with base64 proof & text Telegram notification
+    }
+
+    const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const { data, error } = await client.rpc('submit_qris_payment_proof', {
+      p_tier_id: payload.tierId,
+      p_tier_name: payload.tierName,
+      p_amount_idr: payload.amountIdr,
+      p_unique_code: payload.uniqueCode,
+      p_duration_days: payload.durationDays,
+      p_sender_name: payload.senderName,
+      p_proof_image_data_url: payload.proofImageDataUrl,
+      p_notes: payload.notes || '',
+      p_proof_public_url: proofPublicUrl,
+      p_proof_storage_path: proofStoragePath,
+      p_app_origin: appOrigin,
+    });
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const res = (data || {}) as Record<string, unknown>;
+    return { ok: Boolean(res.ok), id: typeof res.id === 'string' ? res.id : undefined };
+  });
 }
 
 // ============================================================================

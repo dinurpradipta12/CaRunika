@@ -1,3 +1,10 @@
+import {
+  BatchDataHelper,
+  IdempotencyGuard,
+  cloudSyncQueue,
+  csrfSecurityGuard,
+  globalIdempotencyGuard,
+} from '@/lib/infra';
 import { listSavedAnalyticsAudits } from '@/services/analytics/analyticsStorageService';
 import { loadActiveChatSessions, syncPendingChatSessionsToCloud } from '@/services/chat/chatSessionService';
 import { loadSavedIdeations } from '@/services/ideation/ideationLibraryService';
@@ -28,14 +35,16 @@ async function persistSyncedProject(project: Project, cloudUpdatedAt: string): P
     cloudUpdatedAt,
     syncStatus: 'synced',
   };
-  await db.projects.put(syncedProject);
-  await db.syncMetadata.put({
-    id: `project_${project.id}`,
-    entityType: 'project',
-    entityId: project.id,
-    localUpdatedAt: project.updatedAt,
-    cloudUpdatedAt,
-    syncStatus: 'synced',
+  await db.transaction('rw', [db.projects, db.syncMetadata], async () => {
+    await db.projects.put(syncedProject);
+    await db.syncMetadata.put({
+      id: `project_${project.id}`,
+      entityType: 'project',
+      entityId: project.id,
+      localUpdatedAt: project.updatedAt,
+      cloudUpdatedAt,
+      syncStatus: 'synced',
+    });
   });
   return syncedProject;
 }
@@ -57,9 +66,11 @@ async function persistSyncConflict(
     cloudProject,
     detectedAt: new Date().toISOString(),
   };
-  await db.syncConflicts.put(conflictRecord);
   const marked: Project = { ...project, syncStatus: 'conflict' };
-  await db.projects.put(marked);
+  await db.transaction('rw', [db.syncConflicts, db.projects], async () => {
+    await db.syncConflicts.put(conflictRecord);
+    await db.projects.put(marked);
+  });
   return { status: 'conflict', conflict: conflictRecord, updatedProject: marked };
 }
 
@@ -85,74 +96,81 @@ export async function syncProjectToCloud(project: Project): Promise<{
     return { status: 'failed', error: 'Masuk dengan Google terlebih dahulu untuk sinkronisasi cloud.' };
   }
 
-  try {
-    const useEdgeSync = import.meta.env.VITE_USE_EDGE_SYNC_PROJECT === 'true';
-    if (useEdgeSync) {
-      const { data, error } = await client.functions.invoke('sync-project', {
-        body: {
-          projectId: project.id,
-          expectedCloudUpdatedAt: project.cloudUpdatedAt ?? null,
-          localUpdatedAt: project.updatedAt,
-          projectData: project,
-        },
-      });
-
-      if (!error) {
-        if (data?.conflict && data?.cloudProject) {
-          return await persistSyncConflict(project, data.cloudProject as Project);
-        }
-        const cloudUpdatedAt = (data?.cloudUpdatedAt as string) || new Date().toISOString();
-        const syncedProject = await persistSyncedProject(project, cloudUpdatedAt);
-        return { status: 'synced', updatedProject: syncedProject };
-      }
-
-      if (!isEdgeFunctionUnavailableError(error.message)) {
-        return { status: 'failed', error: error.message };
-      }
-    }
-
-    // Direct owner-scoped RLS table upsert (avoids CORS preflight failures when Edge Functions are not deployed).
-    const nowIso = new Date().toISOString();
-    const { data: upserted, error: upsertError } = await client
-      .from('projects')
-      .upsert(
-        {
+  return cloudSyncQueue.enqueue(`project:${project.id}`, async () => {
+    try {
+      const useEdgeSync = import.meta.env.VITE_USE_EDGE_SYNC_PROJECT === 'true';
+      if (useEdgeSync) {
+        const idempotencyKey = IdempotencyGuard.createKey('sync_project', {
           id: project.id,
-          owner_id: user.id,
-          workspace_key: project.ownerId || localPrefs.ensureWorkspaceUserId(),
-          brand_id: project.brandId ?? null,
-          title: project.title,
-          platform: project.platform || 'Instagram',
-          width: project.width,
-          height: project.height,
-          project_data: project,
-          updated_at: nowIso,
-        },
-        { onConflict: 'id' }
-      )
-      .select('updated_at')
-      .single();
+          updatedAt: project.updatedAt,
+        });
+        const { data, error } = await client.functions.invoke('sync-project', {
+          body: {
+            projectId: project.id,
+            expectedCloudUpdatedAt: project.cloudUpdatedAt ?? null,
+            localUpdatedAt: project.updatedAt,
+            projectData: project,
+          },
+          headers: csrfSecurityGuard.buildProtectedHeaders({ idempotencyKey }),
+        });
 
-    if (upsertError) {
-      return { status: 'failed', error: upsertError.message };
+        if (!error) {
+          if (data?.conflict && data?.cloudProject) {
+            return await persistSyncConflict(project, data.cloudProject as Project);
+          }
+          const cloudUpdatedAt = (data?.cloudUpdatedAt as string) || new Date().toISOString();
+          const syncedProject = await persistSyncedProject(project, cloudUpdatedAt);
+          return { status: 'synced', updatedProject: syncedProject };
+        }
+
+        if (!isEdgeFunctionUnavailableError(error.message)) {
+          return { status: 'failed', error: error.message };
+        }
+      }
+
+      // Direct owner-scoped RLS table upsert (avoids CORS preflight failures when Edge Functions are not deployed).
+      const nowIso = new Date().toISOString();
+      const { data: upserted, error: upsertError } = await client
+        .from('projects')
+        .upsert(
+          {
+            id: project.id,
+            owner_id: user.id,
+            workspace_key: project.ownerId || localPrefs.ensureWorkspaceUserId(),
+            brand_id: project.brandId ?? null,
+            title: project.title,
+            platform: project.platform || 'Instagram',
+            width: project.width,
+            height: project.height,
+            project_data: project,
+            updated_at: nowIso,
+          },
+          { onConflict: 'id' }
+        )
+        .select('updated_at')
+        .single();
+
+      if (upsertError) {
+        return { status: 'failed', error: upsertError.message };
+      }
+
+      const fallbackUpdatedAt = (upserted?.updated_at as string | undefined) || nowIso;
+      const syncedProject = await persistSyncedProject(project, fallbackUpdatedAt);
+      return { status: 'synced', updatedProject: syncedProject };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sync failed';
+      await db.syncMetadata.put({
+        id: `project_${project.id}`,
+        entityType: 'project',
+        entityId: project.id,
+        localUpdatedAt: project.updatedAt,
+        cloudUpdatedAt: project.cloudUpdatedAt ?? null,
+        syncStatus: 'failed',
+        lastError: msg,
+      });
+      return { status: 'failed', error: msg };
     }
-
-    const fallbackUpdatedAt = (upserted?.updated_at as string | undefined) || nowIso;
-    const syncedProject = await persistSyncedProject(project, fallbackUpdatedAt);
-    return { status: 'synced', updatedProject: syncedProject };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Sync failed';
-    await db.syncMetadata.put({
-      id: `project_${project.id}`,
-      entityType: 'project',
-      entityId: project.id,
-      localUpdatedAt: project.updatedAt,
-      cloudUpdatedAt: project.cloudUpdatedAt ?? null,
-      syncStatus: 'failed',
-      lastError: msg,
-    });
-    return { status: 'failed', error: msg };
-  }
+  });
 }
 
 export async function syncAllPendingProjects(): Promise<SyncRunSummary> {
@@ -166,33 +184,129 @@ export async function syncAllPendingProjects(): Promise<SyncRunSummary> {
     };
   }
 
-  const activeOwnerId = localPrefs.ensureWorkspaceUserId();
-  const projects = await db.projects.toArray();
-  let syncedCount = 0;
-  let conflictCount = 0;
-  let failedCount = 0;
+  return globalIdempotencyGuard.dedupeInFlight('sync:allPendingProjects', async () => {
+    const activeOwnerId = localPrefs.ensureWorkspaceUserId();
+    const projects = await db.projects.toArray();
+    const pending = projects.filter(
+      (proj) =>
+        (!proj.ownerId || proj.ownerId === activeOwnerId) && proj.syncStatus !== 'synced'
+    );
 
-  for (const proj of projects) {
-    if (proj.ownerId && proj.ownerId !== activeOwnerId) continue;
-    if (proj.syncStatus === 'synced') continue;
-    const res = await syncProjectToCloud(proj);
-    if (res.status === 'synced') syncedCount++;
-    else if (res.status === 'conflict') conflictCount++;
-    else if (res.status === 'failed') failedCount++;
-  }
+    let syncedCount = 0;
+    let conflictCount = 0;
+    let failedCount = 0;
 
-  await syncPendingChatSessionsToCloud();
+    const useEdgeSync = import.meta.env.VITE_USE_EDGE_SYNC_PROJECT === 'true';
+    const client = getSupabaseClient();
+    const user = await getCurrentPermanentUser();
 
-  return {
-    syncedCount,
-    conflictCount,
-    failedCount,
-    offline: false,
-    message:
-      conflictCount > 0
-        ? `Synced ${syncedCount} project(s). ${conflictCount} conflict(s) require your choice.`
-        : `Synced ${syncedCount} project(s).`,
-  };
+    if (!useEdgeSync && client && user && pending.length > 0) {
+      const chunks = BatchDataHelper.chunk(pending, 20);
+      const syncedProjectsToPut: Project[] = [];
+      const syncMetaToPut: Array<{
+        id: string;
+        entityType: 'project';
+        entityId: string;
+        localUpdatedAt: string;
+        cloudUpdatedAt: string | null;
+        syncStatus: 'synced' | 'failed';
+        lastError?: string;
+      }> = [];
+
+      for (const batch of chunks) {
+        const nowIso = new Date().toISOString();
+        const rows = batch.map((project) => ({
+          id: project.id,
+          owner_id: user.id,
+          workspace_key: project.ownerId || activeOwnerId,
+          brand_id: project.brandId ?? null,
+          title: project.title,
+          platform: project.platform || 'Instagram',
+          width: project.width,
+          height: project.height,
+          project_data: project,
+          updated_at: nowIso,
+        }));
+
+        const { data: upsertedRows, error: upsertError } = await client
+          .from('projects')
+          .upsert(rows, { onConflict: 'id' })
+          .select('id, updated_at');
+
+        if (upsertError) {
+          failedCount += batch.length;
+          for (const project of batch) {
+            syncMetaToPut.push({
+              id: `project_${project.id}`,
+              entityType: 'project',
+              entityId: project.id,
+              localUpdatedAt: project.updatedAt,
+              cloudUpdatedAt: project.cloudUpdatedAt ?? null,
+              syncStatus: 'failed',
+              lastError: upsertError.message,
+            });
+          }
+          continue;
+        }
+
+        const updatedAtById = new Map(
+          (Array.isArray(upsertedRows) ? upsertedRows : []).map((r) => [
+            String(r.id),
+            String(r.updated_at || nowIso),
+          ])
+        );
+
+        for (const project of batch) {
+          const cloudUpdatedAt = updatedAtById.get(project.id) || nowIso;
+          syncedProjectsToPut.push({
+            ...project,
+            cloudUpdatedAt,
+            syncStatus: 'synced',
+          });
+          syncMetaToPut.push({
+            id: `project_${project.id}`,
+            entityType: 'project',
+            entityId: project.id,
+            localUpdatedAt: project.updatedAt,
+            cloudUpdatedAt,
+            syncStatus: 'synced',
+          });
+          syncedCount += 1;
+        }
+      }
+
+      if (syncedProjectsToPut.length > 0 || syncMetaToPut.length > 0) {
+        await db.transaction('rw', [db.projects, db.syncMetadata], async () => {
+          if (syncedProjectsToPut.length > 0) {
+            await db.projects.bulkPut(syncedProjectsToPut);
+          }
+          if (syncMetaToPut.length > 0) {
+            await db.syncMetadata.bulkPut(syncMetaToPut);
+          }
+        });
+      }
+    } else {
+      for (const proj of pending) {
+        const res = await syncProjectToCloud(proj);
+        if (res.status === 'synced') syncedCount++;
+        else if (res.status === 'conflict') conflictCount++;
+        else if (res.status === 'failed') failedCount++;
+      }
+    }
+
+    await syncPendingChatSessionsToCloud();
+
+    return {
+      syncedCount,
+      conflictCount,
+      failedCount,
+      offline: false,
+      message:
+        conflictCount > 0
+          ? `Synced ${syncedCount} project(s). ${conflictCount} conflict(s) require your choice.`
+          : `Synced ${syncedCount} project(s).`,
+    };
+  });
 }
 
 export async function resolveProjectConflict(
@@ -231,8 +345,9 @@ export async function resolveProjectConflict(
       updatedAt: new Date().toISOString(),
       syncStatus: 'local-only',
     };
-    await db.projects.put(cloudChosen);
-    await db.projects.put(localDuplicate);
+    await db.transaction('rw', db.projects, async () => {
+      await db.projects.bulkPut([cloudChosen, localDuplicate]);
+    });
   }
 
   await db.syncConflicts.delete(conflictId);
@@ -319,56 +434,70 @@ export async function pullProjectsFromCloud(): Promise<{
     return { pulledCount: 0 };
   }
 
-  try {
-    const activeOwnerId = localPrefs.ensureWorkspaceUserId(`sb_${user.id}`);
-    const { data, error } = await client
-      .from('projects')
-      .select('id, owner_id, workspace_key, brand_id, title, platform, width, height, project_data, updated_at')
-      .eq('owner_id', user.id)
-      .order('updated_at', { ascending: false });
+  return globalIdempotencyGuard.dedupeInFlight('sync:pullProjects', async () => {
+    try {
+      const activeOwnerId = localPrefs.ensureWorkspaceUserId(`sb_${user.id}`);
+      const { data, error } = await client
+        .from('projects')
+        .select('id, owner_id, workspace_key, brand_id, title, platform, width, height, project_data, updated_at')
+        .eq('owner_id', user.id)
+        .order('updated_at', { ascending: false });
 
-    if (error) {
-      return { pulledCount: 0, error: error.message };
-    }
+      if (error) {
+        return { pulledCount: 0, error: error.message };
+      }
 
-    if (!Array.isArray(data) || data.length === 0) {
-      return { pulledCount: 0 };
-    }
+      if (!Array.isArray(data) || data.length === 0) {
+        return { pulledCount: 0 };
+      }
 
-    let pulledCount = 0;
-    for (const row of data as CloudProjectRow[]) {
-      if (!row?.project_data || typeof row.project_data !== 'object') continue;
-      const cloudProject = row.project_data;
-      const local = await db.projects.get(row.id);
-      const cloudUpdatedMs = new Date(row.updated_at || cloudProject.updatedAt || 0).getTime();
-      const localUpdatedMs = local ? new Date(local.updatedAt || 0).getTime() : -1;
+      const validRows = (data as CloudProjectRow[]).filter(
+        (row) => Boolean(row?.id && row?.project_data && typeof row.project_data === 'object')
+      );
+      if (validRows.length === 0) {
+        return { pulledCount: 0 };
+      }
 
-      const shouldMerge =
-        !local ||
-        local.syncStatus === 'synced' ||
-        cloudUpdatedMs >= localUpdatedMs;
+      const localRecords = await db.projects.bulkGet(validRows.map((r) => r.id));
+      const existingLocalItems = localRecords.filter((p): p is Project => Boolean(p));
 
-      if (!shouldMerge) continue;
+      const { toPersist } = BatchDataHelper.selectNewerRemoteRecords<Project, CloudProjectRow>(
+        existingLocalItems,
+        validRows,
+        {
+          getId: (row) => row.id,
+          getUpdatedAtMs: (row) =>
+            new Date(row.updated_at || row.project_data?.updatedAt || 0).getTime(),
+          shouldAccept: (local, cloudUpdatedMs, localUpdatedMs) =>
+            !local || local.syncStatus === 'synced' || cloudUpdatedMs >= localUpdatedMs,
+          toLocal: (row) => {
+            const cloudProject = row.project_data!;
+            return {
+              ...cloudProject,
+              id: row.id,
+              ownerId: activeOwnerId || row.workspace_key || cloudProject.ownerId,
+              brandId: row.brand_id ?? cloudProject.brandId ?? null,
+              cloudUpdatedAt: row.updated_at || cloudProject.cloudUpdatedAt || new Date().toISOString(),
+              syncStatus: 'synced',
+            };
+          },
+        }
+      );
 
-      const merged: Project = {
-        ...cloudProject,
-        id: row.id,
-        ownerId: activeOwnerId || row.workspace_key || cloudProject.ownerId,
-        brandId: row.brand_id ?? cloudProject.brandId ?? null,
-        cloudUpdatedAt: row.updated_at || cloudProject.cloudUpdatedAt || new Date().toISOString(),
-        syncStatus: 'synced',
+      if (toPersist.length > 0) {
+        await db.transaction('rw', db.projects, async () => {
+          await db.projects.bulkPut(toPersist);
+        });
+      }
+
+      return { pulledCount: toPersist.length };
+    } catch (err) {
+      return {
+        pulledCount: 0,
+        error: err instanceof Error ? err.message : 'Gagal menarik project dari cloud.',
       };
-      await db.projects.put(merged);
-      pulledCount++;
     }
-
-    return { pulledCount };
-  } catch (err) {
-    return {
-      pulledCount: 0,
-      error: err instanceof Error ? err.message : 'Gagal menarik project dari cloud.',
-    };
-  }
+  });
 }
 
 /**
@@ -424,83 +553,94 @@ export async function migrateLegacyLocalDataToAccount(nextOwnerId: string): Prom
       db.preferences,
     ],
     async () => {
-      const projects = await db.projects.toArray();
-      for (const proj of projects) {
-        if (isLegacyPreAuthOwner(proj.ownerId) && proj.ownerId !== nextOwnerId) {
-          await db.projects.put({
-            ...proj,
-            ownerId: nextOwnerId,
-            syncStatus: proj.syncStatus === 'local-only' ? 'pending' : proj.syncStatus,
-          });
-          migratedProjects++;
-          migratedRecords++;
-        }
+      const [projects, brands, sessions, ideations, audits, reviewLinks, scripts, existingTargetPref, allPrefs] =
+        await Promise.all([
+          db.projects.toArray(),
+          db.brands.toArray(),
+          db.chatSessions.toArray(),
+          db.ideationBoards.toArray(),
+          db.analyticsAudits.toArray(),
+          db.clientReviewLinks.toArray(),
+          db.videoScripts.toArray(),
+          db.preferences.get(`app_settings:${nextOwnerId}`),
+          db.preferences.toArray(),
+        ]);
+
+      const projectsToPut = projects
+        .filter((p) => isLegacyPreAuthOwner(p.ownerId) && p.ownerId !== nextOwnerId)
+        .map((p) => ({
+          ...p,
+          ownerId: nextOwnerId,
+          syncStatus: (p.syncStatus === 'local-only' ? 'pending' : p.syncStatus) as Project['syncStatus'],
+        }));
+      if (projectsToPut.length > 0) {
+        await db.projects.bulkPut(projectsToPut);
+        migratedProjects = projectsToPut.length;
+        migratedRecords += projectsToPut.length;
       }
 
-      const brands = await db.brands.toArray();
-      for (const brand of brands) {
-        if (isLegacyPreAuthOwner(brand.ownerId) && brand.ownerId !== nextOwnerId) {
-          await db.brands.put({ ...brand, ownerId: nextOwnerId });
-          migratedRecords++;
-        }
+      const brandsToPut = brands
+        .filter((b) => isLegacyPreAuthOwner(b.ownerId) && b.ownerId !== nextOwnerId)
+        .map((b) => ({ ...b, ownerId: nextOwnerId }));
+      if (brandsToPut.length > 0) {
+        await db.brands.bulkPut(brandsToPut);
+        migratedRecords += brandsToPut.length;
       }
 
-      const sessions = await db.chatSessions.toArray();
-      for (const session of sessions) {
-        if (isLegacyPreAuthOwner(session.ownerId) && session.ownerId !== nextOwnerId) {
-          await db.chatSessions.put({
-            ...session,
-            ownerId: nextOwnerId,
-            syncStatus: session.syncStatus === 'local-only' ? 'pending' : session.syncStatus,
-          });
-          migratedRecords++;
-        }
+      const sessionsToPut = sessions
+        .filter((s) => isLegacyPreAuthOwner(s.ownerId) && s.ownerId !== nextOwnerId)
+        .map((s) => ({
+          ...s,
+          ownerId: nextOwnerId,
+          syncStatus: (s.syncStatus === 'local-only' ? 'pending' : s.syncStatus) as typeof s.syncStatus,
+        }));
+      if (sessionsToPut.length > 0) {
+        await db.chatSessions.bulkPut(sessionsToPut);
+        migratedRecords += sessionsToPut.length;
       }
 
-      const ideations = await db.ideationBoards.toArray();
-      for (const board of ideations) {
-        if (isLegacyPreAuthOwner(board.ownerId) && board.ownerId !== nextOwnerId) {
-          await db.ideationBoards.put({
-            ...board,
-            ownerId: nextOwnerId,
-            syncStatus: board.syncStatus === 'local-only' ? 'pending' : board.syncStatus,
-          });
-          migratedRecords++;
-        }
+      const boardsToPut = ideations
+        .filter((b) => isLegacyPreAuthOwner(b.ownerId) && b.ownerId !== nextOwnerId)
+        .map((b) => ({
+          ...b,
+          ownerId: nextOwnerId,
+          syncStatus: (b.syncStatus === 'local-only' ? 'pending' : b.syncStatus) as typeof b.syncStatus,
+        }));
+      if (boardsToPut.length > 0) {
+        await db.ideationBoards.bulkPut(boardsToPut);
+        migratedRecords += boardsToPut.length;
       }
 
-      const audits = await db.analyticsAudits.toArray();
-      for (const audit of audits) {
-        if (isLegacyPreAuthOwner(audit.ownerId) && audit.ownerId !== nextOwnerId) {
-          await db.analyticsAudits.put({ ...audit, ownerId: nextOwnerId });
-          migratedRecords++;
-        }
+      const auditsToPut = audits
+        .filter((a) => isLegacyPreAuthOwner(a.ownerId) && a.ownerId !== nextOwnerId)
+        .map((a) => ({ ...a, ownerId: nextOwnerId }));
+      if (auditsToPut.length > 0) {
+        await db.analyticsAudits.bulkPut(auditsToPut);
+        migratedRecords += auditsToPut.length;
       }
 
-      const reviewLinks = await db.clientReviewLinks.toArray();
-      for (const link of reviewLinks) {
-        if (isLegacyPreAuthOwner(link.ownerId) && link.ownerId !== nextOwnerId) {
-          await db.clientReviewLinks.put({ ...link, ownerId: nextOwnerId });
-          migratedRecords++;
-        }
+      const linksToPut = reviewLinks
+        .filter((l) => isLegacyPreAuthOwner(l.ownerId) && l.ownerId !== nextOwnerId)
+        .map((l) => ({ ...l, ownerId: nextOwnerId }));
+      if (linksToPut.length > 0) {
+        await db.clientReviewLinks.bulkPut(linksToPut);
+        migratedRecords += linksToPut.length;
       }
 
-      const scripts = await db.videoScripts.toArray();
-      for (const script of scripts) {
-        if (isLegacyPreAuthOwner(script.ownerId) && script.ownerId !== nextOwnerId) {
-          await db.videoScripts.put({
-            ...script,
-            ownerId: nextOwnerId,
-            syncStatus: script.syncStatus === 'local-only' ? 'pending' : script.syncStatus,
-          });
-          migratedRecords++;
-        }
+      const scriptsToPut = scripts
+        .filter((s) => isLegacyPreAuthOwner(s.ownerId) && s.ownerId !== nextOwnerId)
+        .map((s) => ({
+          ...s,
+          ownerId: nextOwnerId,
+          syncStatus: (s.syncStatus === 'local-only' ? 'pending' : s.syncStatus) as typeof s.syncStatus,
+        }));
+      if (scriptsToPut.length > 0) {
+        await db.videoScripts.bulkPut(scriptsToPut);
+        migratedRecords += scriptsToPut.length;
       }
 
       const targetPrefKey = `app_settings:${nextOwnerId}`;
-      const existingTargetPref = await db.preferences.get(targetPrefKey);
       if (!existingTargetPref) {
-        const allPrefs = await db.preferences.toArray();
         const legacyPref =
           allPrefs.find((p) => p.key.startsWith('app_settings:usr_')) ||
           allPrefs.find((p) => p.key === 'app_settings');
@@ -523,19 +663,21 @@ export async function syncAndPullAllCloudData(): Promise<{
   summary: SyncRunSummary;
   pulledProjects: number;
 }> {
-  const summary = await syncAllPendingProjects();
-  const pulled = await pullProjectsFromCloud();
+  return globalIdempotencyGuard.dedupeInFlight('sync:allCloudData', async () => {
+    const summary = await syncAllPendingProjects();
+    const pulled = await pullProjectsFromCloud();
 
-  await Promise.allSettled([
-    loadActiveChatSessions(),
-    loadSavedIdeations(),
-    listVideoScripts(),
-    listSavedAnalyticsAudits(),
-    listOwnerReviewLinks(),
-  ]);
+    await Promise.allSettled([
+      loadActiveChatSessions(),
+      loadSavedIdeations(),
+      listVideoScripts(),
+      listSavedAnalyticsAudits(),
+      listOwnerReviewLinks(),
+    ]);
 
-  return {
-    summary,
-    pulledProjects: pulled.pulledCount,
-  };
+    return {
+      summary,
+      pulledProjects: pulled.pulledCount,
+    };
+  });
 }

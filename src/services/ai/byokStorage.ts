@@ -1,3 +1,4 @@
+import { aiRequestRateLimiter, globalIdempotencyGuard } from '@/lib/infra';
 import { getCurrentPermanentUser, getSupabaseClient } from '@/services/supabase/client';
 import { AIProviderError, type AIChatTurn } from './types';
 
@@ -613,84 +614,115 @@ export async function syncProviderKeysWithCloud(): Promise<{
   pulled: number;
   pushed: number;
 }> {
-  try {
-    const supabase = getSupabaseClient();
-    const user = await getCurrentPermanentUser();
-    if (!supabase || !user) return { pulled: 0, pushed: 0 };
+  return globalIdempotencyGuard.dedupeInFlight('byok:syncCloud', async () => {
+    try {
+      const supabase = getSupabaseClient();
+      const user = await getCurrentPermanentUser();
+      if (!supabase || !user) return { pulled: 0, pushed: 0 };
 
-    const { data, error } = await supabase
-      .from('user_ai_provider_keys')
-      .select('provider, api_key, verified, verified_at, models_refreshed_at, available_models, updated_at')
-      .eq('user_id', user.id);
+      const { data, error } = await supabase
+        .from('user_ai_provider_keys')
+        .select('provider, api_key, verified, verified_at, models_refreshed_at, available_models, updated_at')
+        .eq('user_id', user.id);
 
-    if (error || !Array.isArray(data)) {
+      if (error || !Array.isArray(data)) {
+        return { pulled: 0, pushed: 0 };
+      }
+
+      const localMap = readStorageMap();
+      const cloudByProvider = new Map<CloudProviderId, Record<string, unknown>>();
+      for (const row of data) {
+        const pid = String(row.provider || '') as CloudProviderId;
+        if (VALID_PROVIDER_IDS.has(pid) && typeof row.api_key === 'string' && row.api_key.trim()) {
+          cloudByProvider.set(pid, row as Record<string, unknown>);
+        }
+      }
+
+      let pulled = 0;
+
+      // 1. Pull cloud keys that are missing locally or have newer/richer models
+      for (const [pid, row] of cloudByProvider.entries()) {
+        const localRec = localMap[pid];
+        const cloudKey = String(row.api_key || '').trim();
+        const cloudModels = Array.isArray(row.available_models)
+          ? (row.available_models as DiscoveredModelOption[])
+          : undefined;
+        const cloudVerified = row.verified !== false;
+        const cloudVerifiedAt = typeof row.verified_at === 'string' ? row.verified_at : undefined;
+        const cloudRefreshedAt =
+          typeof row.models_refreshed_at === 'string' ? row.models_refreshed_at : undefined;
+
+        const localHasDifferentOrMissing =
+          !localRec?.apiKey ||
+          localRec.apiKey.trim() !== cloudKey ||
+          (!localRec.verified && cloudVerified) ||
+          ((cloudModels?.length || 0) > (localRec.availableModels?.length || 0));
+
+        if (localHasDifferentOrMissing) {
+          const nextRecord: StoredProviderRecord = {
+            apiKey: cloudKey,
+            verified: cloudVerified,
+            verifiedAt: cloudVerifiedAt || localRec?.verifiedAt || new Date().toISOString(),
+            modelsRefreshedAt: cloudRefreshedAt || localRec?.modelsRefreshedAt,
+            availableModels:
+              cloudModels && cloudModels.length > 0 ? cloudModels : localRec?.availableModels,
+            quota: localRec?.quota,
+          };
+          memoryStore.set(pid, nextRecord);
+          localMap[pid] = nextRecord;
+          pulled++;
+        }
+      }
+
+      if (pulled > 0) {
+        writeStorageMap(localMap);
+        notifyKeysUpdated();
+      }
+
+      // 2. Batch push any local verified keys not yet present in cloud (eliminates N+1 upserts)
+      const nowIso = new Date().toISOString();
+      const rowsToPush: Array<{
+        user_id: string;
+        provider: CloudProviderId;
+        api_key: string;
+        verified: boolean;
+        verified_at: string | null;
+        models_refreshed_at: string | null;
+        available_models: DiscoveredModelOption[];
+        updated_at: string;
+      }> = [];
+
+      for (const pid of VALID_PROVIDER_IDS) {
+        const localRec = localMap[pid];
+        if (localRec?.apiKey?.trim() && localRec.verified && !cloudByProvider.has(pid)) {
+          rowsToPush.push({
+            user_id: user.id,
+            provider: pid,
+            api_key: localRec.apiKey,
+            verified: Boolean(localRec.verified),
+            verified_at: localRec.verifiedAt || null,
+            models_refreshed_at: localRec.modelsRefreshedAt || null,
+            available_models: Array.isArray(localRec.availableModels) ? localRec.availableModels : [],
+            updated_at: nowIso,
+          });
+        }
+      }
+
+      let pushed = 0;
+      if (rowsToPush.length > 0) {
+        const { error: batchErr } = await supabase
+          .from('user_ai_provider_keys')
+          .upsert(rowsToPush, { onConflict: 'user_id,provider' });
+        if (!batchErr) {
+          pushed = rowsToPush.length;
+        }
+      }
+
+      return { pulled, pushed };
+    } catch {
       return { pulled: 0, pushed: 0 };
     }
-
-    const localMap = readStorageMap();
-    const cloudByProvider = new Map<CloudProviderId, Record<string, unknown>>();
-    for (const row of data) {
-      const pid = String(row.provider || '') as CloudProviderId;
-      if (VALID_PROVIDER_IDS.has(pid) && typeof row.api_key === 'string' && row.api_key.trim()) {
-        cloudByProvider.set(pid, row as Record<string, unknown>);
-      }
-    }
-
-    let pulled = 0;
-    let pushed = 0;
-
-    // 1. Pull cloud keys that are missing locally or have newer/richer models
-    for (const [pid, row] of cloudByProvider.entries()) {
-      const localRec = localMap[pid];
-      const cloudKey = String(row.api_key || '').trim();
-      const cloudModels = Array.isArray(row.available_models)
-        ? (row.available_models as DiscoveredModelOption[])
-        : undefined;
-      const cloudVerified = row.verified !== false;
-      const cloudVerifiedAt = typeof row.verified_at === 'string' ? row.verified_at : undefined;
-      const cloudRefreshedAt =
-        typeof row.models_refreshed_at === 'string' ? row.models_refreshed_at : undefined;
-
-      const localHasDifferentOrMissing =
-        !localRec?.apiKey ||
-        localRec.apiKey.trim() !== cloudKey ||
-        (!localRec.verified && cloudVerified) ||
-        ((cloudModels?.length || 0) > (localRec.availableModels?.length || 0));
-
-      if (localHasDifferentOrMissing) {
-        const nextRecord: StoredProviderRecord = {
-          apiKey: cloudKey,
-          verified: cloudVerified,
-          verifiedAt: cloudVerifiedAt || localRec?.verifiedAt || new Date().toISOString(),
-          modelsRefreshedAt: cloudRefreshedAt || localRec?.modelsRefreshedAt,
-          availableModels:
-            cloudModels && cloudModels.length > 0 ? cloudModels : localRec?.availableModels,
-          quota: localRec?.quota,
-        };
-        memoryStore.set(pid, nextRecord);
-        localMap[pid] = nextRecord;
-        pulled++;
-      }
-    }
-
-    if (pulled > 0) {
-      writeStorageMap(localMap);
-      notifyKeysUpdated();
-    }
-
-    // 2. Push any local verified keys not yet present in cloud
-    for (const pid of VALID_PROVIDER_IDS) {
-      const localRec = localMap[pid];
-      if (localRec?.apiKey?.trim() && localRec.verified && !cloudByProvider.has(pid)) {
-        await upsertProviderKeyToCloud(pid, localRec);
-        pushed++;
-      }
-    }
-
-    return { pulled, pushed };
-  } catch {
-    return { pulled: 0, pushed: 0 };
-  }
+  });
 }
 
 function getOpenAICompatibleBaseUrl(
@@ -873,6 +905,16 @@ export async function callDirectBrowserAI(options: {
       provider,
       message: `API key ${provider.toUpperCase()} belum diisi.`,
       retryable: false,
+    });
+  }
+
+  const rateCheck = aiRequestRateLimiter.check(`direct:${provider}`);
+  if (!rateCheck.allowed) {
+    throw new AIProviderError({
+      code: 'QUOTA_EXCEEDED',
+      provider,
+      message: `Batas laju request AI tercapai. Tunggu ${Math.max(1, Math.ceil(rateCheck.retryAfterMs / 1000))} detik sebelum mengirim lagi.`,
+      retryable: true,
     });
   }
 

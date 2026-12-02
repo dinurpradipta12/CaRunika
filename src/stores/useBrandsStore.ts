@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { globalIdempotencyGuard } from '@/lib/infra';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import { ensureStarterSeedData } from '@/services/storage/seedData';
@@ -130,76 +131,82 @@ export const useBrandsStore = create<BrandsState>((set, get) => ({
   loading: false,
 
   loadBrands: async () => {
-    set({ loading: true });
-    await ensureStarterSeedData();
-    const activeOwnerId = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
-    const storedActiveId = readStoredActiveBrandId(activeOwnerId);
+    return globalIdempotencyGuard.dedupeInFlight('brands:load', async () => {
+      set({ loading: true });
+      await ensureStarterSeedData();
+      const activeOwnerId = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
+      const storedActiveId = readStoredActiveBrandId(activeOwnerId);
 
-    const localRows = await db.brands.orderBy('updatedAt').reverse().toArray();
-    const scopedLocal = localRows.filter((b) => isOwnedOrSharedBrand(b, activeOwnerId));
-    const mergedMap = new Map<string, Brand>(scopedLocal.map((b) => [b.id, b]));
+      const localRows = await db.brands.orderBy('updatedAt').reverse().toArray();
+      const scopedLocal = localRows.filter((b) => isOwnedOrSharedBrand(b, activeOwnerId));
+      const mergedMap = new Map<string, Brand>(scopedLocal.map((b) => [b.id, b]));
 
-    if (isSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        const { user } = await ensureAnonymousSession();
-        if (client && user) {
-          const { data, error } = await client
-            .from('brands')
-            .select('id, name, description, colors, typography, brand_voice, created_at, updated_at')
-            .eq('owner_id', user.id)
-            .order('updated_at', { ascending: false });
+      if (isSupabaseConfigured()) {
+        try {
+          const client = getSupabaseClient();
+          const { user } = await ensureAnonymousSession();
+          if (client && user) {
+            const { data, error } = await client
+              .from('brands')
+              .select('id, name, description, colors, typography, brand_voice, created_at, updated_at')
+              .eq('owner_id', user.id)
+              .order('updated_at', { ascending: false });
 
-          if (!error && Array.isArray(data)) {
-            for (const row of data as CloudBrandRow[]) {
-              const local = mergedMap.get(row.id);
-              if (!local || new Date(row.updated_at).getTime() >= new Date(local.updatedAt).getTime()) {
-                const bv = row.brand_voice || {};
-                const brand: Brand = {
-                  id: row.id,
-                  ownerId: activeOwnerId,
-                  name: row.name,
-                  description: row.description || '',
-                  logoDataUrl: local?.logoDataUrl,
-                  primaryColor: row.colors?.primary || '#1F2933',
-                  secondaryColor: row.colors?.secondary || '#F8F7F4',
-                  accentColor: row.colors?.accent || '#2F5D50',
-                  headingFont: row.typography?.headingFont || 'Playfair Display',
-                  bodyFont: row.typography?.bodyFont || 'Plus Jakarta Sans',
-                  toneOfVoice: bv.toneOfVoice || 'Calm, confident, educational',
-                  targetAudience: bv.targetAudience || 'Founders, marketers, and creators',
-                  visualGuidelines: bv.visualGuidelines || '',
-                  handle: bv.handle || undefined,
-                  niche: bv.niche || undefined,
-                  products: Array.isArray(bv.products) ? bv.products : undefined,
-                  forbiddenWords: Array.isArray(bv.forbiddenWords) ? bv.forbiddenWords : undefined,
-                  contentPillars: Array.isArray(bv.contentPillars) ? bv.contentPillars : undefined,
-                  defaultTemplateId: bv.defaultTemplateId || undefined,
-                  footerText: bv.footerText || undefined,
-                  customWritingStyle: bv.customWritingStyle || undefined,
-                  createdAt: row.created_at,
-                  updatedAt: row.updated_at,
-                };
-                mergedMap.set(brand.id, brand);
-                await db.brands.put(brand);
+            if (!error && Array.isArray(data)) {
+              const brandsToPut: Brand[] = [];
+              for (const row of data as CloudBrandRow[]) {
+                const local = mergedMap.get(row.id);
+                if (!local || new Date(row.updated_at).getTime() >= new Date(local.updatedAt).getTime()) {
+                  const bv = row.brand_voice || {};
+                  const brand: Brand = {
+                    id: row.id,
+                    ownerId: activeOwnerId,
+                    name: row.name,
+                    description: row.description || '',
+                    logoDataUrl: local?.logoDataUrl,
+                    primaryColor: row.colors?.primary || '#1F2933',
+                    secondaryColor: row.colors?.secondary || '#F8F7F4',
+                    accentColor: row.colors?.accent || '#2F5D50',
+                    headingFont: row.typography?.headingFont || 'Playfair Display',
+                    bodyFont: row.typography?.bodyFont || 'Plus Jakarta Sans',
+                    toneOfVoice: bv.toneOfVoice || 'Calm, confident, educational',
+                    targetAudience: bv.targetAudience || 'Founders, marketers, and creators',
+                    visualGuidelines: bv.visualGuidelines || '',
+                    handle: bv.handle || undefined,
+                    niche: bv.niche || undefined,
+                    products: Array.isArray(bv.products) ? bv.products : undefined,
+                    forbiddenWords: Array.isArray(bv.forbiddenWords) ? bv.forbiddenWords : undefined,
+                    contentPillars: Array.isArray(bv.contentPillars) ? bv.contentPillars : undefined,
+                    defaultTemplateId: bv.defaultTemplateId || undefined,
+                    footerText: bv.footerText || undefined,
+                    customWritingStyle: bv.customWritingStyle || undefined,
+                    createdAt: row.created_at,
+                    updatedAt: row.updated_at,
+                  };
+                  mergedMap.set(brand.id, brand);
+                  brandsToPut.push(brand);
+                }
+              }
+              if (brandsToPut.length > 0) {
+                await db.brands.bulkPut(brandsToPut);
               }
             }
           }
+        } catch {
+          // Fallback cleanly to local list
         }
-      } catch {
-        // Fallback cleanly to local list
       }
-    }
 
-    const list = Array.from(mergedMap.values()).sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-    );
-    const validActiveId =
-      storedActiveId && list.some((b) => b.id === storedActiveId) ? storedActiveId : null;
-    if (storedActiveId && !validActiveId) {
-      writeStoredActiveBrandId(activeOwnerId, null);
-    }
-    set({ brands: list, activeBrandId: validActiveId, loading: false });
+      const list = Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+      );
+      const validActiveId =
+        storedActiveId && list.some((b) => b.id === storedActiveId) ? storedActiveId : null;
+      if (storedActiveId && !validActiveId) {
+        writeStoredActiveBrandId(activeOwnerId, null);
+      }
+      set({ brands: list, activeBrandId: validActiveId, loading: false });
+    });
   },
 
   setActiveBrandId: (id) => {

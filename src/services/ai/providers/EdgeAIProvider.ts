@@ -1,5 +1,10 @@
 import { validateCanonicalCarousel } from '@/schemas/carouselSchema';
 import {
+  IdempotencyGuard,
+  aiRequestRateLimiter,
+  csrfSecurityGuard,
+} from '@/lib/infra';
+import {
   callDirectBrowserAI,
   DEFAULT_GEMINI_MODEL,
   getStoredProviderKey,
@@ -95,10 +100,29 @@ export class EdgeAIProvider implements AIProvider {
       });
     }
 
+    const isHealthCheck = body.action === 'health-check';
+    if (!isHealthCheck) {
+      const rate = aiRequestRateLimiter.check(`edge:${this.id}:${functionName}`);
+      if (!rate.allowed) {
+        throw new AIProviderError({
+          code: 'QUOTA_EXCEEDED',
+          provider: this.id,
+          message: `Batas laju request AI ke ${this.label} tercapai. Tunggu ${Math.max(1, Math.ceil(rate.retryAfterMs / 1000))} detik.`,
+          retryable: true,
+        });
+      }
+    }
+
+    const headers = csrfSecurityGuard.buildProtectedHeaders({
+      idempotencyKey: isHealthCheck
+        ? undefined
+        : IdempotencyGuard.generateRequestKey('edge'),
+    });
+
     let responseData: unknown;
     let invokeError: { message?: string; context?: { status?: number } } | null = null;
     try {
-      const res = await client.functions.invoke(functionName, { body });
+      const res = await client.functions.invoke(functionName, { body, headers });
       responseData = res.data;
       invokeError = (res.error as { message?: string; context?: { status?: number } } | null) ?? null;
     } catch (err) {

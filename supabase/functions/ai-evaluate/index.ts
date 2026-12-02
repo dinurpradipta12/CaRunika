@@ -1,10 +1,14 @@
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { guardEdgeRequest } from '../_shared/edgeSecurity.ts';
 import { callAIProvider, type ProviderName } from '../_shared/providers.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
+
+  const guard = guardEdgeRequest(req, { scope: 'ai-evaluate', maxPerMinute: 30 });
+  if (guard.blockedResponse) return guard.blockedResponse;
 
   try {
     const body = await req.json();
@@ -35,7 +39,9 @@ ${JSON.stringify(body.carousel)}`;
     }
 
     const cleaned = (res.text || '').replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
-    return jsonResponse(JSON.parse(cleaned));
+    const parsed = JSON.parse(cleaned);
+    guard.saveIdempotentResult(200, parsed);
+    return jsonResponse(parsed);
   } catch (err) {
     return jsonResponse(
       { error: err instanceof Error ? err.message : 'Evaluation failed', code: 'REQUEST_FAILED' },

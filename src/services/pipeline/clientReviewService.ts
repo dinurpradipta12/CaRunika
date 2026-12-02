@@ -237,6 +237,9 @@ export async function listOwnerReviewLinks(brandId?: string | null): Promise<
           .limit(60);
 
         if (Array.isArray(remoteLinks)) {
+          const linksToPut: ClientReviewLinkRecord[] = [];
+          const commentsToPut: ClientReviewCommentRecord[] = [];
+
           for (const row of remoteLinks) {
             const localExisting = linkMap.get(row.id);
             if (
@@ -266,7 +269,7 @@ export async function listOwnerReviewLinks(brandId?: string | null): Promise<
                 syncStatus: 'synced',
               };
               linkMap.set(rec.id, rec);
-              await db.clientReviewLinks.put(rec);
+              linksToPut.push(rec);
             }
           }
 
@@ -291,7 +294,7 @@ export async function listOwnerReviewLinks(brandId?: string | null): Promise<
                   isResolved: Boolean(rc.is_resolved),
                   createdAt: rc.created_at,
                 };
-                await db.clientReviewComments.put(cRec);
+                commentsToPut.push(cRec);
                 const list = commentsByLink.get(cRec.reviewLinkId) || [];
                 const idx = list.findIndex((x) => x.id === cRec.id);
                 if (idx >= 0) list[idx] = cRec;
@@ -299,6 +302,17 @@ export async function listOwnerReviewLinks(brandId?: string | null): Promise<
                 commentsByLink.set(cRec.reviewLinkId, list);
               }
             }
+          }
+
+          if (linksToPut.length > 0 || commentsToPut.length > 0) {
+            await db.transaction(
+              'rw',
+              [db.clientReviewLinks, db.clientReviewComments],
+              async () => {
+                if (linksToPut.length > 0) await db.clientReviewLinks.bulkPut(linksToPut);
+                if (commentsToPut.length > 0) await db.clientReviewComments.bulkPut(commentsToPut);
+              }
+            );
           }
         }
       }
@@ -506,23 +520,34 @@ export async function submitPublicReviewFeedback(input: {
         ? 'changes_requested'
         : localLink.reviewStatus;
 
-  await db.clientReviewComments.put(commentRecord);
-  await db.clientReviewLinks.put({
-    ...localLink,
-    reviewStatus: nextStatus,
-    lastReviewedAt: now,
-    updatedAt: now,
-  });
-
-  // Automatically sync local project pipeline stage if owned locally
   const localProject = await db.projects.get(localLink.projectId);
-  if (localProject && (input.decision === 'approved' || input.decision === 'changes_requested')) {
-    await db.projects.put({
-      ...localProject,
-      pipelineStage: input.decision === 'approved' ? 'approved' : 'revision',
-      status: input.decision === 'approved' ? 'ready' : 'in-progress',
-      updatedAt: now,
-    });
+  const shouldSyncProjectStage = Boolean(
+    localProject && (input.decision === 'approved' || input.decision === 'changes_requested')
+  );
+
+  await db.transaction(
+    'rw',
+    [db.clientReviewComments, db.clientReviewLinks, db.projects],
+    async () => {
+      await db.clientReviewComments.put(commentRecord);
+      await db.clientReviewLinks.put({
+        ...localLink,
+        reviewStatus: nextStatus,
+        lastReviewedAt: now,
+        updatedAt: now,
+      });
+      if (localProject && shouldSyncProjectStage) {
+        await db.projects.put({
+          ...localProject,
+          pipelineStage: input.decision === 'approved' ? 'approved' : 'revision',
+          status: input.decision === 'approved' ? 'ready' : 'in-progress',
+          updatedAt: now,
+        });
+      }
+    }
+  );
+
+  if (shouldSyncProjectStage) {
     await useProjectsStore.getState().loadProjects();
   }
 
