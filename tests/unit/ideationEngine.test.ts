@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   attachSubIdeasToTree,
+  buildDrillDownSpecificPrompt,
   buildLineagePromptForScript,
+  buildSpecificExpansionPrompt,
   completeMissingIdeationBranches,
   computeIdeationAudit,
   exportIdeationTreeToCsv,
@@ -291,5 +293,89 @@ Catatan Audit Jumlah Ide:
     expect(firstIdea?.idea.title).toBe('3 Indikator Awal yang Menentukan Reach');
     const sixthIdea = resolveLineageForIdea(completed, 'IDE-0006');
     expect(sixthIdea?.idea.title).toBe('Menemukan 10 Ide Konten dari 1 Produk');
+  });
+
+  it('preserves USP, audience, few-shot anchors, and contextual fallbacks across deeper ideation expansion', () => {
+    const animeRaw = `<ideation_json>
+{
+  "planId": "PLAN-ANIME-01",
+  "mainNiche": "Edukasi Social Media Strategy",
+  "products": [
+    {"id": "P-01", "name": "Kelas Content System", "confirmed": true},
+    {"id": "P-02", "name": "Audit Akun 1-on-1", "confirmed": true},
+    {"id": "P-03", "name": "Template Hook Notion", "confirmed": true}
+  ],
+  "specificNiche": "Kreator & UMKM yang ingin belajar strategi sosmed dengan analogi anime shonen agar mudah paham",
+  "audience": "Kreator pemula & pecinta anime usia 18-30",
+  "brandObjective": "Trust & Pendaftaran Kelas",
+  "targetCounts": {"pillarsPerValue": 3, "genericsPerPillar": 3, "specificsPerGeneric": 4},
+  "values": [
+    {
+      "id": "V-01",
+      "name": "Edukasi",
+      "percentage": 50,
+      "pillars": [
+        {
+          "id": "PIL-001",
+          "name": "Fondasi Funnel & Hook",
+          "problemDomain": "Konten sepi view karena pembukaan lemah",
+          "generics": [
+            {
+              "id": "G1-001",
+              "name": "Strategi Retention 3 Detik Awal",
+              "specificIdeas": [
+                {
+                  "id": "IDE-0001",
+                  "title": "Hukum 3 Detik Pertama ala Gear 5 Luffy saat Buka Reels",
+                  "specificQuestion": "Kenapa opening yang langsung memecah pola menaikkan retention?",
+                  "angle": "Analogi Gear 5 One Piece",
+                  "keyMessage": "Hook visual + ketegangan di detik 0-3 mengunci perhatian penonton.",
+                  "primaryFunnel": "TOFU",
+                  "cta": "Save sebelum bikin Reels."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+</ideation_json>`;
+
+    const extracted = extractIdeationTreeFromReply(animeRaw);
+    expect(extracted.ideationTree).not.toBeNull();
+    const tree = extracted.ideationTree!;
+
+    const expansionPrompt = buildSpecificExpansionPrompt(
+      tree,
+      tree.values[0],
+      tree.values[0].pillars[0],
+      4,
+      'USP aku adalah edukasi socmed pakai analogi anime Naruto & One Piece'
+    );
+    expect(expansionPrompt).toContain('Kreator pemula & pecinta anime usia 18-30');
+    expect(expansionPrompt).toContain('Konten sepi view karena pembukaan lemah');
+    expect(expansionPrompt).toContain('analogi anime Naruto & One Piece');
+    expect(expansionPrompt).toContain('Hukum 3 Detik Pertama ala Gear 5 Luffy saat Buka Reels');
+    expect(expansionPrompt).toContain('ATURAN KETAT ANTI-DRIFT');
+
+    const lineage = resolveLineageForIdea(tree, 'IDE-0001')!;
+    const drillPrompt = buildDrillDownSpecificPrompt(
+      lineage,
+      4,
+      'Tetap pakai metafora jurus anime'
+    );
+    expect(drillPrompt).toContain('Analogi Gear 5 One Piece');
+    expect(drillPrompt).toContain('Tetap pakai metafora jurus anime');
+    expect(drillPrompt).toContain('DILARANG melebar menjadi tips generik');
+
+    const completed = completeMissingIdeationBranches(tree, { fillFallbackSpecifics: true });
+    const firstGenIdeas = completed.values[0].pillars[0].generics[0].specificIdeas;
+    expect(firstGenIdeas).toHaveLength(4);
+    for (const item of firstGenIdeas.slice(1)) {
+      expect(item.title).toContain('Strategi Retention 3 Detik Awal');
+      expect(item.title.toLowerCase()).toContain('analogi anime shonen');
+    }
   });
 });

@@ -2755,13 +2755,19 @@ export default function CreateHubPage() {
                       )
                     );
                     try {
+                      const briefContext = fullTurns
+                        .filter((t) => t.role === 'user')
+                        .map((t) => t.content)
+                        .join(' | ')
+                        .slice(0, 600);
                       for (const item of newUnderFilled) {
                         if (activeTurnTokenRef.current !== turnToken) return;
                         const expandPrompt = buildSpecificExpansionPrompt(
                           nextTree,
                           item.value,
                           item.pillar,
-                          nextTree.targetCounts.specificsPerGeneric
+                          nextTree.targetCounts.specificsPerGeneric,
+                          briefContext
                         );
                         const expandReply = await provider.chat(
                           [{ role: 'user', content: expandPrompt }],
@@ -2901,13 +2907,19 @@ export default function CreateHubPage() {
                     )
                   );
                   try {
+                    const briefContext = fullTurns
+                      .filter((t) => t.role === 'user')
+                      .map((t) => t.content)
+                      .join(' | ')
+                      .slice(0, 600);
                     for (const item of underFilledPillars) {
                       if (activeTurnTokenRef.current !== turnToken) return;
                       const expandPrompt = buildSpecificExpansionPrompt(
                         nextTree,
                         item.value,
                         item.pillar,
-                        nextTree.targetCounts.specificsPerGeneric
+                        nextTree.targetCounts.specificsPerGeneric,
+                        briefContext
                       );
                       const expandReply = await provider.chat(
                         [{ role: 'user', content: expandPrompt }],
@@ -3510,7 +3522,13 @@ export default function CreateHubPage() {
               roleId: activeRoleId,
               activeBrand,
             });
-            const drillPrompt = buildDrillDownSpecificPrompt(lineage, 4);
+            const briefContext = messages
+              .filter((m): m is Extract<AssistantMessage, { role: 'user' }> => m.role === 'user')
+              .slice(0, 4)
+              .map((m) => m.text)
+              .join(' | ')
+              .slice(0, 500);
+            const drillPrompt = buildDrillDownSpecificPrompt(lineage, 4, briefContext);
             const rawReply = await provider.chat(
               [{ role: 'user', content: drillPrompt }],
               ideationPrompt,

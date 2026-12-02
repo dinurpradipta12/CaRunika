@@ -111,9 +111,14 @@ export function buildIdeationSystemPrompt(options: {
     ``,
     `ATURAN KETAT BRIEF & ANTI-HALUSINASI:`,
     `1) DILARANG mengarang nama produk/jasa ke-3 bila user baru memberi 1-2 produk. Minta user menyebut produk/lini/offer nyata atau konfirmasi jika ingin memakai kurang dari 3.`,
-    `2) Niche Spesifik wajib berformat jelas: [siapa audiens] yang [kebutuhan/masalah] pada [situasi], dengan [pembeda penawaran].`,
+    `2) Niche Spesifik wajib berformat jelas: [siapa audiens] yang [kebutuhan/masalah] pada [situasi], dengan [pembeda/USP/analogi unik].`,
     `3) Content Value (mis. Edukasi, Entertainment, Inspirasi, Promosi/Otoritas) TIDAK BOLEH disamakan kaku dengan funnel (jangan otomatis Entertainment=TOFU atau Promosi=BOFU). Tentukan fungsi TOFU/MOFU/BOFU/Retention tiap ide secara masuk akal.`,
     `4) Setiap Specific Idea wajib lulus 6 pertanyaan spesifik: audiens jelas, situasi nyata, pertanyaan/keputusan sempit (dapat dijawab dalam 1 konten), tension/angle, pesan inti, dan CTA/produk terkait. Dilarang menduplikasi ide yang sama dengan beda judul saja.`,
+    ``,
+    `ATURAN WARISAN USP & RANTAI TOPIK (ANTI-DRIFT / ANTI-GENERIK):`,
+    `- WAJIB menuliskan pembeda, angle khas, atau analogi/metafora unik milik user (mis. analogi anime, studi kasus spesifik, POV tertentu dari brief) secara EKSPLISIT di dalam field "specificNiche" agar seluruh cabang turunan mewarisi USP yang sama.`,
+    `- RANTAI INHERITANCE KETAT (Value -> Pillar -> Generic -> Specific): setiap level ke bawah TIDAK BOLEH melebar menjadi topik media sosial/bisnis umum. Setiap Generic harus merupakan sub-tema langsung dari Pillar induknya; setiap Specific Idea harus mempersempit Generic induknya menjadi SATU skenario/analogi/kasus nyata YANG TETAP MEMBAWA USP/analogi user.`,
+    `- DILARANG KERAS menulis judul klise atau textbook generik di cabang tengah/bawah (seperti "Tips Konsisten Posting", "Cara Meningkatkan Engagement", "Kesalahan Umum Pemula") jika tidak dikunci ketat dengan USP/analogi khas akun dan konteks sempit Generic induknya.`,
     ``,
     `ALUR PERCAKAPAN BRIEF INTERAKTIF (<clarify_form>):`,
     `- Jika user baru menyampaikan topik awal atau belum memberikan (a) Niche Utama + 3 Produk Nyata, (b) Audiens + Situasi/Pain Point + Brand Objective, atau (c) Pilihan jumlah cabang (3-5 Pillar x 3-5 Generic x 3-5 Specific) & Channel:`,
@@ -449,24 +454,69 @@ export function extractIdeationTreeFromReply(rawReply: string): {
   };
 }
 
+function collectFewShotSpecificAnchors(tree: ContentIdeationTree, maxItems = 4): string[] {
+  const anchors: string[] = [];
+  for (const val of tree.values) {
+    for (const pil of val.pillars) {
+      for (const gen of pil.generics) {
+        for (const sp of gen.specificIdeas) {
+          if (!sp.title || sp.title.startsWith('Ide IDE-')) continue;
+          const angleNote = sp.angle ? ` [Angle: ${sp.angle}]` : '';
+          anchors.push(`- (${pil.name} -> ${gen.name}) "${sp.title}"${angleNote}`);
+          if (anchors.length >= maxItems) return anchors;
+        }
+      }
+    }
+  }
+  return anchors;
+}
+
 export function buildSpecificExpansionPrompt(
   tree: ContentIdeationTree,
   value: IdeationContentValue,
   pillar: IdeationPillar,
-  specificsPerGeneric: number
+  specificsPerGeneric: number,
+  userBriefContext?: string
 ): string {
   const genericSummary = pillar.generics
-    .map((g) => `- ${g.id} ("${g.name}"): saat ini punya ${g.specificIdeas.length} ide`)
+    .map((g) => {
+      const existingTitles = g.specificIdeas
+        .map((s) => `"${s.title}"`)
+        .slice(0, 4)
+        .join(', ');
+      return `- ${g.id} ("${g.name}"): saat ini punya ${g.specificIdeas.length}/${specificsPerGeneric} ide${
+        existingTitles ? ` (sudah ada: ${existingTitles})` : ''
+      }`;
+    })
     .join('\n');
+
+  const fewShotAnchors = collectFewShotSpecificAnchors(tree, 4);
+  const briefSnippet = userBriefContext?.trim() ? userBriefContext.trim().slice(0, 600) : '';
 
   return [
     `Lanjutkan pengisian SPECIFIC CONTENT untuk plan "${tree.planId}" (JANGAN ulangi ide yang sudah ada).`,
-    `Konteks: Niche Utama="${tree.mainNiche}", Niche Spesifik="${tree.specificNiche}", Objective="${tree.brandObjective}", Value="${value.name}" (${value.percentage}%), Pillar ${pillar.id}="${pillar.name}".`,
-    `Produk nyata: ${tree.products.map((p) => `${p.id}: ${p.name}`).join(', ')}.`,
-    `Untuk SETIAP generic di bawah ini, pastikan memiliki tepat ${specificsPerGeneric} specificIdeas yang UNIK, sempit, konkret, dan tidak duplikat semantik:`,
+    `KONTEKS RANTAI & USP WAJIB (JANGAN DILUPAKAN):`,
+    `- Niche Utama: "${tree.mainNiche}"`,
+    `- Niche Spesifik & USP Wajib: "${tree.specificNiche || tree.mainNiche}"`,
+    tree.audience ? `- Audiens Target: "${tree.audience}"` : '',
+    `- Brand Objective: "${tree.brandObjective}"`,
+    briefSnippet ? `- Ringkasan Brief & USP Asli User: "${briefSnippet}"` : '',
+    `- Content Value: "${value.name}" (${value.percentage}%)${value.rationale ? ` — ${value.rationale}` : ''}`,
+    `- Content Pillar ${pillar.id}: "${pillar.name}"${pillar.problemDomain ? ` (Problem Domain: ${pillar.problemDomain})` : ''}`,
+    `- Produk Nyata: ${tree.products.map((p) => `${p.id}: ${p.name}`).join(', ')}.`,
+    fewShotAnchors.length > 0
+      ? `\nCONTOH GAYA & USP DARI CABANG ATAS YANG WAJIB DIIKUTI (FEW-SHOT ANCHOR):\n${fewShotAnchors.join('\n')}`
+      : '',
+    ``,
+    `ATURAN KETAT ANTI-DRIFT & ANTI-GENERIK:`,
+    `1) SETIAP specificIdea WAJIB tetap 100% berada di dalam lingkup Generic induknya DAN Pillar "${pillar.name}", serta WAJIB mewarisi USP/pembeda/analogi khas dari "Niche Spesifik & USP Wajib" dan Brief User (jangan melenceng menjadi tips umum tanpa ciri khas/analogi akun).`,
+    `2) Persempit setiap ide ke SATU skenario, karakter/analogi konkret, studi kasus, atau keputusan nyata bagi audiens — JANGAN pakai judul template generik seperti "Tips X", "Cara Meningkatkan Y", atau "Kesalahan Umum Pemula" yang mengabaikan USP.`,
+    `3) Field "angle" dan "specificQuestion" harus menunjukkan kaitan langsung ke Generic induk + USP/analogi user.`,
+    ``,
+    `Untuk SETIAP generic di bawah ini, lengkapi agar totalnya tepat ${specificsPerGeneric} specificIdeas yang UNIK, sempit, tajam, dan konsisten dengan USP di atas:`,
     genericSummary,
     ``,
-    `Kembalikan HANYA SATU blok JSON berikut:`,
+    `Kembalikan HANYA SATU blok JSON berikut (cukup kirim ide BARU yang melengkapi kekurangan setiap generic):`,
     `\`\`\`json`,
     `{`,
     `  "pillarId": "${pillar.id}",`,
@@ -480,7 +530,9 @@ export function buildSpecificExpansionPrompt(
     `  ]`,
     `}`,
     `\`\`\``,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 interface ExpandedGenericsPayload {
@@ -1184,39 +1236,112 @@ export function completeMissingIdeationBranches(
   let nextGen = maxGenSeq + 1;
   let nextIdea = maxIdeaSeq + 1;
 
-  // Flat pool of baseline specifics so even extra custom AI pillars can top up cleanly
-  const baselinePool: IdeationSpecificIdea[] = baseline.values.flatMap((v) =>
-    v.pillars.flatMap((p) => p.generics.flatMap((g) => g.specificIdeas))
-  );
+  const extractUspAnchor = (): string => {
+    const src = (tree.specificNiche || '').trim();
+    if (!src) return tree.mainNiche;
+    const withCue = src.match(/(?:dengan|pakai|menggunakan|lewat|ala)\s+([^.,;]+)/i)?.[1]?.trim();
+    if (withCue && withCue.length >= 6) return withCue;
+    return src.length > 72 ? `${src.slice(0, 69)}...` : src;
+  };
 
-  const pickNextFallbackSpecific = (
-    preferredSource: IdeationSpecificIdea[],
-    valueId: string,
-    pillarId: string,
-    genericId: string
-  ): IdeationSpecificIdea | null => {
-    const candidates = [...preferredSource, ...baselinePool];
-    for (const item of candidates) {
-      const norm = item.title.trim().toLowerCase();
+  const uspAnchor = extractUspAnchor();
+  const buildContextualFallbackSpecific = (
+    value: IdeationContentValue,
+    pillar: IdeationPillar,
+    generic: IdeationGeneric,
+    slotIdx: number
+  ): IdeationSpecificIdea => {
+    const genName = generic.name.trim();
+    const pilName = pillar.name.trim();
+    const aud = (tree.audience || 'audiens target').trim();
+    const primaryProd = tree.products[slotIdx % Math.max(1, tree.products.length)];
+    const funnels: IdeationFunnelStage[] = ['TOFU', 'MOFU', 'MOFU', 'BOFU', 'TOFU'];
+    const funnel = funnels[slotIdx % funnels.length];
+
+    const slotVariants: Array<{
+      title: string;
+      question: string;
+      angle: string;
+      keyMessage: string;
+      cta: string;
+    }> = [
+      {
+        title: `Bedah ${genName} (${uspAnchor}): Kesalahan Eksekusi Paling Sering di ${pilName}`,
+        question: `Kesalahan spesifik apa di topik "${genName}" yang paling menghambat ${aud} saat praktik?`,
+        angle: `Diagnostic Breakdown x ${uspAnchor}`,
+        keyMessage: `Fokus membedah jebakan paling fatal di "${genName}" dengan pendekatan ${uspAnchor} agar langsung terasa bedanya di ${pilName}.`,
+        cta: 'Save checklist ini sebelum eksekusi konten berikutnya.',
+      },
+      {
+        title: `Studi Kasus ${genName}: Menerapkan ${uspAnchor} dari Nol ke Konversi Nyata`,
+        question: `Bagaimana contoh langkah nyata "${genName}" memakai pendekatan ${uspAnchor} tanpa terasa kaku?`,
+        angle: `Case Study x ${uspAnchor}`,
+        keyMessage: `Tunjukkan skenario sebelum-sesudah "${genName}" agar ${aud} paham cara menerjemahkan konsep ${pilName} jadi konten tajam.`,
+        cta: primaryProd ? `DM untuk bedah atau akses ${primaryProd.name}.` : 'Komen pendapatmu di kolom komentar.',
+      },
+      {
+        title: `Framework 3 Langkah ${genName} ala ${uspAnchor} untuk ${aud}`,
+        question: `Urutan langkah paling sederhana apa agar "${genName}" konsisten relevan bagi ${aud}?`,
+        angle: `Step-by-Step Framework x ${uspAnchor}`,
+        keyMessage: `Pecah "${genName}" menjadi 3 keputusan praktis dalam koridor ${pilName} agar ${aud} bisa langsung mempraktikkan hari ini.`,
+        cta: 'Bagikan ke tim atau teman yang butuh kerangka ini.',
+      },
+      {
+        title: `Simulasi Skenario ${genName}: Saat Kondisi Stuck di ${pilName} dengan ${uspAnchor}`,
+        question: `Apa yang harus dilakukan ${aud} saat strategi "${genName}" mentok di tengah jalan?`,
+        angle: `Troubleshooting Scenario x ${uspAnchor}`,
+        keyMessage: `Berikan diagnosa cepat dan solusi taktis untuk memulihkan performa "${genName}" sambil tetap menjaga ciri khas ${uspAnchor}.`,
+        cta: primaryProd ? `Cek detail ${primaryProd.name} lewat link profil.` : 'Simpan agar mudah dicari saat butuh.',
+      },
+      {
+        title: `Audit Cepat ${genName}: Checklist Kualitas Sebelum Publish (${uspAnchor})`,
+        question: `Indikator apa yang memastikan konten "${genName}" sudah kuat sebelum diposting?`,
+        angle: `Pre-Publish Audit x ${uspAnchor}`,
+        keyMessage: `Checklist keputusan final agar setiap eksekusi "${genName}" selalu sejalan dengan ${value.name} dan ${tree.brandObjective}.`,
+        cta: 'Save & centang poinnya sebelum upload.',
+      },
+    ];
+
+    let attempt = slotIdx;
+    while (attempt < slotIdx + 24) {
+      const variant = slotVariants[attempt % slotVariants.length];
+      const suffix = attempt >= slotVariants.length ? ` (Bagian ${Math.floor(attempt / slotVariants.length) + 1})` : '';
+      const candidateTitle = `${variant.title}${suffix}`;
+      const norm = candidateTitle.toLowerCase();
       if (!usedTitles.has(norm)) {
         usedTitles.add(norm);
         return {
-          ...item,
           id: `IDE-${String(nextIdea++).padStart(4, '0')}`,
-          valueId,
-          pillarId,
-          genericId,
-          productIds:
-            item.productIds.length > 0
-              ? item.productIds
-              : tree.products[0]
-                ? [tree.products[0].id]
-                : [],
+          valueId: value.id,
+          pillarId: pillar.id,
+          genericId: generic.id,
+          title: candidateTitle,
+          specificQuestion: variant.question,
+          angle: variant.angle,
+          keyMessage: variant.keyMessage,
+          primaryFunnel: funnel,
+          cta: variant.cta,
+          productIds: primaryProd ? [primaryProd.id] : [],
           status: 'ready',
         };
       }
+      attempt++;
     }
-    return null;
+
+    return {
+      id: `IDE-${String(nextIdea++).padStart(4, '0')}`,
+      valueId: value.id,
+      pillarId: pillar.id,
+      genericId: generic.id,
+      title: `${genName}: Skenario Lanjutan #${nextIdea} (${uspAnchor})`,
+      specificQuestion: `Langkah konkret lanjutan apa di topik ${genName} untuk ${aud}?`,
+      angle: `Targeted Extension x ${uspAnchor}`,
+      keyMessage: `Memperdalam eksekusi ${genName} di dalam pilar ${pilName}.`,
+      primaryFunnel: funnel,
+      cta: 'Save untuk referensi.',
+      productIds: primaryProd ? [primaryProd.id] : [],
+      status: 'ready',
+    };
   };
 
   const completedValues: IdeationContentValue[] = [];
@@ -1241,57 +1366,60 @@ export function completeMissingIdeationBranches(
         ) || baseVal.pillars[pIdx % baseVal.pillars.length];
 
       const usedGenericNames = new Set(pil.generics.map((g) => g.name.trim().toLowerCase()));
-      const completedGenerics: IdeationGeneric[] = pil.generics.map((gen, gIdx) => {
-        const baseGen =
-          basePil.generics.find(
-            (bg) => bg.name.trim().toLowerCase() === gen.name.trim().toLowerCase()
-          ) || basePil.generics[gIdx % basePil.generics.length];
-
+      const completedGenerics: IdeationGeneric[] = pil.generics.map((gen) => {
         if (!fillSpecifics || gen.specificIdeas.length >= specificsPerGeneric) {
           return gen;
         }
 
         const toppedUp = [...gen.specificIdeas];
         while (toppedUp.length < specificsPerGeneric) {
-          const picked = pickNextFallbackSpecific(
-            baseGen.specificIdeas,
-            existingVal.id,
-            pil.id,
-            gen.id
+          toppedUp.push(
+            buildContextualFallbackSpecific(existingVal, pil, gen, toppedUp.length)
           );
-          if (!picked) break;
-          toppedUp.push(picked);
         }
         return { ...gen, specificIdeas: toppedUp };
       });
 
-      for (const baseGen of basePil.generics) {
-        if (completedGenerics.length >= genericsPerPillar) break;
-        if (usedGenericNames.has(baseGen.name.trim().toLowerCase())) continue;
-        usedGenericNames.add(baseGen.name.trim().toLowerCase());
+      const contextualGenericAngles = [
+        `Strategi Inti ${pil.name}`,
+        `Bedah Kasus & Analogi ${pil.name}`,
+        `Eksekusi Praktis ${pil.name}`,
+        `Kesalahan Kritis di ${pil.name}`,
+        `Optimasi Hasil ${pil.name}`,
+      ];
+      let angleIdx = 0;
+      while (completedGenerics.length < genericsPerPillar) {
+        const candidateName =
+          angleIdx < contextualGenericAngles.length
+            ? contextualGenericAngles[angleIdx]
+            : `${pil.name} — Sub-Tema ${angleIdx + 1}`;
+        angleIdx++;
+        if (usedGenericNames.has(candidateName.trim().toLowerCase())) continue;
+        usedGenericNames.add(candidateName.trim().toLowerCase());
         const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
-        const specs: IdeationSpecificIdea[] = [];
-        if (fillSpecifics) {
-          while (specs.length < specificsPerGeneric) {
-            const picked = pickNextFallbackSpecific(
-              baseGen.specificIdeas,
-              existingVal.id,
-              pil.id,
-              newGenId
-            );
-            if (!picked) break;
-            specs.push(picked);
-          }
-        }
-        completedGenerics.push({
+        const newGen: IdeationGeneric = {
           id: newGenId,
           pillarId: pil.id,
           valueId: existingVal.id,
-          name: baseGen.name,
-          specificIdeas: specs,
-        });
+          name: candidateName,
+          specificIdeas: [],
+        };
+        if (fillSpecifics) {
+          while (newGen.specificIdeas.length < specificsPerGeneric) {
+            newGen.specificIdeas.push(
+              buildContextualFallbackSpecific(
+                existingVal,
+                pil,
+                newGen,
+                newGen.specificIdeas.length
+              )
+            );
+          }
+        }
+        completedGenerics.push(newGen);
       }
 
+      void basePil;
       return { ...pil, generics: completedGenerics };
     });
 
@@ -1300,38 +1428,40 @@ export function completeMissingIdeationBranches(
       if (usedPillarNames.has(basePil.name.trim().toLowerCase())) continue;
       usedPillarNames.add(basePil.name.trim().toLowerCase());
       const newPilId = `PIL-${String(nextPil++).padStart(3, '0')}`;
-      const generics: IdeationGeneric[] = [];
-      for (const baseGen of basePil.generics) {
-        if (generics.length >= genericsPerPillar) break;
-        const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
-        const specs: IdeationSpecificIdea[] = [];
-        if (fillSpecifics) {
-          while (specs.length < specificsPerGeneric) {
-            const picked = pickNextFallbackSpecific(
-              baseGen.specificIdeas,
-              existingVal.id,
-              newPilId,
-              newGenId
-            );
-            if (!picked) break;
-            specs.push(picked);
-          }
-        }
-        generics.push({
-          id: newGenId,
-          pillarId: newPilId,
-          valueId: existingVal.id,
-          name: baseGen.name,
-          specificIdeas: specs,
-        });
-      }
-      completedPillars.push({
+      const newPilShell: IdeationPillar = {
         id: newPilId,
         valueId: existingVal.id,
         name: basePil.name,
         problemDomain: basePil.problemDomain,
-        generics,
-      });
+        generics: [],
+      };
+      const generics: IdeationGeneric[] = [];
+      for (const baseGen of basePil.generics) {
+        if (generics.length >= genericsPerPillar) break;
+        const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
+        const genShell: IdeationGeneric = {
+          id: newGenId,
+          pillarId: newPilId,
+          valueId: existingVal.id,
+          name: baseGen.name,
+          specificIdeas: [],
+        };
+        if (fillSpecifics) {
+          while (genShell.specificIdeas.length < specificsPerGeneric) {
+            genShell.specificIdeas.push(
+              buildContextualFallbackSpecific(
+                existingVal,
+                newPilShell,
+                genShell,
+                genShell.specificIdeas.length
+              )
+            );
+          }
+        }
+        generics.push(genShell);
+      }
+      newPilShell.generics = generics;
+      completedPillars.push(newPilShell);
     }
 
     completedValues.push({ ...existingVal, pillars: completedPillars });
@@ -1343,48 +1473,52 @@ export function completeMissingIdeationBranches(
     if (usedValueNames.has(baseVal.name.trim().toLowerCase())) continue;
     usedValueNames.add(baseVal.name.trim().toLowerCase());
     const newValId = `V-${String(nextValNum++).padStart(2, '0')}`;
+    const newValShell: IdeationContentValue = {
+      ...baseVal,
+      id: newValId,
+      pillars: [],
+    };
     const pillars: IdeationPillar[] = [];
     for (const basePil of baseVal.pillars) {
       if (pillars.length >= pillarsPerValue) break;
       const newPilId = `PIL-${String(nextPil++).padStart(3, '0')}`;
-      const generics: IdeationGeneric[] = [];
-      for (const baseGen of basePil.generics) {
-        if (generics.length >= genericsPerPillar) break;
-        const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
-        const specs: IdeationSpecificIdea[] = [];
-        if (fillSpecifics) {
-          while (specs.length < specificsPerGeneric) {
-            const picked = pickNextFallbackSpecific(
-              baseGen.specificIdeas,
-              newValId,
-              newPilId,
-              newGenId
-            );
-            if (!picked) break;
-            specs.push(picked);
-          }
-        }
-        generics.push({
-          id: newGenId,
-          pillarId: newPilId,
-          valueId: newValId,
-          name: baseGen.name,
-          specificIdeas: specs,
-        });
-      }
-      pillars.push({
+      const newPilShell: IdeationPillar = {
         id: newPilId,
         valueId: newValId,
         name: basePil.name,
         problemDomain: basePil.problemDomain,
-        generics,
-      });
+        generics: [],
+      };
+      const generics: IdeationGeneric[] = [];
+      for (const baseGen of basePil.generics) {
+        if (generics.length >= genericsPerPillar) break;
+        const newGenId = `G1-${String(nextGen++).padStart(3, '0')}`;
+        const genShell: IdeationGeneric = {
+          id: newGenId,
+          pillarId: newPilId,
+          valueId: newValId,
+          name: baseGen.name,
+          specificIdeas: [],
+        };
+        if (fillSpecifics) {
+          while (genShell.specificIdeas.length < specificsPerGeneric) {
+            genShell.specificIdeas.push(
+              buildContextualFallbackSpecific(
+                newValShell,
+                newPilShell,
+                genShell,
+                genShell.specificIdeas.length
+              )
+            );
+          }
+        }
+        generics.push(genShell);
+      }
+      newPilShell.generics = generics;
+      pillars.push(newPilShell);
     }
-    completedValues.push({
-      ...baseVal,
-      id: newValId,
-      pillars,
-    });
+    newValShell.pillars = pillars;
+    completedValues.push(newValShell);
   }
 
   return {
@@ -1582,16 +1716,28 @@ export function runLocalIdeationTurn(options: {
 
 export function buildDrillDownSpecificPrompt(
   lineage: IdeationLineage,
-  count = 4
+  count = 4,
+  userBriefContext?: string
 ): string {
   const { tree, value, pillar, generic, idea, linkedProducts } = lineage;
   const prodNames = linkedProducts.map((p) => `${p.id}: ${p.name}`).join(', ') || tree.mainNiche;
   const existingTitles = (idea.subIdeas || []).map((s) => `- ${s.title}`).join('\n');
+  const briefSnippet = userBriefContext?.trim() ? userBriefContext.trim().slice(0, 500) : '';
 
   return [
     `Pecah ide spesifik "${idea.title}" (${idea.id}) menjadi ${count} cabang turunan yang JAUH LEBIH SEMPIT, tajam, mikro-spesifik, dan siap langsung jadi konten terpisah.`,
-    `Konteks rantai: Niche Utama="${tree.mainNiche}", Produk="${prodNames}", Niche Spesifik="${tree.specificNiche}", Brand Objective="${tree.brandObjective}", Content Value="${value.name}", Pillar="${pillar.name}", Generic="${generic.name}".`,
-    idea.specificQuestion ? `Pertanyaan Induk: ${idea.specificQuestion}` : '',
+    `KONTEKS RANTAI & USP WAJIB:`,
+    `- Niche Utama: "${tree.mainNiche}"`,
+    `- Niche Spesifik & USP Wajib: "${tree.specificNiche || tree.mainNiche}"`,
+    tree.audience ? `- Audiens: "${tree.audience}"` : '',
+    `- Produk: "${prodNames}"`,
+    `- Brand Objective: "${tree.brandObjective}"`,
+    briefSnippet ? `- Brief Asli & USP User: "${briefSnippet}"` : '',
+    `- Rantai Induk: Value="${value.name}" -> Pillar="${pillar.name}"${pillar.problemDomain ? ` (${pillar.problemDomain})` : ''} -> Generic="${generic.name}"`,
+    idea.specificQuestion ? `- Pertanyaan Induk: ${idea.specificQuestion}` : '',
+    idea.angle ? `- Angle/Tension Induk: ${idea.angle}` : '',
+    idea.keyMessage ? `- Pesan Inti Induk: ${idea.keyMessage}` : '',
+    `ATURAN KETAT: Setiap sub-ide WAJIB mewarisi USP/analogi khas akun dan tetap sempit di dalam topik "${idea.title}" serta "${generic.name}" — DILARANG melebar menjadi tips generik.`,
     existingTitles ? `Hindari duplikasi dengan turunan yang sudah ada:\n${existingTitles}` : '',
     ``,
     `Kembalikan HANYA SATU blok JSON berikut:`,

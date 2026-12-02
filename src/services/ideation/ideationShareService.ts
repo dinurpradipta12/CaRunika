@@ -154,6 +154,24 @@ export async function createOrRefreshIdeationShareLink(
   };
 }
 
+function mapRowToShareRecord(
+  row: Record<string, unknown>,
+  fallbackToken: string
+): IdeationShareLinkRecord {
+  return {
+    id: String(row.id || ''),
+    planId: String(row.plan_id || ''),
+    brandId: typeof row.brand_id === 'string' ? row.brand_id : null,
+    brandName: typeof row.brand_name === 'string' ? row.brand_name : undefined,
+    title: String(row.title || 'Content Ideation Board'),
+    shareToken: String(row.share_token || fallbackToken),
+    treeSnapshot: row.tree_snapshot as ContentIdeationTree,
+    isActive: Boolean(row.is_active),
+    createdAt: String(row.created_at || new Date().toISOString()),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
 export async function getPublicIdeationShareByToken(
   shareToken: string
 ): Promise<IdeationShareLinkRecord | null> {
@@ -164,6 +182,17 @@ export async function getPublicIdeationShareByToken(
     try {
       const client = getSupabaseClient();
       if (client) {
+        const rpcRes = await client.rpc('get_public_ideation_share', {
+          p_share_token: cleanToken,
+        });
+
+        if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === 'object') {
+          const rpcRow = rpcRes.data as Record<string, unknown>;
+          if (typeof rpcRow.share_token === 'string' && rpcRow.tree_snapshot) {
+            return mapRowToShareRecord(rpcRow, cleanToken);
+          }
+        }
+
         const { data, error } = await client
           .from('ideation_share_links')
           .select('*')
@@ -172,23 +201,18 @@ export async function getPublicIdeationShareByToken(
           .maybeSingle();
 
         if (!error && data) {
-          const row = data as Record<string, unknown>;
-          return {
-            id: String(row.id || ''),
-            planId: String(row.plan_id || ''),
-            brandId: typeof row.brand_id === 'string' ? row.brand_id : null,
-            brandName: typeof row.brand_name === 'string' ? row.brand_name : undefined,
-            title: String(row.title || 'Content Ideation Board'),
-            shareToken: String(row.share_token || cleanToken),
-            treeSnapshot: row.tree_snapshot as ContentIdeationTree,
-            isActive: Boolean(row.is_active),
-            createdAt: String(row.created_at || new Date().toISOString()),
-            updatedAt: String(row.updated_at || new Date().toISOString()),
-          };
+          return mapRowToShareRecord(data as Record<string, unknown>, cleanToken);
+        }
+
+        if (error) {
+          console.warn(
+            '[IdeationShare] Gagal membaca link publik dari Supabase:',
+            error.code || error.message
+          );
         }
       }
-    } catch {
-      // fall back to localStorage below
+    } catch (err) {
+      console.warn('[IdeationShare] Exception saat membaca link publik:', err);
     }
   }
 
