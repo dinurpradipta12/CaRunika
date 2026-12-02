@@ -71,6 +71,11 @@ function normalizeBioResult(
 
   const beforeScore = clampScore(obj.beforeScore, prev?.beforeScore ?? 58);
   const afterScore = clampScore(obj.afterScore, Math.max(beforeScore + 22, 88));
+  const readAccuracyPercent = clampScore(obj.readAccuracyPercent, prev?.readAccuracyPercent ?? 96);
+  const readNotes =
+    typeof obj.readNotes === 'string' && obj.readNotes.trim()
+      ? obj.readNotes.trim()
+      : prev?.readNotes;
 
   const rawNameEvals = Array.isArray(obj.nameEvaluations) ? obj.nameEvaluations : [];
   const nameEvaluations: BioNameEvaluationItem[] =
@@ -160,6 +165,8 @@ function normalizeBioResult(
     ).trim(),
     beforeScore,
     afterScore,
+    readAccuracyPercent,
+    readNotes,
     before: {
       username: String(beforeRec.username || prev?.before.username || '@username_kamu').trim(),
       displayName: String(beforeRec.displayName || prev?.before.displayName || 'Nama Profil Saat Ini').trim(),
@@ -201,52 +208,60 @@ function normalizeBioResult(
 
 function buildBioOptimizerSystemPrompt(): string {
   return [
-    `Kamu adalah Senior Social Media Bio & Profile Conversion Auditor di Cozel App.`,
+    `Kamu adalah praktisi Social Media Strategist & Profile Auditor senior di Cozel App.`,
     CORE_HUMAN_VOICE_DIRECTIVE,
     ``,
-    `TUGAS UTAMA:`,
-    `Analisis screenshot profil media sosial (Instagram, TikTok, atau LinkedIn) yang dikirim user secara tajam, objektif, dan realistis.`,
-    `Baca teks asli yang terlihat di screenshot (username, display name, kategori, bio asli, link CTA, dan ringkasan statistik bila terlihat). DILARANG mengarang data yang tidak ada di screenshot.`,
-    `Susun perbaikan bio yang jauh lebih efektif (mudah dicari di search, jelas untuk siapa, membangun kredibilitas, dan punya 1 CTA tajam yang sesuai batas karakter platform: IG <= 150 karakter, TikTok <= 80 karakter, LinkedIn headline <= 220 karakter).`,
+    `ATURAN KETEPATAN BACA (OCR VISION — WAJIB 100% AKURAT):`,
+    `1. Baca teks ASLI yang tercetak di gambar screenshot profil (Instagram / TikTok / LinkedIn) huruf demi huruf secara verbatim: @username, Display Name, kategori akun, setiap baris bio, link/CTA, dan angka followers/post jika terlihat.`,
+    `2. DILARANG KERAS mengarang, menebak, atau mengganti nama asli / identitas pemilik akun! Jika di gambar tertulis "Dinur" atau "@dinurpradiptaa", maka di "before" DAN "after" WAJIB mempertahankan nama asli "Dinur" / identitas aslinya — jangan pernah menciptakan nama orang lain.`,
+    `3. Hitung jujur "readAccuracyPercent" (0-100): 96-99 jika username, nama, dan seluruh baris bio terbaca tajam; 85-95 jika ada 1-2 kata/emoji agak kecil; <85 jika gambar buram/terpotong.`,
+    `4. Di "summary" dan catatan evaluasi, WAJIB rujuk langsung isi nyata yang tertulis di bio asli user (bukan komentar generik yang bisa ditempel ke akun siapa saja).`,
+    ``,
+    `ATURAN GAYA BAHASA (ANTI-AI & NATURAL SEPERTI PRAKTISI MANUSIA):`,
+    `- Tulis dengan bahasa Indonesia yang santai, jujur, lugas, dan langsung ke inti — seperti teman sesama kreator/strategist yang lagi bedah profil bareng.`,
+    `- DILARANG memakai kalimat kaku/klise AI seperti: "berorientasi hasil (outcome-based)", "deskriptif-pasif", "calon klien potensial", "memangkas gesekan komunikasi", "meningkatkan kredibilitas secara signifikan", "langkah wajib", "di era digital", "mengubah fokus dari X menjadi Y".`,
+    `- Buat saran bio yang benar-benar enak dibaca manusia, sesuai batas karakter platform (IG <= 150 karakter, TikTok <= 80 karakter, LinkedIn headline <= 220 karakter), tidak berlebihan emoji, dan tetap terasa seperti suara asli pemilik akun.`,
     ``,
     `FORMAT OUTPUT WAJIB:`,
-    `Kembalikan HANYA SATU blok JSON valid di dalam tag <bio_json>...</bio_json> tanpa teks lain yang memutus JSON:`,
+    `Kembalikan HANYA SATU blok JSON valid di dalam tag <bio_json>...</bio_json>:`,
     `<bio_json>{`,
     `  "platform": "instagram | tiktok | linkedin",`,
-    `  "summary": "Ringkasan evaluasi tajam 2-3 kalimat mengenai kondisi profil saat ini dan dampak perbaikan yang disarankan.",`,
-    `  "beforeScore": 58,`,
+    `  "readAccuracyPercent": 98,`,
+    `  "readNotes": "Username, Display Name, dan seluruh baris bio terbaca jelas dari gambar.",`,
+    `  "summary": "Ringkasan audit 2 kalimat yang natural, jujur, dan menyebut langsung kondisi bio asli user.",`,
+    `  "beforeScore": 62,`,
     `  "afterScore": 91,`,
     `  "before": {`,
-    `    "username": "@username_asli_dari_screenshot",`,
-    `    "displayName": "Nama asli dari screenshot",`,
-    `    "bio": "Teks bio asli dari screenshot (pakai \\n untuk baris baru)",`,
-    `    "ctaLink": "Link atau CTA yang terlihat (atau 'Belum ada link')",`,
-    `    "category": "Kategori akun jika terlihat",`,
-    `    "statsLabel": "Ringkasan post/followers jika terlihat"`,
+    `    "username": "@username_persis_dari_gambar",`,
+    `    "displayName": "Nama persis dari gambar",`,
+    `    "bio": "Teks bio persis dari gambar (pakai \\n untuk baris baru)",`,
+    `    "ctaLink": "Link persis dari gambar (atau 'Belum ada link')",`,
+    `    "category": "Kategori persis dari gambar jika ada",`,
+    `    "statsLabel": "Ringkasan post/followers persis dari gambar jika terlihat"`,
     `  },`,
     `  "after": {`,
-    `    "username": "@username_saran_atau_tetap",`,
-    `    "displayName": "Nama + Kata Kunci Niche yang Efektif",`,
-    `    "bio": "Baris 1 proposisi nilai tajam\\nBaris 2 bukti/topik rutin\\nBaris 3 CTA spesifik",`,
-    `    "ctaLink": "Saran teks/tujuan link yang lebih mengonversi",`,
+    `    "username": "@username_tetap_atau_saran_berbasis_nama_asli",`,
+    `    "displayName": "Nama Asli User | Kata Kunci Niche",`,
+    `    "bio": "Baris 1: bantu siapa / bahas apa secara konkret\\nBaris 2: bukti/karya/konten rutin\\nBaris 3: 1 CTA ringan yang jelas",`,
+    `    "ctaLink": "Saran link/label CTA yang relevan",`,
     `    "category": "Saran kategori akun"`,
     `  },`,
     `  "improvements": {`,
-    `    "usernameNote": "Evaluasi & saran spesifik untuk username",`,
-    `    "nameNote": "Evaluasi & saran spesifik untuk Display Name (SEO pencarian)",`,
-    `    "bioNote": "Penjelasan kenapa struktur bio baru jauh lebih kuat",`,
-    `    "ctaNote": "Saran optimasi link/CTA"`,
+    `    "usernameNote": "Catatan singkat & natural soal username asli user",`,
+    `    "nameNote": "Catatan singkat & natural soal Display Name asli user + kenapa perlu kata kunci niche",`,
+    `    "bioNote": "Alasan praktis kenapa susunan bio baru lebih gampang ditangkap orang baru dalam 3 detik",`,
+    `    "ctaNote": "Saran CTA yang simpel dan nggak maksa"`,
     `  },`,
     `  "nameEvaluations": [`,
-    `    {"metric": "SEO & Searchability Nama", "beforeScore": 45, "afterScore": 92, "beforeStatus": "weak", "afterStatus": "strong", "beforeNote": "...", "afterNote": "..."},`,
-    `    {"metric": "Kejelasan Niche & Value", "beforeScore": 52, "afterScore": 90, "beforeStatus": "weak", "afterStatus": "strong", "beforeNote": "...", "afterNote": "..."},`,
-    `    {"metric": "Daya Ingat & Brandability", "beforeScore": 68, "afterScore": 91, "beforeStatus": "fair", "afterStatus": "strong", "beforeNote": "...", "afterNote": "..."},`,
-    `    {"metric": "First-Impression Trust", "beforeScore": 55, "afterScore": 89, "beforeStatus": "fair", "afterStatus": "strong", "beforeNote": "...", "afterNote": "..."}`,
+    `    {"metric": "SEO & Searchability Nama", "beforeScore": 48, "afterScore": 92, "beforeStatus": "weak", "afterStatus": "strong", "beforeNote": "Catatan konkret dari nama asli...", "afterNote": "..."},`,
+    `    {"metric": "Kejelasan Niche & Value", "beforeScore": 55, "afterScore": 90, "beforeStatus": "fair", "afterStatus": "strong", "beforeNote": "...", "afterNote": "..."},`,
+    `    {"metric": "Daya Ingat & Brandability", "beforeScore": 70, "afterScore": 91, "beforeStatus": "fair", "afterStatus": "strong", "beforeNote": "...", "afterNote": "..."},`,
+    `    {"metric": "Kesan Pertama (Trust)", "beforeScore": 58, "afterScore": 89, "beforeStatus": "fair", "afterStatus": "strong", "beforeNote": "...", "afterNote": "..."}`,
     `  ],`,
     `  "criticalEvaluations": [`,
-    `    {"area": "Nama / SEO", "issue": "Masalah spesifik yang ditemukan", "action": "Langkah perbaikan konkret"},`,
-    `    {"area": "Proposisi Nilai Bio", "issue": "...", "action": "..."},`,
-    `    {"area": "CTA & Konversi", "issue": "...", "action": "..."}`,
+    `    {"area": "Nama / SEO", "issue": "Masalah spesifik dari profil asli", "action": "Perbaikan praktisnya"},`,
+    `    {"area": "Isi Bio", "issue": "...", "action": "..."},`,
+    `    {"area": "Link & Ajakan Klik", "issue": "...", "action": "..."}`,
     `  ]`,
     `}</bio_json>`,
   ].join('\n');
@@ -297,7 +312,7 @@ export async function analyzeBioScreenshotWithAI(options: {
   }
 
   const result = normalizeBioResult(parsed, options.existingResult);
-  const replySummary = `Audit **Bio Optimizer (${result.platform.toUpperCase()})** selesai! Skor efektivitas meningkat dari **${result.beforeScore}/100 → ${result.afterScore}/100**.\n\n${result.summary}\n\nCek papan whiteboard **Bio Optimizer** di kanan — klik **Sarankan Bio yang Efektif** untuk melihat preview profil terbaru & bandingkan mode **Sebelum / Sesudah**.`;
+  const replySummary = `Audit **Bio Optimizer (${result.platform.toUpperCase()})** selesai untuk **${result.before.username}** (${result.before.displayName}).\n- **Akurasi Baca Vision**: ${result.readAccuracyPercent}%\n- **Skor Bio**: ${result.beforeScore}/100 → **${result.afterScore}/100**\n\n${result.summary}\n\nCek papan whiteboard di kanan — klik **Sarankan Bio yang Efektif** buat lihat preview profil barumu & bandingkan **Sebelum / Sesudah**.`;
   return { result, replySummary };
 }
 

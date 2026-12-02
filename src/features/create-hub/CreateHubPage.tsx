@@ -1707,21 +1707,37 @@ export default function CreateHubPage() {
         const img = new Image();
         img.onerror = () => resolve(rawDataUrl);
         img.onload = () => {
-          const maxDim = 1280;
-          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
+          const srcW = img.width || 1;
+          const srcH = img.height || 1;
+          const aspectRatioHtoW = srcH / srcW;
+
+          // If user uploads a full-screen vertical mobile screenshot (e.g. IG/TikTok/LinkedIn phone capture),
+          // automatically smart-crop to the Profile + Bio header region (skip status bar notch & bottom feed grid)
+          // so preview is clean and Vision OCR gets crisp, enlarged bio text.
+          const isTallMobileFullScreen = aspectRatioHtoW > 1.38;
+          const sy = isTallMobileFullScreen ? Math.round(srcH * 0.032) : 0;
+          const sh = isTallMobileFullScreen
+            ? Math.min(srcH - sy, Math.round(srcW * 1.15))
+            : srcH;
+
+          const maxDim = 1440;
+          const scale = Math.min(1, maxDim / Math.max(srcW, sh));
+          const outW = Math.max(1, Math.round(srcW * scale));
+          const outH = Math.max(1, Math.round(sh * scale));
+
           const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
+          canvas.width = outW;
+          canvas.height = outH;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             resolve(rawDataUrl);
             return;
           }
-          ctx.drawImage(img, 0, 0, w, h);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, sy, srcW, sh, 0, 0, outW, outH);
           try {
-            resolve(canvas.toDataURL('image/jpeg', 0.86));
+            resolve(canvas.toDataURL('image/jpeg', 0.94));
           } catch {
             resolve(rawDataUrl);
           }

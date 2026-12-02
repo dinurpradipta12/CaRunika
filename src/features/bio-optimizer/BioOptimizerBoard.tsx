@@ -217,6 +217,13 @@ export function BioOptimizerBoard({
                 <span>{activeScore}/100</span>
                 {isAfter && scoreDelta > 0 ? <span>(+{scoreDelta})</span> : null}
               </span>
+              <span
+                title={result.readNotes || 'Tingkat ketepatan pembacaan teks profil oleh AI Vision'}
+                className="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[10.5px] font-bold text-sky-800"
+              >
+                <ShieldCheck className="h-3 w-3" />
+                <span>Akurasi Baca {result.readAccuracyPercent}%</span>
+              </span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -269,9 +276,9 @@ export function BioOptimizerBoard({
         </div>
 
         {/* MIDDLE 3-COLUMN WHITEBOARD ROW: Left (Improvements) | Center (Profile Preview) | Right (Stacked Name Evaluations) */}
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-12 items-start">
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-12 items-stretch">
           {/* LEFT CARD — Perbaikan Username, Name, Bio & CTA */}
-          <div className="xl:col-span-4 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3.5 shadow-xs space-y-2.5">
+          <div className="xl:col-span-4 flex flex-col rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3.5 shadow-xs space-y-2.5">
             <div className="flex items-center justify-between">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Perbaikan Profil
@@ -345,11 +352,11 @@ export function BioOptimizerBoard({
             ))}
           </div>
 
-          {/* CENTER — Profile Screenshot (Before) OR Live Optimized Profile Mockup (After) */}
-          <div className="xl:col-span-4 flex flex-col items-center">
+          {/* CENTER — Profile Screenshot (Before, auto-cropped bio header full-bleed) OR Live Optimized Profile Mockup (After) */}
+          <div className="xl:col-span-4 flex flex-col">
             <div
               className={cn(
-                'w-full max-w-[320px] rounded-[28px] border-2 bg-[var(--surface-primary)] p-3.5 shadow-md transition-all duration-300',
+                'flex h-full w-full flex-col rounded-[24px] border-2 bg-[var(--surface-primary)] p-3 shadow-md transition-all duration-300',
                 isAfter
                   ? 'border-emerald-500/60 ring-4 ring-emerald-500/12'
                   : 'border-amber-500/45 ring-4 ring-amber-500/10'
@@ -371,7 +378,7 @@ export function BioOptimizerBoard({
                       isAfter ? 'bg-emerald-500' : 'bg-amber-500'
                     )}
                   />
-                  <span>{isAfter ? 'Preview Bio Terbaru' : 'Profil Sebelumnya'}</span>
+                  <span>{isAfter ? 'Preview Bio Terbaru' : 'Area Bio Sebelumnya'}</span>
                 </span>
                 <span className="text-[10px] font-semibold text-[var(--text-muted)]">
                   {platformMeta.label}
@@ -379,12 +386,30 @@ export function BioOptimizerBoard({
               </div>
 
               {!isAfter && screenshotDataUrl ? (
-                <div className="overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]">
-                  <img
-                    src={screenshotDataUrl}
-                    alt="Screenshot profil sebelum optimasi"
-                    className="max-h-[380px] w-full object-contain"
-                  />
+                <div className="flex flex-1 flex-col gap-2.5">
+                  <div className="relative flex-1 overflow-hidden rounded-2xl border border-[var(--border-color)] bg-black/90">
+                    <img
+                      src={screenshotDataUrl}
+                      alt="Crop bagian bio profil sebelum optimasi"
+                      className="h-full w-full object-cover object-top"
+                    />
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/65 p-2.5 text-left">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                        Terbaca dari Screenshot
+                      </span>
+                      <span className="font-mono text-[10px] font-bold text-sky-700">
+                        {result.readAccuracyPercent}% akurat
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-[11px] font-bold text-[var(--text-primary)]">
+                      {result.before.username} · {result.before.displayName}
+                    </p>
+                    <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                      {result.before.bio}
+                    </p>
+                  </div>
                 </div>
               ) : (
                 /* Realistic Native Profile Preview Mockup (lightweight copy, zero image weight) */
@@ -488,7 +513,7 @@ export function BioOptimizerBoard({
           </div>
 
           {/* RIGHT STACKED CARDS — Efektivitas & Evaluasi Nama (Vertikal dari Atas ke Bawah) */}
-          <div className="xl:col-span-4 space-y-2.5">
+          <div className="xl:col-span-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between px-0.5">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Efektivitas &amp; Evaluasi Nama

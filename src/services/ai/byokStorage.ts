@@ -881,26 +881,44 @@ export async function callDirectBrowserAI(options: {
   try {
     if (provider === 'gemini') {
       const targetModel = normalizeGeminiModelId(model);
+      const hasImage = Boolean(imageDataUrl && imageDataUrl.startsWith('data:image/'));
+      const imageMimeType = hasImage
+        ? imageDataUrl!.split(',')[0].replace(/^data:(.*);base64$/, '$1') || 'image/png'
+        : 'image/png';
+      const imageBase64 = hasImage ? imageDataUrl!.split(',')[1] || '' : '';
 
       const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> =
         turns && turns.length > 0
-          ? turns.map((t) => ({
-              role: t.role === 'assistant' ? 'model' : 'user',
-              parts: [{ text: t.content }],
-            }))
+          ? turns.map((t, idx) => {
+              const isLastUser = idx === turns.length - 1 && t.role === 'user';
+              return {
+                role: t.role === 'assistant' ? 'model' : 'user',
+                parts: [
+                  { text: t.content },
+                  ...(isLastUser && hasImage
+                    ? [
+                        {
+                          inline_data: {
+                            mime_type: imageMimeType,
+                            data: imageBase64,
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+              };
+            })
           : [
               {
                 role: 'user',
                 parts: [
                   { text: prompt || '' },
-                  ...(imageDataUrl && imageDataUrl.startsWith('data:image/')
+                  ...(hasImage
                     ? [
                         {
                           inline_data: {
-                            mime_type:
-                              imageDataUrl.split(',')[0].replace(/^data:(.*);base64$/, '$1') ||
-                              'image/png',
-                            data: imageDataUrl.split(',')[1] || '',
+                            mime_type: imageMimeType,
+                            data: imageBase64,
                           },
                         },
                       ]
@@ -928,7 +946,9 @@ export async function callDirectBrowserAI(options: {
         return { res: response, data: body };
       };
 
-      if (isGeminiInteractionsModel(targetModel)) {
+      // Note: For multimodal Vision (hasImage), prefer standard generateContent endpoint first because
+      // it reliably accepts inline_data base64 images across all Gemini 2.x & 3.x models.
+      if (isGeminiInteractionsModel(targetModel) && !hasImage) {
         let interactionInput: unknown;
         if (turns && turns.length > 0) {
           interactionInput =
@@ -1082,10 +1102,34 @@ export async function callDirectBrowserAI(options: {
     }
 
     if (provider === 'anthropic') {
+      const hasImage = Boolean(imageDataUrl && imageDataUrl.startsWith('data:image/'));
+      const imageMimeType = hasImage
+        ? imageDataUrl!.split(',')[0].replace(/^data:(.*);base64$/, '$1') || 'image/png'
+        : 'image/png';
+      const imageBase64 = hasImage ? imageDataUrl!.split(',')[1] || '' : '';
+
+      const buildAnthropicContent = (text: string, attachImg: boolean) =>
+        attachImg
+          ? [
+              {
+                type: 'image',
+                source: {
+                  type: 'base64',
+                  media_type: imageMimeType,
+                  data: imageBase64,
+                },
+              },
+              { type: 'text', text },
+            ]
+          : text;
+
       const anthropicMessages =
         turns && turns.length > 0
-          ? turns.map((t) => ({ role: t.role, content: t.content }))
-          : [{ role: 'user', content: prompt || '' }];
+          ? turns.map((t, idx) => ({
+              role: t.role,
+              content: buildAnthropicContent(t.content, hasImage && idx === turns.length - 1 && t.role === 'user'),
+            }))
+          : [{ role: 'user', content: buildAnthropicContent(prompt || '', hasImage) }];
 
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -1139,19 +1183,28 @@ export async function callDirectBrowserAI(options: {
     const baseUrl = `${getOpenAICompatibleBaseUrl(provider)}/chat/completions`;
     const meta = CLOUD_PROVIDER_CATALOG.find((m) => m.id === provider);
     const resolvedModel = model || meta?.defaultModel || 'gpt-4.1-mini';
+    const hasOpenAiImage = Boolean(imageDataUrl && imageDataUrl.startsWith('data:image/'));
     const historyMessages =
       turns && turns.length > 0
-        ? turns.map((t) => ({ role: t.role, content: t.content }))
+        ? turns.map((t, idx) => ({
+            role: t.role,
+            content:
+              hasOpenAiImage && idx === turns.length - 1 && t.role === 'user'
+                ? [
+                    { type: 'text', text: t.content },
+                    { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } },
+                  ]
+                : t.content,
+          }))
         : [
             {
               role: 'user' as const,
-              content:
-                imageDataUrl && imageDataUrl.startsWith('data:image/')
-                  ? [
-                      { type: 'text', text: prompt || '' },
-                      { type: 'image_url', image_url: { url: imageDataUrl } },
-                    ]
-                  : prompt || '',
+              content: hasOpenAiImage
+                ? [
+                    { type: 'text', text: prompt || '' },
+                    { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } },
+                  ]
+                : prompt || '',
             },
           ];
 

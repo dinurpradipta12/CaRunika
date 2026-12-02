@@ -34,6 +34,8 @@ export interface BioOptimizationResult {
   summary: string;
   beforeScore: number;
   afterScore: number;
+  readAccuracyPercent: number;
+  readNotes?: string;
   before: BioProfileSnapshot;
   after: BioProfileSnapshot;
   improvements: {
