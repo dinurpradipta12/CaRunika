@@ -45,31 +45,164 @@ export interface CsvParseRawResult {
   errors: ValidationDiagnostic[];
 }
 
+function normalizeHeaderToken(h: string): string {
+  return h
+    .trim()
+    .toLowerCase()
+    .replace(/[*`"'[\]()]/g, '')
+    .replace(/[\s/|-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '');
+}
+
 export function inferCsvColumnMapping(headers: string[]): CsvColumnMapping {
-  const lowerLookup = new Map(headers.map((h) => [h.trim().toLowerCase(), h]));
-  const pick = (candidates: string[], fallback: string) => {
+  const exactLookup = new Map(headers.map((h) => [h.trim().toLowerCase(), h]));
+  const normLookup = new Map(headers.map((h) => [normalizeHeaderToken(h), h]));
+  const used = new Set<string>();
+
+  const pick = (candidates: string[], substringHints: string[], fallback: string) => {
     for (const c of candidates) {
-      const hit = lowerLookup.get(c);
-      if (hit) return hit;
+      const hit = exactLookup.get(c) || normLookup.get(normalizeHeaderToken(c));
+      if (hit && !used.has(hit)) {
+        used.add(hit);
+        return hit;
+      }
+    }
+    for (const h of headers) {
+      if (used.has(h)) continue;
+      const norm = normalizeHeaderToken(h);
+      if (substringHints.some((hint) => norm.includes(hint))) {
+        used.add(h);
+        return h;
+      }
     }
     return fallback;
   };
 
+  const project_title = pick(
+    [
+      'project_title',
+      'project',
+      'title_project',
+      'carousel_title',
+      'judul_carousel',
+      'judul_proyek',
+      'nama_project',
+      'topik',
+    ],
+    ['project_title', 'carousel_title', 'judul_carousel', 'judul_proyek'],
+    'project_title'
+  );
+  const platform = pick(['platform', 'channel', 'media', 'sosmed'], ['platform', 'channel'], 'platform');
+  const slide_number = pick(
+    ['slide_number', 'slide', 'slide_no', 'slide_ke', 'no', 'nomor', 'nomor_slide', 'order', 'index', 'urutan'],
+    ['slide_num', 'nomor_slide', 'slide_ke'],
+    'slide_number'
+  );
+  const slide_type = pick(
+    ['slide_type', 'type', 'role', 'tipe', 'tipe_slide', 'jenis', 'jenis_slide', 'fungsi', 'peran', 'bagian', 'struktur'],
+    ['slide_type', 'tipe_slide', 'jenis_slide'],
+    'slide_type'
+  );
+  const supporting_text = pick(
+    [
+      'subheadline',
+      'sub_headline',
+      'sub headline',
+      'supporting_text',
+      'supporting',
+      'subtitle',
+      'subjudul',
+      'sub_judul',
+      'cta',
+      'call_to_action',
+      'note',
+      'catatan',
+      'micro_copy',
+    ],
+    ['subhead', 'sub_head', 'subjudul', 'support', 'subtitle', 'cta'],
+    'supporting_text'
+  );
+  let headline = pick(
+    [
+      'headline',
+      'hook_or_headline',
+      'hook_headline',
+      'headline_hook',
+      'hook',
+      'title',
+      'heading',
+      'judul',
+      'judul_slide',
+      'teks_utama',
+      'hook_utama',
+      'kalimat_utama',
+    ],
+    ['headline', 'hook', 'judul', 'heading', 'title'],
+    'headline'
+  );
+  let body = pick(
+    [
+      'body',
+      'body_copy',
+      'body_text',
+      'content',
+      'copy',
+      'text',
+      'description',
+      'isi',
+      'isi_slide',
+      'isi_konten',
+      'narasi',
+      'penjelasan',
+      'detail',
+      'konten',
+    ],
+    ['body', 'isi', 'content', 'copy', 'narasi', 'penjelasan', 'deskripsi', 'description'],
+    'body'
+  );
+  const visual_direction = pick(
+    ['visual_direction', 'visual', 'direction', 'arahan_visual', 'catatan_visual', 'visual_cue', 'desain'],
+    ['visual', 'desain', 'arahan'],
+    'visual_direction'
+  );
+  const image_prompt = pick(
+    ['image_prompt', 'prompt_image', 'image', 'prompt_gambar'],
+    ['image_prompt', 'prompt_gambar'],
+    'image_prompt'
+  );
+  const layout = pick(['layout', 'template_layout', 'tata_letak'], ['layout'], 'layout');
+  const background = pick(['background', 'bg', 'background_color', 'warna_latar'], ['background'], 'background');
+
+  // Positional fallback if headline or body still didn't match any real header
+  const headerSet = new Set(headers);
+  if (!headerSet.has(headline)) {
+    const candidate = headers.find((h) => !used.has(h));
+    if (candidate) {
+      used.add(candidate);
+      headline = candidate;
+    }
+  }
+  if (!headerSet.has(body)) {
+    const candidate = headers.find((h) => !used.has(h));
+    if (candidate) {
+      used.add(candidate);
+      body = candidate;
+    }
+  }
+
   return {
-    project_title: pick(['project_title', 'project', 'title_project', 'carousel_title'], 'project_title'),
-    platform: pick(['platform', 'channel'], 'platform'),
-    slide_number: pick(['slide_number', 'slide', 'no', 'order', 'index'], 'slide_number'),
-    slide_type: pick(['slide_type', 'type', 'role'], 'slide_type'),
-    headline: pick(['headline', 'hook_or_headline', 'hook', 'title', 'heading'], 'headline'),
-    body: pick(['body', 'content', 'copy', 'text', 'description'], 'body'),
-    supporting_text: pick(
-      ['subheadline', 'sub_headline', 'sub headline', 'supporting_text', 'supporting', 'subtitle', 'cta', 'note'],
-      'supporting_text'
-    ),
-    visual_direction: pick(['visual_direction', 'visual', 'direction'], 'visual_direction'),
-    image_prompt: pick(['image_prompt', 'prompt_image', 'image'], 'image_prompt'),
-    layout: pick(['layout', 'template_layout'], 'layout'),
-    background: pick(['background', 'bg', 'background_color'], 'background'),
+    project_title,
+    platform,
+    slide_number,
+    slide_type,
+    headline,
+    body,
+    supporting_text,
+    visual_direction,
+    image_prompt,
+    layout,
+    background,
   };
 }
 

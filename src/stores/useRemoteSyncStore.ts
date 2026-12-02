@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { create } from 'zustand';
+import type { StoredChatMessage } from '@/services/storage/db';
 import { getSupabaseClient } from '@/services/supabase/client';
 import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { ContentIdeationTree } from '@/types/ideation';
@@ -15,6 +16,8 @@ export type RemotePushPayload =
       title: string;
       livePreviewMode: 'carousel' | 'threads' | 'linkedin';
       payload: CanonicalCarouselPayload;
+      sessionId?: string;
+      chatMessages?: StoredChatMessage[];
     }
   | {
       kind: 'ideation';
@@ -23,6 +26,17 @@ export type RemotePushPayload =
       senderDevice: RemoteDeviceKind;
       title: string;
       tree: ContentIdeationTree;
+      sessionId?: string;
+      chatMessages?: StoredChatMessage[];
+    }
+  | {
+      kind: 'chat';
+      id: string;
+      sentAt: string;
+      senderDevice: RemoteDeviceKind;
+      title: string;
+      sessionId?: string;
+      chatMessages: StoredChatMessage[];
     };
 
 const AUTO_PUSH_KEY = 'cozel_mobile_auto_push_pc_v1';
@@ -77,11 +91,21 @@ interface RemoteSyncState {
           title: string;
           livePreviewMode: 'carousel' | 'threads' | 'linkedin';
           payload: CanonicalCarouselPayload;
+          sessionId?: string;
+          chatMessages?: StoredChatMessage[];
         }
       | {
           kind: 'ideation';
           title: string;
           tree: ContentIdeationTree;
+          sessionId?: string;
+          chatMessages?: StoredChatMessage[];
+        }
+      | {
+          kind: 'chat';
+          title: string;
+          sessionId?: string;
+          chatMessages: StoredChatMessage[];
         }
   ) => Promise<{ ok: boolean; error?: string; id?: string }>;
   consumeIncomingPayload: () => RemotePushPayload | null;
@@ -144,7 +168,10 @@ export const useRemoteSyncStore = create<RemoteSyncState>((set, get) => ({
       .on('presence', { event: 'leave' }, syncPresenceCounts)
       .on('broadcast', { event: 'remote-push' }, ({ payload }) => {
         const incoming = payload as RemotePushPayload | undefined;
-        if (!incoming || (incoming.kind !== 'carousel' && incoming.kind !== 'ideation')) {
+        if (
+          !incoming ||
+          (incoming.kind !== 'carousel' && incoming.kind !== 'ideation' && incoming.kind !== 'chat')
+        ) {
           return;
         }
         // Only desktop receives mobile pushes (or any device explicitly targeted)
@@ -241,15 +268,29 @@ export const useRemoteSyncStore = create<RemoteSyncState>((set, get) => ({
             title: item.title,
             livePreviewMode: item.livePreviewMode,
             payload: item.payload,
+            sessionId: item.sessionId,
+            chatMessages: item.chatMessages,
           }
-        : {
-            kind: 'ideation',
-            id,
-            sentAt,
-            senderDevice,
-            title: item.title,
-            tree: item.tree,
-          };
+        : item.kind === 'ideation'
+          ? {
+              kind: 'ideation',
+              id,
+              sentAt,
+              senderDevice,
+              title: item.title,
+              tree: item.tree,
+              sessionId: item.sessionId,
+              chatMessages: item.chatMessages,
+            }
+          : {
+              kind: 'chat',
+              id,
+              sentAt,
+              senderDevice,
+              title: item.title,
+              sessionId: item.sessionId,
+              chatMessages: item.chatMessages,
+            };
 
     set({ pushing: true });
     try {

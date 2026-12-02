@@ -724,11 +724,21 @@ export function extractAgentReplyAndCarousel(rawText: string): {
     working = working.replace(clarifyTag[0], '').trim();
   }
 
+  const hasMeaningfulCarouselCopy = (p: CanonicalCarouselPayload): boolean => {
+    return p.slides.some((s, idx) => {
+      const h = (s.headline || '').trim();
+      const b = (s.body || '').trim();
+      const sup = (s.supportingText || '').trim();
+      const isGenericPlaceholder = /^slide\s*\d+$/i.test(h) || h === `Slide ${idx + 1}`;
+      return Boolean(b || sup || (h && !isGenericPlaceholder));
+    });
+  };
+
   // 1. Prefer fenced ```csv``` block and strip it cleanly from conversational prose
   const csvBlock = working.match(/```csv\s*([\s\S]*?)```/i);
   if (csvBlock?.[1]) {
     const res = importCsvText(csvBlock[1].trim());
-    if (res.projects[0]) {
+    if (res.projects[0] && hasMeaningfulCarouselCopy(res.projects[0])) {
       carouselPayload = res.projects[0];
       working = working.replace(csvBlock[0], '').trim();
     }

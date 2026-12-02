@@ -611,14 +611,43 @@ export default function CreateHubPage() {
 
   const handlePushCurrentResultToPc = useCallback(
     async (silentIfOffline = false) => {
-      const targetKind: 'ideation' | 'carousel' | null =
+      const serializableChat: StoredChatMessage[] = messages
+        .filter(
+          (m): m is Exclude<AssistantMessage, { role: 'assistant'; kind: 'thinking' }> =>
+            !(m.role === 'assistant' && m.kind === 'thinking')
+        )
+        .map((m): StoredChatMessage => {
+          if (m.role === 'user') return { id: m.id, role: 'user', text: m.text };
+          if (m.kind === 'prompt') {
+            return {
+              id: m.id,
+              role: 'assistant',
+              kind: 'prompt',
+              format: m.format,
+              phase: 'done',
+              visibleChars: m.visibleChars,
+            };
+          }
+          return {
+            id: m.id,
+            role: 'assistant',
+            kind: 'chat',
+            text: m.text,
+            payload: m.payload ?? null,
+            isError: m.isError,
+          };
+        });
+
+      const targetKind: 'ideation' | 'carousel' | 'chat' | null =
         rightView === 'ideation' && ideationTree
           ? 'ideation'
           : previewData
             ? 'carousel'
             : ideationTree
               ? 'ideation'
-              : null;
+              : serializableChat.length > 0
+                ? 'chat'
+                : null;
 
       if (!targetKind) return;
 
@@ -638,27 +667,40 @@ export default function CreateHubPage() {
               kind: 'ideation',
               title: ideationTree.mainNiche,
               tree: ideationTree,
+              sessionId: activeSessionId,
+              chatMessages: serializableChat,
             })
-          : previewData
+          : targetKind === 'carousel' && previewData
             ? await pushToPc({
                 kind: 'carousel',
                 title: previewData.project.title || 'Carousel Draft',
                 livePreviewMode,
                 payload: previewData,
+                sessionId: activeSessionId,
+                chatMessages: serializableChat,
               })
-            : { ok: false, error: 'Belum ada hasil untuk dikirim.' };
+            : await pushToPc({
+                kind: 'chat',
+                title: 'Sinkronisasi Chat',
+                sessionId: activeSessionId,
+                chatMessages: serializableChat,
+              });
 
       if (res.ok) {
-        setJustPushedToPc(true);
-        window.setTimeout(() => setJustPushedToPc(false), 2200);
-        pushToast({
-          title: 'Terkirim ke PC!',
-          description:
-            targetKind === 'ideation'
-              ? 'Bagan Content Ideation langsung dibuka di layar PC Anda.'
-              : 'Live Preview langsung diperbarui di layar PC Anda.',
-          variant: 'success',
-        });
+        if (!silentIfOffline) {
+          setJustPushedToPc(true);
+          window.setTimeout(() => setJustPushedToPc(false), 2200);
+          pushToast({
+            title: 'Terkirim ke PC!',
+            description:
+              targetKind === 'ideation'
+                ? 'Chat & Bagan Content Ideation langsung disinkronkan ke layar PC.'
+                : targetKind === 'carousel'
+                  ? 'Chat & Live Preview langsung diperbarui di layar PC.'
+                  : 'Riwayat chat langsung disinkronkan ke layar PC.',
+            variant: 'success',
+          });
+        }
       } else if (!silentIfOffline) {
         pushToast({
           title: 'Gagal mengirim ke PC',
@@ -667,15 +709,36 @@ export default function CreateHubPage() {
         });
       }
     },
-    [rightView, ideationTree, previewData, desktopPeersCount, pushToPc, livePreviewMode, pushToast]
+    [
+      messages,
+      activeSessionId,
+      rightView,
+      ideationTree,
+      previewData,
+      desktopPeersCount,
+      pushToPc,
+      livePreviewMode,
+      pushToast,
+    ]
   );
 
-  // PC Receiver: automatically apply remote payloads pushed from HP
+  // PC Receiver: automatically apply remote chat & preview payloads pushed from HP
   useEffect(() => {
     if (!incomingRemotePayload) return;
     if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
     const item = consumeIncomingRemotePayload();
     if (!item) return;
+
+    if (item.chatMessages && item.chatMessages.length > 0) {
+      setMessages(item.chatMessages as AssistantMessage[]);
+      if (item.sessionId) {
+        setActiveSessionId(item.sessionId);
+      }
+    }
+
+    if (item.kind === 'chat') {
+      return;
+    }
 
     setEmbeddedEditorProjectId(null);
     if (item.kind === 'carousel') {
@@ -685,7 +748,7 @@ export default function CreateHubPage() {
       setActivePreviewIndex(0);
       pushToast({
         title: 'Diterima dari HP!',
-        description: `Live Preview diperbarui: "${item.title}" (${item.payload.slides.length} slide).`,
+        description: `Chat & Live Preview diperbarui: "${item.title}" (${item.payload.slides.length} slide).`,
         variant: 'success',
       });
     } else if (item.kind === 'ideation') {
@@ -694,30 +757,39 @@ export default function CreateHubPage() {
       const audit = computeIdeationAudit(item.tree);
       pushToast({
         title: 'Bagan Ideation diterima dari HP!',
-        description: `"${item.title}" (${audit.pillarsCount} pillar • ${audit.specificsCount} ide) dibuka di kanan.`,
+        description: `Chat & bagan "${item.title}" (${audit.pillarsCount} pillar • ${audit.specificsCount} ide) dibuka di kanan.`,
         variant: 'success',
       });
     }
   }, [incomingRemotePayload, consumeIncomingRemotePayload, pushToast]);
 
-  // Mobile Auto-Push: if toggle is enabled and PC is online, push newly generated results automatically
+  // Mobile Auto-Push: if toggle is enabled and PC is online, sync chat & newly generated results automatically
   useEffect(() => {
     if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
     if (!autoPushToPc || desktopPeersCount === 0) return;
 
-    const sig =
+    const hasThinking = messages.some((m) => m.role === 'assistant' && m.kind === 'thinking');
+    if (hasThinking) return;
+
+    const lastMsg = messages[messages.length - 1];
+    const msgSig = `${activeSessionId}:${messages.length}:${lastMsg?.id || ''}`;
+    const stageSig =
       rightView === 'ideation' && ideationTree
         ? `ideation:${ideationTree.planId}:${computeIdeationAudit(ideationTree).specificsCount}:${computeIdeationAudit(ideationTree).pillarsCount}`
         : previewData
           ? `carousel:${previewData.project.title}:${previewData.slides.length}:${livePreviewMode}`
-          : '';
+          : 'chat-only';
 
-    if (!sig || sig === lastAutoPushedSignatureRef.current) return;
+    const sig = `${msgSig}|${stageSig}`;
+    if (messages.length === 0 && !previewData && !ideationTree) return;
+    if (sig === lastAutoPushedSignatureRef.current) return;
     lastAutoPushedSignatureRef.current = sig;
     void handlePushCurrentResultToPc(true);
   }, [
     autoPushToPc,
     desktopPeersCount,
+    activeSessionId,
+    messages,
     rightView,
     ideationTree,
     previewData,
