@@ -244,12 +244,55 @@ export function AdminProPackageTab() {
   ) => {
     setReviewingId(sub.id);
     try {
-      await reviewAdminPaymentSubmission(sub.id, decision, rejectReasonById[sub.id] || '');
+      const existingActiveSub =
+        decision === 'approved'
+          ? subscriptions.find(
+              (s) =>
+                (sub.userId && s.userId === sub.userId) ||
+                (sub.userEmail && s.userEmail?.toLowerCase() === sub.userEmail.toLowerCase())
+            )
+          : undefined;
+      const prevExpiresMs =
+        existingActiveSub &&
+        existingActiveSub.status === 'active' &&
+        existingActiveSub.tierId !== 'free' &&
+        existingActiveSub.expiresAt
+          ? new Date(existingActiveSub.expiresAt).getTime()
+          : 0;
+
+      const reviewRes = await reviewAdminPaymentSubmission(
+        sub.id,
+        decision,
+        rejectReasonById[sub.id] || ''
+      );
+
+      let wasAccumulated = Boolean(reviewRes.accumulated);
+      // Fallback accumulation for instances running older SQL before migration 030
+      if (
+        decision === 'approved' &&
+        reviewRes.accumulated === undefined &&
+        prevExpiresMs > Date.now() &&
+        sub.durationDays > 0 &&
+        sub.userEmail
+      ) {
+        const remainingDays = Math.ceil((prevExpiresMs - Date.now()) / 86_400_000);
+        await grantAdminUserSubscriptionByEmail({
+          email: sub.userEmail,
+          tierId: sub.tierId,
+          tierName: sub.tierName,
+          durationDays: sub.durationDays + remainingDays,
+          notes: `Perpanjangan terakumulasi otomatis (${sub.durationDays} + ${remainingDays} hari)`,
+        });
+        wasAccumulated = true;
+      }
+
       await hydrateMonetization();
       pushToast({
         title:
           decision === 'approved'
-            ? `Pembayaran disetujui — ${sub.tierName} aktif`
+            ? wasAccumulated
+              ? `Perpanjangan disetujui — sisa hari ${sub.tierName} terakumulasi!`
+              : `Pembayaran disetujui — ${sub.tierName} aktif`
             : 'Pembayaran ditolak',
         description: sub.userEmail || sub.senderName,
         variant: decision === 'approved' ? 'success' : 'warning',

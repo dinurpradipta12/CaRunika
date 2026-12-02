@@ -316,6 +316,119 @@ export function formatCooldownRemaining(cooldownUntil?: string | null): string {
   return `${mins} menit`;
 }
 
+export interface ProSubscriptionBadgeInfo {
+  hasProBadge: boolean;
+  tierName: string;
+  isLifetime: boolean;
+  remainingDays: number | null;
+  remainingLabel: string;
+  expiresDateLabel: string | null;
+  canRenewNow: boolean; // true strictly when active timed Pro has < 5 full days left
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Computes whether a user should display the Pro gold ring badge, remaining subscription
+ * duration label, and whether the `< 5 days` renewal button should appear.
+ */
+export function computeProSubscriptionBadgeInfo(
+  subscription: UserSubscriptionInfo,
+  isProActive: boolean,
+  nowMs = Date.now()
+): ProSubscriptionBadgeInfo {
+  const isActivePaidPro = Boolean(
+    isProActive &&
+      subscription &&
+      subscription.status === 'active' &&
+      subscription.tierId &&
+      subscription.tierId !== 'free'
+  );
+
+  if (!isActivePaidPro) {
+    return {
+      hasProBadge: false,
+      tierName: 'Free',
+      isLifetime: false,
+      remainingDays: null,
+      remainingLabel: '',
+      expiresDateLabel: null,
+      canRenewNow: false,
+    };
+  }
+
+  const tierName = subscription.tierName?.trim() || 'Cozel Pro';
+
+  if (!subscription.expiresAt) {
+    return {
+      hasProBadge: true,
+      tierName,
+      isLifetime: true,
+      remainingDays: null,
+      remainingLabel: 'Aktif Selamanya',
+      expiresDateLabel: null,
+      canRenewNow: false,
+    };
+  }
+
+  const expiresMs = new Date(subscription.expiresAt).getTime();
+  if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+    return {
+      hasProBadge: false,
+      tierName: 'Free',
+      isLifetime: false,
+      remainingDays: null,
+      remainingLabel: '',
+      expiresDateLabel: null,
+      canRenewNow: false,
+    };
+  }
+
+  const diffMs = expiresMs - nowMs;
+  const expiresDateLabel = new Date(expiresMs).toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  if (diffMs < DAY_MS) {
+    const hours = Math.max(1, Math.ceil(diffMs / 3_600_000));
+    return {
+      hasProBadge: true,
+      tierName,
+      isLifetime: false,
+      remainingDays: 0,
+      remainingLabel: `Sisa ${hours} jam lagi`,
+      expiresDateLabel,
+      canRenewNow: true,
+    };
+  }
+
+  if (diffMs < 5 * DAY_MS) {
+    const days = Math.max(1, Math.floor(diffMs / DAY_MS));
+    return {
+      hasProBadge: true,
+      tierName,
+      isLifetime: false,
+      remainingDays: days,
+      remainingLabel: `Sisa ${days} hari lagi`,
+      expiresDateLabel,
+      canRenewNow: true,
+    };
+  }
+
+  const days = Math.ceil(diffMs / DAY_MS);
+  return {
+    hasProBadge: true,
+    tierName,
+    isLifetime: false,
+    remainingDays: days,
+    remainingLabel: `Sisa ${days} hari`,
+    expiresDateLabel,
+    canRenewNow: false,
+  };
+}
+
 export function getTodayQuotaDateKey(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -589,13 +702,13 @@ export async function reviewAdminPaymentSubmission(
   submissionId: string,
   decision: 'approved' | 'rejected',
   adminNote = ''
-): Promise<void> {
+): Promise<{ ok: boolean; accumulated?: boolean; expiresAt?: string | null }> {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error('Supabase belum dikonfigurasi.');
   }
   const token = requireAdminToken();
-  const { error } = await client.rpc('admin_review_payment_submission', {
+  const { data, error } = await client.rpc('admin_review_payment_submission', {
     p_token: token,
     p_submission_id: submissionId,
     p_decision: decision,
@@ -604,6 +717,12 @@ export async function reviewAdminPaymentSubmission(
   if (error) {
     throw new Error(error.message);
   }
+  const raw = (data || {}) as Record<string, unknown>;
+  return {
+    ok: Boolean(raw.ok ?? true),
+    accumulated: typeof raw.accumulated === 'boolean' ? raw.accumulated : undefined,
+    expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : null,
+  };
 }
 
 export async function grantAdminUserSubscriptionByEmail(params: {
@@ -712,6 +831,8 @@ export interface QuickReviewPaymentResult {
   userEmail?: string | null;
   tierName?: string | null;
   amountIdr?: number;
+  accumulated?: boolean;
+  expiresAt?: string | null;
 }
 
 export async function quickReviewPaymentByTelegramKey(
@@ -742,5 +863,7 @@ export async function quickReviewPaymentByTelegramKey(
     userEmail: typeof raw.userEmail === 'string' ? raw.userEmail : null,
     tierName: typeof raw.tierName === 'string' ? raw.tierName : null,
     amountIdr: typeof raw.amountIdr === 'number' ? raw.amountIdr : 0,
+    accumulated: typeof raw.accumulated === 'boolean' ? raw.accumulated : undefined,
+    expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : null,
   };
 }

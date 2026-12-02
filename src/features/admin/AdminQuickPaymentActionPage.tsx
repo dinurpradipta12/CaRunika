@@ -101,6 +101,20 @@ export default function AdminQuickPaymentActionPage() {
                   {formatIdr(result.amountIdr || 0)}
                 </strong>
               </p>
+              {result.status === 'approved' && result.expiresAt ? (
+                <p>
+                  <span className="text-[var(--text-muted)]">
+                    {result.accumulated ? 'Terakumulasi s/d:' : 'Aktif hingga:'}
+                  </span>{' '}
+                  <strong className="text-emerald-700">
+                    {new Date(result.expiresAt).toLocaleDateString('id-ID', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </strong>
+                </p>
+              ) : null}
             </div>
 
             <div className="flex items-center justify-center gap-2 pt-2">

@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   ChevronDown,
+  Clock,
   Cloud,
   Copy,
   Crown,
@@ -27,6 +28,7 @@ import {
 import { BrandLogo } from '@/components/common/BrandLogo';
 import { isAdminAuthenticated } from '@/services/admin/adminService';
 import { applyAppUpdate, subscribeToAppUpdates } from '@/services/app/updateChecker';
+import { computeProSubscriptionBadgeInfo } from '@/services/monetization/monetizationService';
 import {
   buildInteractivePromptText,
   type PromptOutputFormat,
@@ -70,6 +72,9 @@ export function TopBar({
   const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
   const openUpgradeModal = useMonetizationStore((s) => s.openUpgradeModal);
   const latestSubmissionStatus = useMonetizationStore((s) => s.latestSubmission?.status);
+  const subscription = useMonetizationStore((s) => s.subscription);
+  const isProActive = useMonetizationStore((s) => s.isProActive);
+  const proInfo = computeProSubscriptionBadgeInfo(subscription, isProActive);
   const desktopPeersCount = useRemoteSyncStore((s) => s.desktopPeersCount);
   const pushToast = useToastStore((s) => s.pushToast);
 
@@ -468,39 +473,122 @@ export function TopBar({
               <button
                 type="button"
                 aria-label="Menu Akun Google"
-                title={authUser.displayName}
+                title={proInfo.hasProBadge ? `${authUser.displayName} • ${proInfo.tierName}` : authUser.displayName}
                 aria-expanded={accountMenuOpen}
                 onClick={() => {
                   setMenuOpen(false);
                   setBrandMenuOpen(false);
                   setAccountMenuOpen((v) => !v);
                 }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
-              >
-                {authUser.avatarUrl ? (
-                  <img
-                    src={authUser.avatarUrl}
-                    alt={authUser.displayName}
-                    referrerPolicy="no-referrer"
-                    className="h-7 w-7 rounded-full object-cover"
-                  />
-                ) : (
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent-color)] text-[11px] font-semibold text-[var(--accent-foreground)]">
-                    {authUser.displayName.charAt(0).toUpperCase()}
-                  </span>
+                className={cn(
+                  'relative inline-flex items-center justify-center rounded-full text-xs font-medium transition-transform cs-focus cursor-pointer',
+                  proInfo.hasProBadge
+                    ? 'h-9 w-9 bg-gradient-to-tr from-amber-500 via-yellow-300 to-amber-600 p-[2px] text-amber-950 shadow-[0_0_12px_rgba(245,158,11,0.38)] hover:scale-[1.03]'
+                    : 'h-8 w-8 border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
                 )}
+              >
+                <span
+                  className={cn(
+                    'flex h-full w-full items-center justify-center overflow-hidden rounded-full',
+                    proInfo.hasProBadge && 'border border-white/85 bg-[var(--surface-primary)] dark:border-slate-900'
+                  )}
+                >
+                  {authUser.avatarUrl ? (
+                    <img
+                      src={authUser.avatarUrl}
+                      alt={authUser.displayName}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent-color)] text-[11px] font-semibold text-[var(--accent-foreground)]">
+                      {authUser.displayName.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </span>
+                {proInfo.hasProBadge ? (
+                  <span className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-1.5 py-[1px] text-[8px] font-black uppercase leading-none tracking-wider text-amber-950 shadow-xs ring-1 ring-[var(--surface-primary)]">
+                    PRO
+                  </span>
+                ) : null}
               </button>
 
               {accountMenuOpen ? (
-                <div className="cs-popover-in absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2 shadow-lg">
+                <div className="cs-popover-in absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2 shadow-lg">
                   <div className="border-b border-[var(--border-color)]/70 px-2.5 pb-2.5 pt-1">
-                    <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                      {authUser.displayName}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                        {authUser.displayName}
+                      </p>
+                      {proInfo.hasProBadge ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-gradient-to-r from-amber-500/15 to-yellow-400/20 px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider text-amber-800">
+                          <Crown className="h-2.5 w-2.5 text-amber-600" />
+                          <span>PRO</span>
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="truncate text-[11px] text-[var(--text-muted)]">
                       {authUser.email || 'Akun Google Terhubung'}
                     </p>
                   </div>
+
+                  {proInfo.hasProBadge ? (
+                    <div
+                      className={cn(
+                        'mt-1.5 rounded-xl border p-2.5 text-xs',
+                        proInfo.canRenewNow
+                          ? 'border-amber-500/40 bg-amber-500/10'
+                          : 'border-amber-500/25 bg-gradient-to-br from-amber-500/10 via-yellow-500/5 to-transparent'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-bold text-[var(--text-primary)]">
+                          <Crown className="h-3.5 w-3.5 text-amber-500" />
+                          <span className="truncate">{proInfo.tierName}</span>
+                        </span>
+                        <span
+                          className={cn(
+                            'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold',
+                            proInfo.canRenewNow
+                              ? 'bg-amber-500/20 text-amber-900'
+                              : 'bg-emerald-500/15 text-emerald-800'
+                          )}
+                        >
+                          <Clock className="h-2.5 w-2.5" />
+                          <span>{proInfo.remainingLabel}</span>
+                        </span>
+                      </div>
+
+                      {proInfo.expiresDateLabel ? (
+                        <p className="mt-1 text-[10.5px] text-[var(--text-muted)]">
+                          Aktif s/d {proInfo.expiresDateLabel}
+                        </p>
+                      ) : null}
+
+                      {proInfo.canRenewNow ? (
+                        <div className="mt-2 space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              openUpgradeModal();
+                            }}
+                            className="cs-press flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 shadow-xs transition hover:brightness-95 cursor-pointer"
+                          >
+                            <Crown className="h-3.5 w-3.5" />
+                            <span>
+                              {latestSubmissionStatus === 'pending'
+                                ? 'Menunggu Verifikasi Perpanjangan'
+                                : 'Perpanjang Paket Pro'}
+                            </span>
+                          </button>
+                          <p className="text-center text-[9.5px] leading-tight text-amber-800">
+                            Sisa masa aktif otomatis terakumulasi saat disetujui
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   <div className="mt-1.5 space-y-0.5">
                     <button
@@ -726,6 +814,22 @@ export function TopBar({
                 <Crown className="h-3.5 w-3.5 text-amber-600" />
                 <span>{latestSubmissionStatus === 'pending' ? 'Menunggu Verifikasi Pro' : 'Upgrade ke Pro'}</span>
               </button>
+            ) : proInfo.hasProBadge && proInfo.canRenewNow ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  openUpgradeModal();
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-500 px-3 py-2 text-xs font-bold text-amber-950 shadow-xs cursor-pointer"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                <span>
+                  {latestSubmissionStatus === 'pending'
+                    ? 'Menunggu Verifikasi Perpanjangan'
+                    : `Perpanjang Paket Pro (${proInfo.remainingLabel})`}
+                </span>
+              </button>
             ) : null}
 
             <div className="grid grid-cols-2 gap-1.5">
@@ -764,24 +868,40 @@ export function TopBar({
             {authStatus === 'authenticated' && authUser ? (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/50 px-2.5 py-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  {authUser.avatarUrl ? (
-                    <img
-                      src={authUser.avatarUrl}
-                      alt={authUser.displayName}
-                      referrerPolicy="no-referrer"
-                      className="h-8 w-8 shrink-0 rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-color)] text-xs font-semibold text-[var(--accent-foreground)]">
-                      {authUser.displayName.charAt(0).toUpperCase()}
-                    </span>
-                  )}
+                  <div
+                    className={cn(
+                      'relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
+                      proInfo.hasProBadge
+                        ? 'bg-gradient-to-tr from-amber-500 via-yellow-300 to-amber-600 p-[2px] shadow-[0_0_10px_rgba(245,158,11,0.3)]'
+                        : ''
+                    )}
+                  >
+                    {authUser.avatarUrl ? (
+                      <img
+                        src={authUser.avatarUrl}
+                        alt={authUser.displayName}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center rounded-full bg-[var(--accent-color)] text-xs font-semibold text-[var(--accent-foreground)]">
+                        {authUser.displayName.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                    {proInfo.hasProBadge ? (
+                      <span className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-1.5 py-[1px] text-[7.5px] font-black uppercase leading-none tracking-wider text-amber-950 ring-1 ring-[var(--surface-primary)]">
+                        PRO
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
                       {authUser.displayName}
                     </p>
                     <p className="truncate text-[10px] text-[var(--text-muted)]">
-                      {authUser.email || 'Akun Google'}
+                      {proInfo.hasProBadge
+                        ? `${proInfo.tierName} • ${proInfo.remainingLabel}`
+                        : authUser.email || 'Akun Google'}
                     </p>
                   </div>
                 </div>

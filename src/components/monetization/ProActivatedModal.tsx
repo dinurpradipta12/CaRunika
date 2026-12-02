@@ -46,7 +46,7 @@ export function ProActivatedModal() {
     window.addEventListener('focus', onFocus);
 
     let intervalId: number | undefined;
-    if (config.isEnabled && !isProActive && latestSubmission?.status === 'pending') {
+    if (config.isEnabled && latestSubmission?.status === 'pending') {
       intervalId = window.setInterval(() => {
         void hydrateMonetization();
       }, 15000);
@@ -65,7 +65,7 @@ export function ProActivatedModal() {
     if (!config.isEnabled || !isProActive) return;
     if (!subscription || subscription.tierId === 'free' || subscription.status !== 'active') return;
 
-    const activationStamp = subscription.startsAt || subscription.updatedAt || 'active';
+    const activationStamp = `${subscription.startsAt || ''}:${subscription.expiresAt || 'lifetime'}`;
     const seenKey = `${SEEN_STORAGE_PREFIX}:${userId}:${activationStamp}`;
     try {
       if (window.localStorage.getItem(seenKey) === '1') return;
@@ -89,7 +89,7 @@ export function ProActivatedModal() {
 
   const handleClose = () => {
     if (userId) {
-      const activationStamp = subscription.startsAt || subscription.updatedAt || 'active';
+      const activationStamp = `${subscription.startsAt || ''}:${subscription.expiresAt || 'lifetime'}`;
       const seenKey = `${SEEN_STORAGE_PREFIX}:${userId}:${activationStamp}`;
       try {
         window.localStorage.setItem(seenKey, '1');

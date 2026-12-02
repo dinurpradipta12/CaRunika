@@ -14,6 +14,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import {
+  computeProSubscriptionBadgeInfo,
   formatIdr,
   PRO_FEATURE_DESCRIPTIONS,
   submitQrisPaymentProof,
@@ -29,7 +30,9 @@ export function UpgradeProModal() {
   const featureReason = useMonetizationStore((s) => s.upgradeFeatureReason);
   const config = useMonetizationStore((s) => s.config);
   const latestSubmission = useMonetizationStore((s) => s.latestSubmission);
+  const subscription = useMonetizationStore((s) => s.subscription);
   const isProActive = useMonetizationStore((s) => s.isProActive);
+  const proInfo = computeProSubscriptionBadgeInfo(subscription, isProActive);
   const closeUpgradeModal = useMonetizationStore((s) => s.closeUpgradeModal);
   const hydrateMonetization = useMonetizationStore((s) => s.hydrateMonetization);
   const authStatus = useAuthStore((s) => s.status);
@@ -151,10 +154,19 @@ export function UpgradeProModal() {
             </div>
             <h2 className="text-lg font-bold text-[var(--text-primary)]">
               {selectedTier
-                ? `Pembayaran QRIS — ${selectedTier.name}`
-                : 'Buka Seluruh Fitur Produksi Cozel'}
+                ? proInfo.hasProBadge
+                  ? `Perpanjang QRIS — ${selectedTier.name}`
+                  : `Pembayaran QRIS — ${selectedTier.name}`
+                : proInfo.hasProBadge
+                  ? 'Perpanjang Langganan Cozel Pro'
+                  : 'Buka Seluruh Fitur Produksi Cozel'}
             </h2>
-            {reasonMeta && !selectedTier ? (
+            {proInfo.hasProBadge && !selectedTier ? (
+              <p className="text-xs text-emerald-700">
+                Paket aktif saat ini: <strong>{proInfo.tierName}</strong> ({proInfo.remainingLabel}).
+                Durasi paket baru akan <strong>otomatis diakumulasikan</strong> ke sisa masa aktifmu.
+              </p>
+            ) : reasonMeta && !selectedTier ? (
               <p className="text-xs text-[var(--text-secondary)]">
                 <strong>{reasonMeta.title}:</strong> {reasonMeta.summary}
               </p>
@@ -247,7 +259,7 @@ export function UpgradeProModal() {
                     <div className="mt-4 pt-2">
                       {isFree ? (
                         <Button size="sm" variant="outline" className="w-full" disabled>
-                          Paket Saat Ini (Free)
+                          {proInfo.hasProBadge ? 'Paket Dasar (Gratis)' : 'Paket Saat Ini (Free)'}
                         </Button>
                       ) : (
                         <Button
@@ -257,7 +269,7 @@ export function UpgradeProModal() {
                           onClick={() => setSelectedTier(pkg)}
                         >
                           <QrCode className="h-3.5 w-3.5" />
-                          <span>Pilih {pkg.name}</span>
+                          <span>{proInfo.hasProBadge ? `Perpanjang ${pkg.name}` : `Pilih ${pkg.name}`}</span>
                         </Button>
                       )}
                     </div>
