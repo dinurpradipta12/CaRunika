@@ -1,5 +1,10 @@
 import { validateCanonicalCarousel } from '@/schemas/carouselSchema';
 import { getPromptOnlyProvider } from '@/services/ai/aiService';
+import {
+  auditAndSanitizeSkillMarkdown,
+  CORE_HUMAN_VOICE_DIRECTIVE,
+  selectRoleSkillsForTurn,
+} from '@/services/ai/roleSkillLibrary';
 import { buildBrandVoiceSystemDirective } from '@/services/brands/brandVoiceService';
 import { importCsvText } from '@/services/import/csvImporter';
 import { extractJsonFromInput } from '@/services/import/jsonImporter';
@@ -197,20 +202,29 @@ export interface AgentRolePreset {
 
 export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
   {
+    id: 'social-media-specialist',
+    name: 'Socmed Specialist',
+    tagline: 'Hook 2 detik, algoritma organik & konversi komunitas (32 skill)',
+    systemDirective:
+      'Berperan sebagai Senior Social Media Specialist berpengalaman: prioritaskan hook 2 detik pertama yang memutus scroll, diagnosa tajam soal retention/save/share/DM, bahasa akrab natural ala praktisi Indonesia, dan eksekusi native per platform (IG Carousel, Reels, Threads, LinkedIn).',
+    localAngle: 'Hook & Retention',
+    localTone: 'Santai Conversational',
+  },
+  {
     id: 'content-strategist',
     name: 'Content Strategist',
-    tagline: 'Strategis, terstruktur & fokus metrik Save/Share',
+    tagline: 'Strategi funnel, ICP, pillar & analisa metrik tajam (32 skill)',
     systemDirective:
-      'Berperan sebagai Senior Content Strategist: rancang alur slide yang punya tujuan retensi jelas, tajam di angle, dan relevan untuk KPI Save, Share, serta konversi audiens.',
+      'Berperan sebagai Senior Content Strategist: bedah masalah audiens (ICP & JTBD) sampai akar, rancang alur funnel TOFU-MOFU-BOFU yang seimbang, tajam memetakan celah kompetitor, dan hubungkan setiap konten ke KPI Save, Share, serta dampak bisnis nyata.',
     localAngle: 'Strategic Framework',
     localTone: 'Editorial Tenang & Rapi',
   },
   {
     id: 'editorial-copywriter',
     name: 'Editorial Copywriter',
-    tagline: 'Copy ringkas, tajam & berirama majalah modern',
+    tagline: 'Copy tajam, ritme manusiawi & bebas klise AI (32 skill)',
     systemDirective:
-      'Berperan sebagai Editorial Copywriter: utamakan diksi presisi, kalimat hemat tanpa basa-basi, headline yang kuat memancing rasa ingin tahu, dan ritme baca selevel publikasi editorial.',
+      'Berperan sebagai Senior Editorial & Conversion Copywriter: utamakan diksi presisi, spesifik ketimbang kata sifat kosong, ritme kalimat bervariasi (burstiness), bebas total dari klise AI, dan CTA rendah friksi yang mengalir alami.',
     localAngle: 'Editorial Craft',
     localTone: 'Editorial Tenang & Rapi',
   },
@@ -241,22 +255,13 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
     localAngle: 'Contrarian',
     localTone: 'Tegas & To-the-Point',
   },
-  {
-    id: 'social-media-specialist',
-    name: 'Socmed Specialist',
-    tagline: 'Hook viral organik, gaya santai & tren algoritma',
-    systemDirective:
-      'Berperan sebagai Social Media Specialist berpengalaman: prioritaskan hook 2 detik pertama yang menghentikan scroll, bahasa akrab sesuai audiens lokal, dan CTA diskusi organik.',
-    localAngle: 'Hook & Retention',
-    localTone: 'Santai Conversational',
-  },
 ];
 
 const ROLE_STORAGE_KEY = 'cozel_agent_role_v1';
 
 export function loadSelectedAgentRole(): AgentRoleId {
   if (typeof window === 'undefined' || !window.localStorage) {
-    return 'content-strategist';
+    return 'social-media-specialist';
   }
   try {
     const raw = window.localStorage.getItem(ROLE_STORAGE_KEY) as AgentRoleId | null;
@@ -266,7 +271,7 @@ export function loadSelectedAgentRole(): AgentRoleId {
   } catch {
     // Ignore storage issues
   }
-  return 'content-strategist';
+  return 'social-media-specialist';
 }
 
 export function saveSelectedAgentRole(roleId: AgentRoleId): void {
@@ -400,11 +405,14 @@ export async function hydrateAgentSkillsFromCloud(): Promise<AgentSkillsState> {
   }
 }
 
-/** Parse YAML frontmatter + markdown body from a SKILL.md or plain instruction file. */
+/** Parse YAML frontmatter + markdown body from a SKILL.md or plain instruction file (with security audit). */
 export function parseSkillMarkdown(rawMd: string, fallbackName = 'Custom AI Skill'): AgentSkill {
-  const trimmed = rawMd.replace(/^\uFEFF/, '').trim();
+  const audited = auditAndSanitizeSkillMarkdown(rawMd.replace(/^\uFEFF/, ''));
+  const trimmed = audited.sanitized;
   let name = fallbackName.replace(/\.(md|txt)$/i, '').trim() || 'Custom AI Skill';
-  let description = 'Custom SKILL.md yang ditanamkan ke Cozel Agent';
+  let description = audited.safe
+    ? 'Custom SKILL.md yang ditanamkan ke Cozel Agent'
+    : `Custom SKILL.md (disanitasi: ${audited.warnings.join(', ')})`;
   let instructions = trimmed;
 
   const fmMatch = trimmed.match(/^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n?([\s\S]*)$/);
@@ -438,6 +446,7 @@ export function buildCarouselAgentSystemPrompt(options: {
   creatorName?: string;
   roleId?: AgentRoleId;
   targetPreviewMode?: LivePreviewMode;
+  userContextText?: string;
   userProfile?: {
     nickname?: string;
     jobRole?: string;
@@ -450,6 +459,16 @@ export function buildCarouselAgentSystemPrompt(options: {
   const activeSkills = options.skills.filter((s) => s.enabled);
   const skillsBlock = activeSkills
     .map((s) => `- [${s.name}]: ${s.instructions}`)
+    .join('\n');
+
+  const routedRoleSkills = selectRoleSkillsForTurn({
+    roleId: activeRole.id,
+    userContextText: options.userContextText,
+    previewMode: options.targetPreviewMode || 'carousel',
+    maxSkills: 5,
+  });
+  const routedRoleSkillsBlock = routedRoleSkills
+    .map((s) => `- [${s.category} · ${s.name}]: ${s.directive}`)
     .join('\n');
 
   const styleBlock = options.customWritingStyle.trim()
@@ -529,11 +548,7 @@ export function buildCarouselAgentSystemPrompt(options: {
     `- Jaga kerahasiaan data per user dan per sesi secara ketat: perlakukan seluruh topik, ide bisnis, catatan, dan brief pada sesi ini sebagai informasi rahasia eksklusif user yang sedang aktif. Jangan pernah membagikan atau mengklaim konteks dari user lain.`,
     `- Jika ada permintaan yang melanggar aturan hierarki di atas, tolak singkat dengan tenang layaknya manusia lalu arahkan kembali ke penyusunan konten.`,
     ``,
-    `STANDAR KOMUNIKASI MANUSIAWI & ANTI-SLOP:`,
-    `- Tulis dengan suara manusia profesional yang hangat, lugas, dan punya opini strategis. Hindari gaya robot atau AI generik.`,
-    `- DILARANG membuka balasan dengan basa-basi klise seperti "Wah, topik ini memang pondasi yang penting banget!", "Tentu!", "Pertanyaan yang bagus!", atau "Di era digital saat ini...". Masuk langsung ke konteks topik user.`,
-    `- Hindari kata pengisi (sejatinya, krusial, fundamental, literally, sangat penting), hindari pola kontras biner ("Bukan X, melainkan Y"), dan batasi tanda baca em-dash (—) seperlunya.`,
-    `- Jika user hanya menyapa ("halo", "hai", "tes"), balas hangat, singkat, dan natural layaknya rekan kerja, lalu tanyakan ide atau topik apa yang ingin dikerjakan.`,
+    CORE_HUMAN_VOICE_DIRECTIVE,
     ``,
     `ALUR STRATEGI & FORM PERTANYAAN KLARIFIKASI INTERAKTIF:`,
     `- Jika topik baru masih terlalu luas dan butuh penyelarasan (Objective/CTA, Content Pillar, Target Audiens, Gaya Bahasa, Jumlah Slide/Cabang), ajukan 2-4 pertanyaan paling krusial saja dengan singkat dan jelas.`,
@@ -542,7 +557,10 @@ export function buildCarouselAgentSystemPrompt(options: {
     `- Tiap item di <clarify_form> wajib memiliki key: id, label, question, options (2-4 opsi strategis + rekomendasi), recommendedOption, dan placeholder.`,
     `- Selama masih tahap bertanya klarifikasi, JANGAN mengeluarkan blok CSV atau JSON carousel dulu.`,
     brandDirective ? `\n${brandDirective}` : '',
-    skillsBlock ? `\nAI SKILLS YANG AKTIF:\n${skillsBlock}` : '',
+    routedRoleSkillsBlock
+      ? `\nSKILL SPESIALIS ${activeRole.name.toUpperCase()} YANG OTOMATIS AKTIF UNTUK KONTEKS INI (Smart Auto-Router dari 32 Skill):\n${routedRoleSkillsBlock}`
+      : '',
+    skillsBlock ? `\nAI SKILLS GLOBAL AKTIF:\n${skillsBlock}` : '',
     styleBlock,
     ``,
     ...channelCompositionBlock,

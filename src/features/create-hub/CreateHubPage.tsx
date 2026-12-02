@@ -2754,6 +2754,7 @@ export default function CreateHubPage() {
               ),
               creatorName: displayName,
               roleId: activeRoleId,
+              userContextText: cleanText,
               targetPreviewMode: opts?.localAnglePlatform
                 ? detectPreviewModeFromPlatform(opts.localAnglePlatform)
                 : livePreviewMode,
