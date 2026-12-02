@@ -2,8 +2,11 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
   Check,
   Copy,
+  FolderOpen,
   ImagePlus,
   Link2,
   Loader2,
@@ -25,18 +28,24 @@ export function BioOptimizerBoard({
   result,
   screenshotDataUrl,
   analyzing,
+  isSaved = false,
   onUploadScreenshot,
   onApplyEffectiveBio,
   onPurgeScreenshot,
   onRequestFreshSuggestion,
+  onSaveResult,
+  onOpenSavedLibrary,
 }: {
   result: BioOptimizationResult | null;
   screenshotDataUrl: string | null;
   analyzing: boolean;
+  isSaved?: boolean;
   onUploadScreenshot: (file: File) => void;
   onApplyEffectiveBio: () => void;
   onPurgeScreenshot: () => void;
   onRequestFreshSuggestion: () => void;
+  onSaveResult?: () => void;
+  onOpenSavedLibrary?: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [viewMode, setViewMode] = useState<'before' | 'after'>('before');
@@ -179,7 +188,7 @@ export function BioOptimizerBoard({
   return (
     <div
       style={whiteboardStyle}
-      className="cs-scroller flex-1 min-h-0 overflow-y-auto rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3 sm:p-4"
+      className="@container cs-scroller flex-1 min-h-0 overflow-y-auto rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3 sm:p-4"
     >
       <input
         ref={fileInputRef}
@@ -267,6 +276,34 @@ export function BioOptimizerBoard({
                 <ImagePlus className="h-3 w-3" />
                 <span>Ganti Foto</span>
               </button>
+
+              {onSaveResult ? (
+                <button
+                  type="button"
+                  onClick={onSaveResult}
+                  className={cn(
+                    'cs-press inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-semibold transition-colors cursor-pointer',
+                    isSaved
+                      ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-800 hover:bg-emerald-500/20'
+                      : 'border-[var(--accent-color)]/35 bg-[var(--accent-color)] text-[var(--accent-foreground)] hover:opacity-90'
+                  )}
+                >
+                  {isSaved ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}
+                  <span>{isSaved ? 'Tersimpan' : 'Simpan Hasil'}</span>
+                </button>
+              ) : null}
+
+              {onOpenSavedLibrary ? (
+                <button
+                  type="button"
+                  onClick={onOpenSavedLibrary}
+                  title="Buka halaman Arsip Analisa Bio"
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 text-[10.5px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                >
+                  <FolderOpen className="h-3 w-3" />
+                  <span>Arsip Bio</span>
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -275,10 +312,10 @@ export function BioOptimizerBoard({
           </p>
         </div>
 
-        {/* MIDDLE 3-COLUMN WHITEBOARD ROW: Left (Improvements) | Center (Profile Preview) | Right (Stacked Name Evaluations) */}
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-12 items-stretch">
+        {/* MIDDLE 3-COLUMN WHITEBOARD ROW: Container-responsive so Left/Center/Right adapt cleanly to card/pane width */}
+        <div className="grid grid-cols-1 gap-3 @[760px]:grid-cols-[minmax(0,1fr)_minmax(240px,1.06fr)_minmax(0,1fr)] items-stretch">
           {/* LEFT CARD — Perbaikan Username, Name, Bio & CTA */}
-          <div className="xl:col-span-4 flex flex-col rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3.5 shadow-xs space-y-2.5">
+          <div className="min-w-0 flex flex-col rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-3.5 shadow-xs space-y-2.5">
             <div className="flex items-center justify-between">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Perbaikan Profil
@@ -352,8 +389,8 @@ export function BioOptimizerBoard({
             ))}
           </div>
 
-          {/* CENTER — Profile Screenshot (Before, auto-cropped bio header full-bleed) OR Live Optimized Profile Mockup (After) */}
-          <div className="xl:col-span-4 flex flex-col">
+          {/* CENTER — Profile Screenshot (Before, full-width unclipped bio header) OR Live Optimized Profile Mockup (After) */}
+          <div className="min-w-0 flex flex-col">
             <div
               className={cn(
                 'flex h-full w-full flex-col rounded-[24px] border-2 bg-[var(--surface-primary)] p-3 shadow-md transition-all duration-300',
@@ -386,12 +423,12 @@ export function BioOptimizerBoard({
               </div>
 
               {!isAfter && screenshotDataUrl ? (
-                <div className="flex flex-1 flex-col gap-2.5">
-                  <div className="relative flex-1 overflow-hidden rounded-2xl border border-[var(--border-color)] bg-black/90">
+                <div className="flex flex-1 flex-col justify-between gap-2.5">
+                  <div className="w-full overflow-hidden rounded-2xl border border-[var(--border-color)] bg-black/95">
                     <img
                       src={screenshotDataUrl}
                       alt="Crop bagian bio profil sebelum optimasi"
-                      className="h-full w-full object-cover object-top"
+                      className="block h-auto w-full object-contain"
                     />
                   </div>
                   <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/65 p-2.5 text-left">
@@ -403,10 +440,10 @@ export function BioOptimizerBoard({
                         {result.readAccuracyPercent}% akurat
                       </span>
                     </div>
-                    <p className="mt-1 truncate text-[11px] font-bold text-[var(--text-primary)]">
+                    <p className="mt-1 break-words text-[11px] font-bold text-[var(--text-primary)]">
                       {result.before.username} · {result.before.displayName}
                     </p>
-                    <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                    <p className="mt-0.5 whitespace-pre-line break-words text-[10.5px] leading-snug text-[var(--text-secondary)]">
                       {result.before.bio}
                     </p>
                   </div>
@@ -512,8 +549,8 @@ export function BioOptimizerBoard({
             </div>
           </div>
 
-          {/* RIGHT STACKED CARDS — Efektivitas & Evaluasi Nama (Vertikal dari Atas ke Bawah) */}
-          <div className="xl:col-span-4 flex flex-col justify-between gap-2.5">
+          {/* RIGHT STACKED CARDS — Efektivitas & Evaluasi Nama (Vertikal dari Atas ke Bawah, responsif mengikuti lebar card) */}
+          <div className="min-w-0 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between px-0.5">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Efektivitas &amp; Evaluasi Nama

@@ -45,6 +45,9 @@ const DecksPage = lazyWithChunkRetry(() => import('@/features/decks/DecksPage'))
 const IdeationLibraryPage = lazyWithChunkRetry(
   () => import('@/features/ideation/IdeationLibraryPage')
 );
+const BioLibraryPage = lazyWithChunkRetry(
+  () => import('@/features/bio-optimizer/BioLibraryPage')
+);
 const IdeationPublicPreviewPage = lazyWithChunkRetry(
   () => import('@/features/ideation/IdeationPublicPreviewPage')
 );
@@ -116,6 +119,16 @@ export function AppRouter() {
           <WithShell>
             <RequireAuth featureName="Ideation">
               <IdeationLibraryPage />
+            </RequireAuth>
+          </WithShell>
+        }
+      />
+      <Route
+        path="/bio-library"
+        element={
+          <WithShell>
+            <RequireAuth featureName="Bio Library">
+              <BioLibraryPage />
             </RequireAuth>
           </WithShell>
         }

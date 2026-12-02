@@ -163,6 +163,7 @@ export function TopBar({
     { to: '/pipeline', label: 'Pipeline' },
     { to: '/reels', label: 'Reels' },
     { to: '/ideation', label: 'Ideation' },
+    { to: '/bio-library', label: 'Bio', title: 'Arsip Analisa Bio' },
     { to: '/analytics', label: 'Analytics' },
     { to: '/style', label: 'Style', title: 'Templates & Fonts' },
     ...(isAdmin ? [{ to: '/admin', label: 'Admin', isAdminLink: true }] : []),

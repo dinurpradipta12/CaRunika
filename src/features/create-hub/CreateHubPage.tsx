@@ -161,6 +161,10 @@ import {
   getSavedIdeationById,
   saveIdeationBoard,
 } from '@/services/ideation/ideationLibraryService';
+import {
+  getSavedBioAnalysisById,
+  saveBioAnalysis,
+} from '@/services/bio/bioLibraryService';
 import type { ChatSessionRecord, StoredChatMessage } from '@/services/storage/db';
 import { buildDeckBrandingFromBrand, resolveEffectiveWritingStyle } from '@/services/brands/brandVoiceService';
 import {
@@ -470,6 +474,8 @@ export default function CreateHubPage() {
   const urlMode = searchParams.get('mode');
   const urlIdeationId = searchParams.get('ideationId');
   const urlPlanId = searchParams.get('planId');
+  const urlView = searchParams.get('view');
+  const urlBioId = searchParams.get('bioId');
   const chatInputId = useId();
   const attachMenuId = useId();
   const modelMenuId = useId();
@@ -565,6 +571,24 @@ export default function CreateHubPage() {
   const [bioResult, setBioResult] = useState<BioOptimizationResult | null>(null);
   const [bioScreenshotDataUrl, setBioScreenshotDataUrl] = useState<string | null>(null);
   const [analyzingBio, setAnalyzingBio] = useState(false);
+  const [activeSavedBioId, setActiveSavedBioId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (urlView === 'bio') {
+      if (useMonetizationStore.getState().guardProFeature('bio_optimizer')) {
+        setRightView('bio');
+      }
+    }
+    if (urlBioId) {
+      const saved = getSavedBioAnalysisById(urlBioId);
+      if (saved && useMonetizationStore.getState().guardProFeature('bio_optimizer')) {
+        setBioResult(saved.result);
+        setActiveSavedBioId(saved.id);
+        setBioScreenshotDataUrl(null);
+        setRightView('bio');
+      }
+    }
+  }, [urlView, urlBioId]);
 
   // Refs
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1800,6 +1824,7 @@ export default function CreateHubPage() {
       }
 
       setBioResult(nextResult);
+      setActiveSavedBioId(null);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === thinkId
@@ -6225,6 +6250,7 @@ export default function CreateHubPage() {
                   result={bioResult}
                   screenshotDataUrl={bioScreenshotDataUrl}
                   analyzing={analyzingBio}
+                  isSaved={Boolean(activeSavedBioId)}
                   onUploadScreenshot={(file) => void handleBioScreenshotFile(file)}
                   onApplyEffectiveBio={() => {
                     setBioResult((prev) => (prev ? { ...prev, optimizedApplied: true } : prev));
@@ -6238,6 +6264,19 @@ export default function CreateHubPage() {
                     setBioScreenshotDataUrl(null);
                   }}
                   onRequestFreshSuggestion={() => void handleRefineBioSuggestion()}
+                  onSaveResult={() => {
+                    if (!bioResult) return;
+                    const saved = saveBioAnalysis(bioResult, activeSavedBioId);
+                    setActiveSavedBioId(saved.id);
+                    setBioResult(saved.result);
+                    setBioScreenshotDataUrl(null);
+                    pushToast({
+                      title: 'Hasil analisa bio disimpan',
+                      description: 'Tersimpan ringan di halaman Arsip Bio (tanpa gambar mentah).',
+                      variant: 'success',
+                    });
+                  }}
+                  onOpenSavedLibrary={() => navigate('/bio-library')}
                 />
               </Suspense>
             ) : rightView === 'ideation' ? (
