@@ -9,7 +9,7 @@ import { syncProviderKeysWithCloud } from '@/services/ai/byokStorage';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useRemoteSyncStore } from '@/stores/useRemoteSyncStore';
 
-type SettingsDrawerTab = 'profile' | 'ai-sync' | 'export';
+type SettingsDrawerTab = 'profile' | 'ai-sync' | 'skills' | 'export';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();

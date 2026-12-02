@@ -5480,7 +5480,7 @@ export default function CreateHubPage() {
                               onClick={() => {
                                 setRoleMenuOpen(false);
                                 window.dispatchEvent(
-                                  new CustomEvent('carousel:open-settings', { detail: { tab: 'ai-sync' } })
+                                  new CustomEvent('carousel:open-settings', { detail: { tab: 'skills' } })
                                 );
                               }}
                               className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cs-focus cursor-pointer"

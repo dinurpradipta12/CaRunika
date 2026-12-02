@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { BookOpen, Check, Cloud, FileUp, Save, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import {
   hydrateAgentSkillsFromCloud,
   loadAgentSkillsState,
@@ -16,16 +17,19 @@ import { isSupabaseConfigured } from '@/services/supabase/client';
 import { useToastStore } from '@/stores/useToastStore';
 
 /**
- * Manages AI Skills (Anti-Slop, Editorial Designer, Content Strategist, custom SKILL.md uploads)
- * and custom writing style instructions inside Settings, with explicit Save & Cloud Sync.
+ * Manages AI Skills (active built-in/custom SKILL.md, custom writing style,
+ * and the 96-skill Role Library) inside dedicated non-overlapping sub-tabs.
  */
 export function AgentSkillsManager() {
   const pushToast = useToastStore((s) => s.pushToast);
   const skillFileInputRef = useRef<HTMLInputElement | null>(null);
   const [skillsState, setSkillsState] = useState<AgentSkillsState>(() => loadAgentSkillsState());
-  const [draftWritingStyle, setDraftWritingStyle] = useState<string>(() => loadAgentSkillsState().customWritingStyle);
+  const [draftWritingStyle, setDraftWritingStyle] = useState<string>(
+    () => loadAgentSkillsState().customWritingStyle
+  );
   const [saving, setSaving] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
+  const [activeSubTab, setActiveSubTab] = useState<'active-skills' | 'role-library'>('active-skills');
   const [libraryRole, setLibraryRole] = useState<
     'social-media-specialist' | 'content-strategist' | 'editorial-copywriter'
   >('social-media-specialist');
@@ -107,7 +111,7 @@ export function AgentSkillsManager() {
   const enabledCount = skillsState.skills.filter((s) => s.enabled).length;
 
   return (
-    <div className="space-y-3 border-t border-[var(--border-color)] pt-3">
+    <div className="space-y-4">
       <input
         ref={skillFileInputRef}
         type="file"
@@ -116,196 +120,216 @@ export function AgentSkillsManager() {
         onChange={handleUploadSkillFile}
       />
 
+      {/* Clean Sub-Tab Switcher so Active Skills and 96 Role Library never stack/overlap */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-start gap-2">
-          <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-[var(--editorial-highlight)]" />
-          <div>
-            <h4 className="text-xs font-semibold text-[var(--text-primary)]">
-              AI Skills &amp; Gaya Kepenulisan ({enabledCount} aktif)
-            </h4>
-            <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-              Aktifkan skill bawaan (Anti-Slop, Editorial Designer, Content Strategist) atau unggah file SKILL.md kustom.
-            </p>
-          </div>
-        </div>
-
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => skillFileInputRef.current?.click()}
+        <SlidingPillTrack
+          activeKey={activeSubTab}
+          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-xs"
+          pillClassName="rounded-lg bg-[var(--surface-primary)] shadow-2xs"
         >
-          <FileUp className="h-3 w-3" />
-          <span>Upload SKILL.md</span>
-        </Button>
-      </div>
-
-      <div className="cs-scroller max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
-        {skillsState.skills.map((skill) => (
-          <div
-            key={skill.id}
-            className="flex items-start justify-between gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5 text-xs"
+          <button
+            type="button"
+            data-pill-active={activeSubTab === 'active-skills' ? 'true' : undefined}
+            onClick={() => setActiveSubTab('active-skills')}
+            className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors cursor-pointer ${
+              activeSubTab === 'active-skills'
+                ? 'text-[var(--text-primary)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
           >
-            <label className="flex flex-1 cursor-pointer items-start gap-2">
-              <input
-                type="checkbox"
-                checked={skill.enabled}
-                onChange={(e) =>
-                  updateSkills((prev) => ({
-                    ...prev,
-                    skills: prev.skills.map((s) =>
-                      s.id === skill.id ? { ...s, enabled: e.target.checked } : s
-                    ),
-                  }))
-                }
-                className="mt-0.5 h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
-              />
-              <span className="min-w-0">
-                <span className="block font-semibold text-[var(--text-primary)]">
-                  {skill.name}
-                </span>
-                <span className="block text-[11px] leading-snug text-[var(--text-muted)]">
-                  {skill.description}
-                </span>
-              </span>
-            </label>
-            {!skill.builtIn ? (
-              <button
-                type="button"
-                aria-label={`Hapus skill ${skill.name}`}
-                onClick={() =>
-                  updateSkills((prev) => ({
-                    ...prev,
-                    skills: prev.skills.filter((s) => s.id !== skill.id),
-                  }))
-                }
-                className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--danger-color)] cs-focus cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
-        ))}
-      </div>
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>Skill Aktif &amp; Gaya ({enabledCount})</span>
+          </button>
+          <button
+            type="button"
+            data-pill-active={activeSubTab === 'role-library' ? 'true' : undefined}
+            onClick={() => setActiveSubTab('role-library')}
+            className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors cursor-pointer ${
+              activeSubTab === 'role-library'
+                ? 'text-[var(--text-primary)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+            <span>Library Skill Role ({ALL_CURATED_ROLE_SKILLS.length})</span>
+          </button>
+        </SlidingPillTrack>
 
-      {/* Curated GitHub Role Skill Libraries (32 per core role + Smart Auto-Router) */}
-      <div className="space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-              <span>Library Skill Spesialis per Role ({ALL_CURATED_ROLE_SKILLS.length} Skill)</span>
-            </p>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Terkurasi &amp; diaudit keamanannya dari ekosistem GitHub SKILL.md. Smart Auto-Router otomatis memilih 5 skill paling tajam tiap pesan.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 text-[11px]">
-          {(
-            [
-              ['social-media-specialist', 'Socmed Specialist (32)'],
-              ['content-strategist', 'Content Strategist (32)'],
-              ['editorial-copywriter', 'Editorial Copywriter (32)'],
-            ] as const
-          ).map(([rk, label]) => (
-            <button
-              key={rk}
-              type="button"
-              onClick={() => setLibraryRole(rk)}
-              className={`flex-1 rounded-lg px-2 py-1 font-semibold transition-colors cursor-pointer ${
-                libraryRole === rk
-                  ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={libraryQuery}
-            onChange={(e) => setLibraryQuery(e.target.value)}
-            placeholder="Cari skill (mis. hook, funnel, anti-slop, audit, CTA)..."
-            className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] py-1.5 pl-8 pr-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
-          />
-        </div>
-
-        <div className="cs-scroller max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
-          {filteredRoleSkills.map((s) => (
-            <div
-              key={s.id}
-              className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">
-                  {s.name}
-                </span>
-                <span className="shrink-0 rounded-full bg-[var(--surface-secondary)] px-2 py-0.5 text-[9.5px] font-medium text-[var(--text-muted)]">
-                  {s.category}
-                </span>
-              </div>
-              <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-secondary)]">
-                {s.directive}
-              </p>
-              <p className="mt-1 text-[9.5px] text-[var(--text-muted)]">
-                Sumber teraudit: <span className="font-mono">{s.source}</span>
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-2 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor="custom-writing-rules-input" className="font-medium text-[var(--text-secondary)]">
-            Aturan Kepenulisan Khusus / Credit Penulis
-          </label>
-          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-            {isDirty ? (
-              <span className="text-amber-600 dark:text-amber-400">Belum disimpan</span>
-            ) : cloudSynced || isSupabaseConfigured() ? (
-              <>
-                <Cloud className="h-3 w-3 text-[var(--editorial-highlight)]" />
-                <span>Sinkron Cloud</span>
-              </>
-            ) : (
-              <>
-                <Check className="h-3 w-3 text-emerald-600" />
-                <span>Tersimpan</span>
-              </>
-            )}
-          </span>
-        </div>
-
-        <textarea
-          id="custom-writing-rules-input"
-          rows={3}
-          value={draftWritingStyle}
-          onChange={(e) => setDraftWritingStyle(e.target.value)}
-          placeholder="Mis. Pakai bahasa santai aku-kamu, hindari kata klise AI, cantumkan @dinur di slide akhir..."
-          className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
-        />
-
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[var(--text-muted)]">
-            Berlaku otomatis saat generate konten AI &amp; tersimpan per akun.
-          </span>
+        {activeSubTab === 'active-skills' ? (
           <Button
             size="xs"
-            variant={isDirty ? 'primary' : 'outline'}
-            disabled={saving}
-            onClick={() => void handleSaveWritingRules()}
+            variant="outline"
+            onClick={() => skillFileInputRef.current?.click()}
           >
-            <Save className="h-3 w-3" />
-            <span>{saving ? 'Menyimpan...' : 'Simpan Aturan'}</span>
+            <FileUp className="h-3 w-3" />
+            <span>Upload SKILL.md</span>
           </Button>
-        </div>
+        ) : null}
       </div>
+
+      {activeSubTab === 'active-skills' ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {skillsState.skills.map((skill) => (
+              <div
+                key={skill.id}
+                className="flex items-start justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-3 text-xs"
+              >
+                <label className="flex flex-1 cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={skill.enabled}
+                    onChange={(e) =>
+                      updateSkills((prev) => ({
+                        ...prev,
+                        skills: prev.skills.map((s) =>
+                          s.id === skill.id ? { ...s, enabled: e.target.checked } : s
+                        ),
+                      }))
+                    }
+                    className="mt-0.5 h-3.5 w-3.5 rounded accent-[var(--accent-color)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-[var(--text-primary)]">
+                      {skill.name}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-[var(--text-muted)]">
+                      {skill.description}
+                    </span>
+                  </span>
+                </label>
+                {!skill.builtIn ? (
+                  <button
+                    type="button"
+                    aria-label={`Hapus skill ${skill.name}`}
+                    onClick={() =>
+                      updateSkills((prev) => ({
+                        ...prev,
+                        skills: prev.skills.filter((s) => s.id !== skill.id),
+                      }))
+                    }
+                    className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--danger-color)] cs-focus cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/35 p-4 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="custom-writing-rules-input" className="font-semibold text-[var(--text-primary)]">
+                Aturan Kepenulisan Khusus / Credit Penulis
+              </label>
+              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                {isDirty ? (
+                  <span className="text-amber-600 dark:text-amber-400">Belum disimpan</span>
+                ) : cloudSynced || isSupabaseConfigured() ? (
+                  <>
+                    <Cloud className="h-3 w-3 text-[var(--editorial-highlight)]" />
+                    <span>Sinkron Cloud</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-600" />
+                    <span>Tersimpan</span>
+                  </>
+                )}
+              </span>
+            </div>
+
+            <textarea
+              id="custom-writing-rules-input"
+              rows={3}
+              value={draftWritingStyle}
+              onChange={(e) => setDraftWritingStyle(e.target.value)}
+              placeholder="Mis. Pakai bahasa santai aku-kamu, hindari kata klise AI, cantumkan @dinur di slide akhir..."
+              className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+            />
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Berlaku otomatis saat generate konten AI &amp; tersimpan per akun.
+              </span>
+              <Button
+                size="xs"
+                variant={isDirty ? 'primary' : 'outline'}
+                disabled={saving}
+                onClick={() => void handleSaveWritingRules()}
+              >
+                <Save className="h-3 w-3" />
+                <span>{saving ? 'Menyimpan...' : 'Simpan Aturan'}</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Dedicated Non-Overlapping View: Curated GitHub Role Skill Libraries */
+        <div className="space-y-3">
+          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-[11px] text-emerald-900">
+            <strong>Smart Auto-Router Aktif:</strong> Dari {ALL_CURATED_ROLE_SKILLS.length} skill terkurasi &amp; teraudit keamanan ini, Cozel otomatis memilih 5 skill paling tajam sesuai role &amp; konteks pesanmu — tanpa bikin prompt berat atau bahasa kaku.
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-[11px]">
+            {(
+              [
+                ['social-media-specialist', 'Socmed Specialist (32)'],
+                ['content-strategist', 'Content Strategist (32)'],
+                ['editorial-copywriter', 'Editorial Copywriter (32)'],
+              ] as const
+            ).map(([rk, label]) => (
+              <button
+                key={rk}
+                type="button"
+                onClick={() => setLibraryRole(rk)}
+                className={`flex-1 rounded-lg px-2.5 py-1.5 font-semibold transition-colors cursor-pointer ${
+                  libraryRole === rk
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-primary)]/70'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={libraryQuery}
+              onChange={(e) => setLibraryQuery(e.target.value)}
+              placeholder="Cari skill (mis. hook, funnel, anti-slop, audit, CTA)..."
+              className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] py-2 pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {filteredRoleSkills.map((s) => (
+              <div
+                key={s.id}
+                className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/40 px-3 py-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    {s.name}
+                  </span>
+                  <span className="shrink-0 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-0.5 text-[9.5px] font-medium text-[var(--text-muted)]">
+                    {s.category}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
+                  {s.directive}
+                </p>
+                <p className="mt-1.5 text-[9.5px] text-[var(--text-muted)]">
+                  Teraudit: <span className="font-mono">{s.source}</span>
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

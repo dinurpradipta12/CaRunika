@@ -1,6 +1,19 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { saveAs } from 'file-saver';
-import { Check, Cloud, Download, HelpCircle, RefreshCw, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
+import {
+  Activity,
+  BookOpen,
+  Check,
+  Cloud,
+  Download,
+  HelpCircle,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  Upload,
+  User,
+  X,
+} from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
@@ -17,8 +30,11 @@ import { AI_PROVIDER_REGISTRY } from '@/services/ai/aiService';
 import {
   CLOUD_PROVIDER_CATALOG,
   getSelectableModelsForProvider,
+  listConnectedProviderRecords,
   refreshConnectedProviderModels,
 } from '@/services/ai/byokStorage';
+import { FREE_TIER_LIMITS, getTodayQuotaDateKey } from '@/services/monetization/monetizationService';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { PROVIDER_MODELS } from '@/services/ai/providers/EdgeAIProvider';
 import type { ProviderConnectionStatus } from '@/services/ai/types';
 import { clearAllLocalData } from '@/services/storage/db';
@@ -31,7 +47,7 @@ import type { ExportFormat } from '@/services/export/exportEngine';
 import type { AIProviderId, CustomThemeTokens } from '@/types/settings';
 import { cn } from '@/utils/cn';
 
-type DrawerTab = 'profile' | 'ai-sync' | 'export';
+type DrawerTab = 'profile' | 'ai-sync' | 'skills' | 'export';
 
 export function SettingsDrawer({
   open,
@@ -167,10 +183,17 @@ export function SettingsDrawer({
     },
     {
       id: 'ai-sync' as const,
-      label: 'AI & Skills',
-      subtitle: 'API Key, model & 96 skill',
+      label: 'AI & Usage',
+      subtitle: 'Provider API, token & sync',
       icon: Sparkles,
       badgeBg: 'bg-emerald-500/15 text-emerald-700',
+    },
+    {
+      id: 'skills' as const,
+      label: 'AI Skills',
+      subtitle: 'Skill aktif & 96 library role',
+      icon: BookOpen,
+      badgeBg: 'bg-violet-500/15 text-violet-700',
     },
     {
       id: 'export' as const,
@@ -496,7 +519,105 @@ export function SettingsDrawer({
               <section className="space-y-4">
                 <PersonalApiKeyManager onConnected={() => void handleCheckProviders()} />
 
-                <AgentSkillsManager />
+                {/* Analitik Pemakaian AI & Kuota Paket */}
+                {(() => {
+                  const connected = listConnectedProviderRecords();
+                  const totalSessionTokens = connected.reduce(
+                    (acc, item) => acc + (item.record.quota?.sessionTokensUsed || 0),
+                    0
+                  );
+                  const totalModels = connected.reduce(
+                    (acc, item) => acc + (item.record.availableModels?.length || 1),
+                    0
+                  );
+                  const mon = useMonetizationStore.getState();
+                  const restricted = mon.isFreeRestricted();
+                  const msgUsed = mon.counters['assistant_msg']?.usedCount ?? 0;
+                  const deckUsed =
+                    mon.counters[`deck_daily:${getTodayQuotaDateKey()}`]?.usedCount ?? 0;
+                  const textUsed = mon.counters['text_generate']?.usedCount ?? 0;
+                  const ideationUsed = mon.counters['ideation_create']?.usedCount ?? 0;
+
+                  return (
+                    <div className="space-y-3 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Activity className="h-4 w-4 text-[var(--editorial-highlight)]" />
+                          <div>
+                            <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                              Analitik Pemakaian AI &amp; Kuota
+                            </h3>
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              Ringkasan provider aktif, konsumsi token sesi, dan status kuota paket.
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            'rounded-full px-2.5 py-0.5 text-[10.5px] font-bold',
+                            !restricted
+                              ? 'bg-emerald-500/15 text-emerald-800'
+                              : 'bg-amber-500/15 text-amber-800'
+                          )}
+                        >
+                          {!restricted
+                            ? `${mon.subscription.tierName !== 'Free' ? mon.subscription.tierName : 'Pro'} · Unlimited`
+                            : 'Paket Free'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5">
+                          <p className="text-[10px] font-medium text-[var(--text-muted)]">Provider Aktif</p>
+                          <p className="mt-0.5 text-base font-bold text-[var(--text-primary)]">
+                            {connected.length}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5">
+                          <p className="text-[10px] font-medium text-[var(--text-muted)]">Model Siap Pakai</p>
+                          <p className="mt-0.5 text-base font-bold text-[var(--text-primary)]">
+                            {totalModels}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5">
+                          <p className="text-[10px] font-medium text-[var(--text-muted)]">Token Sesi Ini</p>
+                          <p className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)]">
+                            {totalSessionTokens.toLocaleString('id-ID')}
+                          </p>
+                        </div>
+                      </div>
+
+                      {restricted ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[11px]">
+                          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-1.5">
+                            <p className="text-[10px] text-[var(--text-muted)]">Pesan AI</p>
+                            <p className="font-mono font-bold text-[var(--text-primary)]">
+                              {msgUsed}/{FREE_TIER_LIMITS.assistantMessagesPerWindow}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-1.5">
+                            <p className="text-[10px] text-[var(--text-muted)]">Deck / Hari</p>
+                            <p className="font-mono font-bold text-[var(--text-primary)]">
+                              {deckUsed}/{FREE_TIER_LIMITS.maxDecksPerDay}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-1.5">
+                            <p className="text-[10px] text-[var(--text-muted)]">Generate Teks</p>
+                            <p className="font-mono font-bold text-[var(--text-primary)]">
+                              {textUsed}/{FREE_TIER_LIMITS.maxTextPlatformGenerates}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 py-1.5">
+                            <p className="text-[10px] text-[var(--text-muted)]">Ideation</p>
+                            <p className="font-mono font-bold text-[var(--text-primary)]">
+                              {ideationUsed}/{FREE_TIER_LIMITS.maxIdeations}
+                            </p>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-3 border-t border-[var(--border-color)] pt-3">
                   <div className="flex items-center justify-between">
@@ -620,6 +741,12 @@ export function SettingsDrawer({
                 </div>
               </section>
             </>
+          ) : null}
+
+          {tab === 'skills' ? (
+            <section className="space-y-4">
+              <AgentSkillsManager />
+            </section>
           ) : null}
 
           {tab === 'export' ? (
