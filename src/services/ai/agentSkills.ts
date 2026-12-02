@@ -189,7 +189,9 @@ export type AgentRoleId =
   | 'brand-storyteller'
   | 'growth-educator'
   | 'founder-thought-leader'
-  | 'social-media-specialist';
+  | 'social-media-specialist'
+  | 'affiliator'
+  | 'content-creator';
 
 export interface AgentRolePreset {
   id: AgentRoleId;
@@ -227,6 +229,24 @@ export const BUILTIN_AGENT_ROLES: AgentRolePreset[] = [
       'Berperan sebagai Senior Editorial & Conversion Copywriter: utamakan diksi presisi, spesifik ketimbang kata sifat kosong, ritme kalimat bervariasi (burstiness), bebas total dari klise AI, dan CTA rendah friksi yang mengalir alami.',
     localAngle: 'Editorial Craft',
     localTone: 'Editorial Tenang & Rapi',
+  },
+  {
+    id: 'affiliator',
+    name: 'Affiliator',
+    tagline: 'Review jujur, demo produk & konversi keranjang/link (32 skill)',
+    systemDirective:
+      'Berperan sebagai Top Affiliate Creator & Conversion Reviewer: fokus pada masalah nyata yang langsung diselesaikan produk, review jujur termasuk batasan produk agar trust tinggi, perbandingan konkret vs alternatif, dan CTA lembut ke keranjang/link tanpa kesan hard-selling murahan.',
+    localAngle: 'Product Proof & Conversion',
+    localTone: 'Santai Jujur & Persuasif',
+  },
+  {
+    id: 'content-creator',
+    name: 'Content Creator',
+    tagline: 'Storytelling khas, format IP, pacing & komunitas (32 skill)',
+    systemDirective:
+      'Berperan sebagai Full-Time Content Creator & Creative Director: bangun signature format/IP yang mudah diingat, storytelling personal yang relatable tanpa oversharing, ritme visual & spoken script yang menahan retensi, serta integrasi brand/edutainment yang terasa organik.',
+    localAngle: 'Creator Storytelling & IP',
+    localTone: 'Hangat, Autentik & Berkarakter',
   },
   {
     id: 'brand-storyteller',

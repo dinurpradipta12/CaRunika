@@ -12,6 +12,7 @@ import {
 import {
   ALL_CURATED_ROLE_SKILLS,
   CURATED_ROLE_SKILLS_MAP,
+  type CuratedSkillRoleId,
 } from '@/services/ai/roleSkillLibrary';
 import { isSupabaseConfigured } from '@/services/supabase/client';
 import { useToastStore } from '@/stores/useToastStore';
@@ -30,9 +31,7 @@ export function AgentSkillsManager() {
   const [saving, setSaving] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<'active-skills' | 'role-library'>('active-skills');
-  const [libraryRole, setLibraryRole] = useState<
-    'social-media-specialist' | 'content-strategist' | 'editorial-copywriter'
-  >('social-media-specialist');
+  const [libraryRole, setLibraryRole] = useState<CuratedSkillRoleId>('social-media-specialist');
   const [libraryQuery, setLibraryQuery] = useState('');
 
   const filteredRoleSkills = useMemo(() => {
@@ -277,13 +276,15 @@ export function AgentSkillsManager() {
                 ['social-media-specialist', 'Socmed Specialist (32)'],
                 ['content-strategist', 'Content Strategist (32)'],
                 ['editorial-copywriter', 'Editorial Copywriter (32)'],
+                ['affiliator', 'Affiliator (32)'],
+                ['content-creator', 'Content Creator (32)'],
               ] as const
             ).map(([rk, label]) => (
               <button
                 key={rk}
                 type="button"
                 onClick={() => setLibraryRole(rk)}
-                className={`flex-1 rounded-lg px-2.5 py-1.5 font-semibold transition-colors cursor-pointer ${
+                className={`rounded-lg px-2.5 py-1.5 font-semibold transition-colors cursor-pointer ${
                   libraryRole === rk
                     ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] shadow-2xs'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--surface-primary)]/70'

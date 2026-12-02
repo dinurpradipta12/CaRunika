@@ -1,3 +1,5 @@
+import carouselLogo from '@/carousel-logo.png';
+
 export interface VersionManifest {
   version: string;
   builtAt?: string;
@@ -129,9 +131,9 @@ function showLightweightUpdateSplash(message = 'Memperbarui Cozel ke versi terba
     'padding:24px;text-align:center;';
 
   overlay.innerHTML =
-    '<div style="width:72px;height:72px;border-radius:999px;background:#ffffff;border:1px solid #e7e5e4;' +
+    '<div style="width:76px;height:76px;border-radius:999px;background:#ffffff;border:1px solid #e7e5e4;' +
     'display:flex;align-items:center;justify-content:center;box-shadow:0 6px 24px rgba(0,0,0,0.06);margin-bottom:20px;">' +
-    '<img src="/carousel-favicon.png?v=2" alt="Cozel" style="width:44px;height:44px;object-fit:contain;animation:czUpdSpin 1.8s cubic-bezier(0.22,1,0.36,1) infinite;" />' +
+    `<img src="${carouselLogo}" alt="Cozel" style="width:46px;height:46px;object-fit:contain;animation:czUpdSpin 1.8s cubic-bezier(0.22,1,0.36,1) infinite;" />` +
     '</div>' +
     '<div style="font-size:11px;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;color:#115e59;">COZEL CONTENT SYSTEM</div>' +
     '<div style="margin-top:8px;font-size:16px;font-weight:700;color:#1c1917;">' +

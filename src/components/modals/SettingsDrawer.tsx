@@ -191,7 +191,7 @@ export function SettingsDrawer({
     {
       id: 'skills' as const,
       label: 'AI Skills',
-      subtitle: 'Skill aktif & 96 library role',
+      subtitle: 'Skill aktif & 160 library role',
       icon: BookOpen,
       badgeBg: 'bg-violet-500/15 text-violet-700',
     },
