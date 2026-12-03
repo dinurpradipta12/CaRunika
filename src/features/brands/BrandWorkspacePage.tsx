@@ -8,6 +8,7 @@ import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { getAllAvailableFonts } from '@/services/fonts/fontService';
 import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useCustomThemesStore } from '@/stores/useCustomThemesStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { Brand, FontRecord } from '@/types/domain';
@@ -24,6 +25,9 @@ function parseTagList(raw: string): string[] {
 export default function BrandWorkspacePage() {
   const brands = useBrandsStore((s) => s.brands);
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
+  const customThemes = useCustomThemesStore((s) => s.customThemes);
+  const loadCustomThemes = useCustomThemesStore((s) => s.loadCustomThemes);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
   const loadBrands = useBrandsStore((s) => s.loadBrands);
   const setActiveBrandId = useBrandsStore((s) => s.setActiveBrandId);
   const createBrand = useBrandsStore((s) => s.createBrand);
@@ -59,8 +63,9 @@ export default function BrandWorkspacePage() {
 
   useEffect(() => {
     void loadBrands();
+    void loadCustomThemes();
     void getAllAvailableFonts(false).then(setFonts);
-  }, [loadBrands]);
+  }, [loadBrands, loadCustomThemes]);
 
   const openEditor = (brand?: Brand) => {
     setEditingBrand(brand || null);
@@ -178,7 +183,9 @@ export default function BrandWorkspacePage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {brands.map((brand) => {
           const isActive = brand.id === activeBrandId;
-          const defaultTpl = BUILT_IN_TEMPLATES.find((t) => t.id === brand.defaultTemplateId);
+          const defaultTpl =
+            customThemes.find((t) => t.id === brand.defaultTemplateId) ||
+            BUILT_IN_TEMPLATES.find((t) => t.id === brand.defaultTemplateId);
 
           return (
             <article
@@ -387,11 +394,22 @@ export default function BrandWorkspacePage() {
                 className="mt-1 w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-2 text-xs text-[var(--text-primary)]"
               >
                 <option value="">Ikuti pilihan terakhir</option>
-                {BUILT_IN_TEMPLATES.map((tpl) => (
-                  <option key={tpl.id} value={tpl.id}>
-                    {tpl.name} ({tpl.fonts.heading})
-                  </option>
-                ))}
+                {!isFreeRestricted && customThemes.length > 0 ? (
+                  <optgroup label="My Themes (Privat)">
+                    {customThemes.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name} ({tpl.fonts.heading})
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                <optgroup label="Tema Referensi Cozel">
+                  {BUILT_IN_TEMPLATES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.name} ({tpl.fonts.heading})
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </label>
 

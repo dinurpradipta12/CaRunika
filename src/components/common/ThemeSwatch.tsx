@@ -4,6 +4,22 @@ import type { CarouselThemeStyle } from '@/types/project';
 import { cn } from '@/utils/cn';
 
 function getSwatchVisualStyle(themeStyle: CarouselThemeStyle, template: CarouselTemplate) {
+  if (!template.isBuiltIn || template.customPaletteOverride) {
+    const hasGradient =
+      template.gradientStops && template.gradientStops.length >= 2;
+    const background = hasGradient
+      ? `linear-gradient(135deg, ${template.gradientStops!
+          .map((s) => `${s.color} ${Math.round(s.offset * 100)}%`)
+          .join(', ')})`
+      : `linear-gradient(135deg, ${template.palette.background} 58%, ${template.palette.accent} 58%)`;
+    return {
+      background,
+      textColor: template.palette.textPrimary,
+      badgeBg: template.palette.accent,
+      badgeFg: template.palette.ctaText,
+    };
+  }
+
   switch (themeStyle) {
     case 'minimalis-manrope':
       return {

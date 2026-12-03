@@ -40,7 +40,8 @@ export type ProFeatureKey =
   | 'reels_pdf_export'
   | 'reels_teleprompter'
   | 'analytics_page'
-  | 'bio_optimizer';
+  | 'bio_optimizer'
+  | 'custom_themes';
 
 export const PRO_FEATURE_DESCRIPTIONS: Record<ProFeatureKey, { title: string; summary: string }> = {
   assistant_quota: {
@@ -126,6 +127,10 @@ export const PRO_FEATURE_DESCRIPTIONS: Record<ProFeatureKey, { title: string; su
   bio_optimizer: {
     title: 'Bio Optimizer Whiteboard (Pro)',
     summary: 'Audit screenshot profil IG, TikTok & LinkedIn beserta saran bio efektif dan preview Sebelum/Sesudah khusus untuk paket Pro.',
+  },
+  custom_themes: {
+    title: 'My Themes Privat (Pro)',
+    summary: 'Buat & simpan tema visual pribadimu dari JSON, CSV, hasil ekstrak gambar AI, atau langsung dari Editor dengan sinkronisasi cloud privat khusus paket Pro.',
   },
 };
 

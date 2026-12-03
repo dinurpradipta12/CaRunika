@@ -1,15 +1,40 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { LayoutTemplate, Search, Type } from 'lucide-react';
+import {
+  Download,
+  FileCode,
+  FileSpreadsheet,
+  LayoutTemplate,
+  Lock,
+  Pencil,
+  Search,
+  Sparkles,
+  Trash2,
+  Type,
+  Wand2,
+} from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
+import { ProFeatureLockCard } from '@/components/monetization/ProFeatureLockCard';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { BUILT_IN_TEMPLATES, resolveThemeSlideAppearance } from '@/constants/templates';
 import { FontManagerPanel } from '@/features/fonts/FontManagerPanel';
+import {
+  CustomThemeImportModal,
+  type CustomThemeModalTab,
+} from '@/features/style-studio/CustomThemeImportModal';
 import { buildLayoutElements } from '@/features/templates/layoutEngine';
+import {
+  estimateCompactPayloadBytes,
+  exportCustomThemeToCsv,
+  exportCustomThemeToJson,
+} from '@/services/themes/customThemeService';
+import { useCustomThemesStore } from '@/stores/useCustomThemesStore';
+import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
+import { useToastStore } from '@/stores/useToastStore';
 import type { CarouselTemplate } from '@/types/domain';
 import { cn } from '@/utils/cn';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
@@ -19,6 +44,7 @@ function renderTemplateStoryboardPreviews(
   authorName: string
 ): Array<{ key: string; layout: string; dataUrl: string }> {
   const dims = resolveCanvasDimensions(template.aspectRatio);
+  const isCustom = !template.isBuiltIn || Boolean(template.customPaletteOverride);
   return template.slides.slice(0, 4).map((spec, idx) => {
     const appearance =
       spec.backgroundGradientStops || spec.backgroundGradientTo
@@ -27,7 +53,10 @@ function renderTemplateStoryboardPreviews(
             backgroundGradientTo: spec.backgroundGradientTo,
             backgroundGradientStops: spec.backgroundGradientStops,
           }
-        : resolveThemeSlideAppearance(template.themeStyle, spec.layout, idx, template.palette);
+        : resolveThemeSlideAppearance(template.themeStyle, spec.layout, idx, template.palette, {
+            customPaletteOverride: isCustom,
+            gradientStops: template.gradientStops,
+          });
     const slide = {
       id: `preview-${template.id}-${idx}`,
       type: spec.type,
@@ -52,6 +81,7 @@ function renderTemplateStoryboardPreviews(
       authorName: authorName || 'Creator',
       projectTitle: template.name,
       themeStyle: template.themeStyle,
+      customPaletteOverride: isCustom,
     });
     return {
       key: `${template.id}-${idx}`,
@@ -61,40 +91,89 @@ function renderTemplateStoryboardPreviews(
   });
 }
 
+function downloadTextFile(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+type StyleTab = 'templates' | 'my-themes' | 'fonts';
+
+function resolveTabFromSearch(searchParams: URLSearchParams): StyleTab {
+  const t = searchParams.get('tab');
+  if (t === 'fonts') return 'fonts';
+  if (t === 'my-themes') return 'my-themes';
+  return 'templates';
+}
+
 export default function StyleStudioPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const createFromTemplate = useProjectsStore((s) => s.createFromTemplate);
   const displayName = useSettingsStore((s) => s.settings.displayName);
+  const customThemes = useCustomThemesStore((s) => s.customThemes);
+  const loadCustomThemes = useCustomThemesStore((s) => s.loadCustomThemes);
+  const deleteCustomTheme = useCustomThemesStore((s) => s.deleteCustomTheme);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
+  const pushToast = useToastStore((s) => s.pushToast);
 
-  const urlTab = searchParams.get('tab') === 'fonts' ? 'fonts' : 'templates';
-  const [activeTab, setActiveTab] = useState<'templates' | 'fonts'>(urlTab);
+  const [activeTab, setActiveTab] = useState<StyleTab>(() => resolveTabFromSearch(searchParams));
   const [ratio, setRatio] = useState<'all' | '4:5' | '1:1' | '9:16'>('all');
   const [search, setSearch] = useState('');
 
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importModalTab, setImportModalTab] = useState<CustomThemeModalTab>('prompt');
+  const [editingCustomTheme, setEditingCustomTheme] = useState<CarouselTemplate | null>(null);
+
   useEffect(() => {
-    setActiveTab(searchParams.get('tab') === 'fonts' ? 'fonts' : 'templates');
+    setActiveTab(resolveTabFromSearch(searchParams));
   }, [searchParams]);
 
-  const switchTab = (next: 'templates' | 'fonts') => {
+  useEffect(() => {
+    void loadCustomThemes();
+  }, [loadCustomThemes]);
+
+  const switchTab = (next: StyleTab) => {
     setActiveTab(next);
     setSearchParams({ tab: next }, { replace: true });
   };
 
+  const activeSourceList = activeTab === 'my-themes' ? customThemes : BUILT_IN_TEMPLATES;
+
   const filtered = useMemo(() => {
-    return BUILT_IN_TEMPLATES.filter((t) => (ratio === 'all' ? true : t.aspectRatio === ratio)).filter(
-      (t) =>
+    return activeSourceList
+      .filter((t) => (ratio === 'all' ? true : t.aspectRatio === ratio))
+      .filter((t) =>
         search.trim()
-          ? `${t.name} ${t.category} ${t.description} ${t.fonts.heading}`
+          ? `${t.name} ${t.category} ${t.description} ${t.fonts.heading} ${t.fonts.body}`
               .toLowerCase()
               .includes(search.toLowerCase())
           : true
-    );
-  }, [ratio, search]);
+      );
+  }, [activeSourceList, ratio, search]);
 
-  const handleUseTemplate = async (template: CarouselTemplate) => {
+  const handleUseTemplate = async (template: CarouselTemplate, openInEditor = false) => {
     const project = await createFromTemplate(template, null);
-    navigate(`/deck/${project.id}`);
+    navigate(openInEditor ? `/editor/${project.id}` : `/deck/${project.id}`);
+  };
+
+  const openImportModal = (tab: CustomThemeModalTab, editTarget?: CarouselTemplate | null) => {
+    if (!useMonetizationStore.getState().guardProFeature('custom_themes')) return;
+    setImportModalTab(tab);
+    setEditingCustomTheme(editTarget || null);
+    setImportModalOpen(true);
+  };
+
+  const handleDeleteCustom = async (tpl: CarouselTemplate) => {
+    await deleteCustomTheme(tpl.id);
+    pushToast({
+      title: `Tema "${tpl.name}" dihapus`,
+      variant: 'info',
+    });
   };
 
   return (
@@ -105,14 +184,14 @@ export default function StyleStudioPage() {
             Visual Foundation
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            Templates &amp; Fonts
+            Templates, My Themes &amp; Fonts
           </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {BUILT_IN_TEMPLATES.length} tema visual referensi siap pakai lengkap dengan 10 layout slide dan pairing tipografi, atau kelola custom fonts Anda.
+            {BUILT_IN_TEMPLATES.length} tema referensi Cozel siap pakai, tab khusus My Themes privat dari JSON/CSV/ekstrak gambar AI, serta kelola custom fonts.
           </p>
         </div>
 
-        <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-xs">
+        <div className="inline-flex flex-wrap rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-xs">
           <button
             type="button"
             onClick={() => switchTab('templates')}
@@ -125,6 +204,22 @@ export default function StyleStudioPage() {
           >
             <LayoutTemplate className="h-3.5 w-3.5" />
             <span>Themes</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => switchTab('my-themes')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition-colors cs-focus cursor-pointer',
+              activeTab === 'my-themes'
+                ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>My Themes</span>
+            <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-[10px] font-bold">
+              {isFreeRestricted ? 'PRO' : customThemes.length}
+            </span>
           </button>
           <button
             type="button"
@@ -142,8 +237,44 @@ export default function StyleStudioPage() {
         </div>
       </div>
 
-      {activeTab === 'templates' ? (
+      {activeTab === 'fonts' ? (
+        <section className="rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5 sm:p-6">
+          <FontManagerPanel />
+        </section>
+      ) : activeTab === 'my-themes' && isFreeRestricted ? (
+        <ProFeatureLockCard feature="custom_themes" />
+      ) : (
         <div className="space-y-5">
+          {activeTab === 'my-themes' ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Badge tone="accent">Privat • Hanya Milik Akunmu</Badge>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Tersimpan ringkas (~300 bytes/tema) di Supabase
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Ekstrak desain dari gambar memakai Prompt AI lalu paste JSON/CSV, atau klik <strong>Simpan ke My Themes</strong> langsung dari Carousel Editor.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => openImportModal('prompt')}>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Prompt AI dari Gambar</span>
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => openImportModal('json')}>
+                  <FileCode className="h-3.5 w-3.5" />
+                  <span>Import JSON</span>
+                </Button>
+                <Button size="sm" onClick={() => openImportModal('csv')}>
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  <span>Import CSV</span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4">
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--text-muted)]" />
@@ -151,7 +282,11 @@ export default function StyleStudioPage() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari tema referensi atau font..."
+                placeholder={
+                  activeTab === 'my-themes'
+                    ? 'Cari tema pribadimu atau font...'
+                    : 'Cari tema referensi atau font...'
+                }
                 className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] py-2 pl-9 pr-3 text-sm"
               />
             </div>
@@ -169,61 +304,163 @@ export default function StyleStudioPage() {
             </select>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {filtered.map((tpl) => {
-              const previews = renderTemplateStoryboardPreviews(tpl, displayName || 'Creator');
-              return (
-                <article
-                  key={tpl.id}
-                  className="flex flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs"
-                >
-                  <div className="grid grid-cols-4 gap-2.5 border-b border-[var(--border-color)] bg-[var(--surface-secondary)] p-4">
-                    {previews.map((item) => (
-                      <div key={item.key} className="space-y-1">
-                        <img
-                          src={item.dataUrl}
-                          alt={`${tpl.name} ${item.layout}`}
-                          className="w-full rounded-lg border border-black/10 shadow-xs"
-                        />
-                        <p className="truncate text-center text-[10px] text-[var(--text-muted)]">
-                          {item.layout}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-1 flex-col justify-between space-y-4 p-5">
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone="accent">{tpl.category}</Badge>
-                          <Badge tone="neutral">{tpl.aspectRatio}</Badge>
-                          <Badge tone="neutral">{tpl.fonts.heading}</Badge>
+          {activeTab === 'my-themes' && filtered.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)] p-8 text-center">
+              <Wand2 className="mx-auto h-8 w-8 text-[var(--editorial-highlight)]" />
+              <h2 className="mt-3 text-base font-semibold text-[var(--text-primary)]">
+                Belum Ada Tema Pribadi Tersimpan
+              </h2>
+              <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-[var(--text-secondary)]">
+                Kirim gambar desain referensi ke AI favoritmu memakai Prompt AI kami, tempel hasilnya dalam bentuk JSON atau CSV, lalu langsung edit di Carousel Editor. Tema pribadimu tidak terlihat oleh user lain.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Button size="sm" onClick={() => openImportModal('prompt')}>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Mulai dari Gambar (Prompt AI)</span>
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => openImportModal('json')}>
+                  <FileCode className="h-3.5 w-3.5" />
+                  <span>Upload / Paste JSON</span>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              {filtered.map((tpl) => {
+                const previews = renderTemplateStoryboardPreviews(tpl, displayName || 'Creator');
+                const isCustom = !tpl.isBuiltIn;
+                return (
+                  <article
+                    key={tpl.id}
+                    className="flex flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs"
+                  >
+                    <div className="grid grid-cols-4 gap-2.5 border-b border-[var(--border-color)] bg-[var(--surface-secondary)] p-4">
+                      {previews.map((item) => (
+                        <div key={item.key} className="space-y-1">
+                          <img
+                            src={item.dataUrl}
+                            alt={`${tpl.name} ${item.layout}`}
+                            className="w-full rounded-lg border border-black/10 shadow-xs"
+                          />
+                          <p className="truncate text-center text-[10px] text-[var(--text-muted)]">
+                            {item.layout}
+                          </p>
                         </div>
-                        <ThemeBadgeSwatch template={tpl} className="h-5 w-5" />
-                      </div>
-                      <h2 className="mt-2.5 text-base font-semibold text-[var(--text-primary)]">
-                        {tpl.name}
-                      </h2>
-                      <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        {tpl.description}
-                      </p>
+                      ))}
                     </div>
 
-                    <Button size="sm" className="w-full" onClick={() => void handleUseTemplate(tpl)}>
-                      Use Theme
-                    </Button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                    <div className="flex flex-1 flex-col justify-between space-y-4 p-5">
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isCustom ? <Badge tone="success">My Theme (Privat)</Badge> : null}
+                            <Badge tone="accent">{tpl.category}</Badge>
+                            <Badge tone="neutral">{tpl.aspectRatio}</Badge>
+                            <Badge tone="neutral">{tpl.fonts.heading}</Badge>
+                            {isCustom ? (
+                              <Badge tone="neutral">{estimateCompactPayloadBytes(tpl)} B</Badge>
+                            ) : null}
+                          </div>
+                          <ThemeBadgeSwatch template={tpl} className="h-5 w-5" />
+                        </div>
+                        <h2 className="mt-2.5 text-base font-semibold text-[var(--text-primary)]">
+                          {tpl.name}
+                        </h2>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                          {tpl.description}
+                        </p>
+                      </div>
+
+                      {isCustom ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            className="flex-1"
+                            onClick={() => void handleUseTemplate(tpl, true)}
+                          >
+                            Edit di Editor
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void handleUseTemplate(tpl, false)}
+                          >
+                            Use Theme
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label="Edit JSON/warna tema"
+                            onClick={() => openImportModal('json', tpl)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label="Download JSON tema"
+                            onClick={() =>
+                              downloadTextFile(
+                                `${tpl.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.theme.json`,
+                                exportCustomThemeToJson(tpl),
+                                'application/json'
+                              )
+                            }
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>JSON</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label="Download CSV tema"
+                            onClick={() =>
+                              downloadTextFile(
+                                `${tpl.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.theme.csv`,
+                                exportCustomThemeToCsv(tpl),
+                                'text/csv'
+                              )
+                            }
+                          >
+                            <span>CSV</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Hapus tema"
+                            onClick={() => void handleDeleteCustom(tpl)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button size="sm" className="w-full" onClick={() => void handleUseTemplate(tpl)}>
+                          Use Theme
+                        </Button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
-      ) : (
-        <section className="rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-5 sm:p-6">
-          <FontManagerPanel />
-        </section>
       )}
+
+      <CustomThemeImportModal
+        open={importModalOpen}
+        initialTab={importModalTab}
+        editingTemplate={editingCustomTheme}
+        onClose={() => {
+          setImportModalOpen(false);
+          setEditingCustomTheme(null);
+        }}
+        onSaved={(saved, openInEditor) => {
+          if (openInEditor) {
+            void handleUseTemplate(saved, true);
+          }
+        }}
+      />
     </div>
   );
 }

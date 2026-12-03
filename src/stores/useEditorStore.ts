@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
 import {
-  BUILT_IN_TEMPLATES,
   resolveTemplateSlideLayout,
   resolveThemeSlideAppearance,
 } from '@/constants/templates';
@@ -13,6 +12,8 @@ import {
   type HistoryStack,
 } from '@/features/carousel-editor/history/historyManager';
 import { applyLayoutToSlide, buildLayoutElements, buildPaletteFromBrand } from '@/features/templates/layoutEngine';
+import { ensureGoogleFontLoaded } from '@/services/fonts/fontService';
+import { findAnyTemplateById } from '@/stores/useCustomThemesStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import type { Brand, CarouselTemplate } from '@/types/domain';
@@ -286,14 +287,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
         typeof afterIndex === 'number'
           ? Math.min(state.project.slides.length, afterIndex + 1)
           : state.project.slides.length;
-      const activeTpl = state.project.templateId
-        ? BUILT_IN_TEMPLATES.find((t) => t.id === state.project?.templateId)
-        : undefined;
+      const activeTpl = findAnyTemplateById(state.project.templateId);
+      const isCustomTheme = Boolean(activeTpl && (!activeTpl.isBuiltIn || activeTpl.customPaletteOverride));
       const palette = activeTpl ? activeTpl.palette : buildPaletteFromBrand(state.project.brandSnapshot);
       const themeStyle: CarouselThemeStyle =
         state.project.themeStyle || activeTpl?.themeStyle || 'monochrome-ink';
       const authorName = useSettingsStore.getState().settings.displayName || 'Creator';
-      const appearance = resolveThemeSlideAppearance(themeStyle, 'editorial-content', insertAt, palette);
+      const appearance = resolveThemeSlideAppearance(themeStyle, 'editorial-content', insertAt, palette, {
+        customPaletteOverride: isCustomTheme,
+        gradientStops: activeTpl?.gradientStops,
+      });
       const newSlide: Slide = {
         id: createId('slide'),
         type: 'content',
@@ -315,6 +318,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         headingFont: activeTpl?.fonts.heading || state.project.brandSnapshot?.headingFont || 'Montserrat',
         bodyFont: activeTpl?.fonts.body || state.project.brandSnapshot?.bodyFont || 'Plus Jakarta Sans',
         themeStyle,
+        customPaletteOverride: isCustomTheme,
         brandName: state.project.brandSnapshot?.name,
         authorName,
         projectTitle: state.project.title,
@@ -798,10 +802,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const state = get();
       if (!state.project) return;
       const activeTemplate =
-        template ||
-        (state.project.templateId
-          ? BUILT_IN_TEMPLATES.find((t) => t.id === state.project?.templateId)
-          : undefined);
+        template || findAnyTemplateById(state.project.templateId);
+      const isCustomTheme = Boolean(
+        activeTemplate && (!activeTemplate.isBuiltIn || activeTemplate.customPaletteOverride)
+      );
       const palette = activeTemplate
         ? activeTemplate.palette
         : buildPaletteFromBrand(state.project.brandSnapshot);
@@ -822,6 +826,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
         state.project.brandSnapshot?.bodyFont ||
         'Plus Jakarta Sans';
 
+      if (template) {
+        void ensureGoogleFontLoaded(headingFont);
+        void ensureGoogleFontLoaded(bodyFont);
+      }
+
       commitMutation((proj) => {
         if (template) {
           proj.templateId = template.id;
@@ -837,7 +846,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
           const nextSlideInput = template
             ? {
                 ...slide,
-                ...resolveThemeSlideAppearance(themeStyle, layoutId, idx, palette),
+                ...resolveThemeSlideAppearance(themeStyle, layoutId, idx, palette, {
+                  customPaletteOverride: isCustomTheme,
+                  gradientStops: template.gradientStops,
+                }),
               }
             : slide;
           return applyLayoutToSlide(nextSlideInput, layoutId, {
@@ -849,6 +861,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
             headingFont,
             bodyFont,
             themeStyle,
+            customPaletteOverride: isCustomTheme,
             brandName: proj.brandSnapshot?.name,
             authorName,
             projectTitle: proj.title,
@@ -887,6 +900,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const state = get();
       if (!state.project) return;
       const authorName = useSettingsStore.getState().settings.displayName || 'Creator';
+      const isCustomTheme = !template.isBuiltIn || Boolean(template.customPaletteOverride);
+      void ensureGoogleFontLoaded(template.fonts.heading);
+      void ensureGoogleFontLoaded(template.fonts.body);
       commitMutation((proj) => {
         proj.templateId = template.id;
         proj.themeStyle = template.themeStyle;
@@ -902,7 +918,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
             template.themeStyle,
             nextLayout,
             idx,
-            template.palette
+            template.palette,
+            {
+              customPaletteOverride: isCustomTheme,
+              gradientStops: template.gradientStops,
+            }
           );
           const nextSlide: Slide = { ...slide, layout: nextLayout, ...appearance };
           nextSlide.elements = buildLayoutElements(nextSlide, {
@@ -914,6 +934,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
             headingFont: template.fonts.heading,
             bodyFont: template.fonts.body,
             themeStyle: template.themeStyle,
+            customPaletteOverride: isCustomTheme,
             brandName: proj.brandSnapshot?.name,
             authorName,
             projectTitle: proj.title,
@@ -942,9 +963,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
           proj.deckBranding = nextBranding;
 
-          const activeTemplate = proj.templateId
-            ? BUILT_IN_TEMPLATES.find((t) => t.id === proj.templateId)
-            : undefined;
+          const activeTemplate = findAnyTemplateById(proj.templateId);
+          const isCustomTheme = Boolean(
+            activeTemplate && (!activeTemplate.isBuiltIn || activeTemplate.customPaletteOverride)
+          );
           const palette = activeTemplate
             ? activeTemplate.palette
             : buildPaletteFromBrand(proj.brandSnapshot);
@@ -979,6 +1001,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               headingFont,
               bodyFont,
               themeStyle,
+              customPaletteOverride: isCustomTheme,
               brandName: proj.brandSnapshot?.name,
               authorName: settings.displayName || 'Creator',
               projectTitle: proj.title,
@@ -997,9 +1020,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!state.project) return;
       const authorName = useSettingsStore.getState().settings.displayName || 'Creator';
       commitMutation((proj) => {
-        const activeTemplate = proj.templateId
-          ? BUILT_IN_TEMPLATES.find((t) => t.id === proj.templateId)
-          : undefined;
+        const activeTemplate = findAnyTemplateById(proj.templateId);
+        const isCustomTheme = Boolean(
+          activeTemplate && (!activeTemplate.isBuiltIn || activeTemplate.customPaletteOverride)
+        );
         const palette = activeTemplate
           ? activeTemplate.palette
           : buildPaletteFromBrand(proj.brandSnapshot);
@@ -1017,6 +1041,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
             headingFont,
             bodyFont,
             themeStyle,
+            customPaletteOverride: isCustomTheme,
             brandName: proj.brandSnapshot?.name,
             authorName,
             projectTitle: proj.title,
@@ -1034,9 +1059,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const dims = resolveCanvasDimensions(ratio);
       const settings = useSettingsStore.getState().settings;
       commitMutation((proj) => {
-        const activeTemplate = proj.templateId
-          ? BUILT_IN_TEMPLATES.find((t) => t.id === proj.templateId)
-          : undefined;
+        const activeTemplate = findAnyTemplateById(proj.templateId);
+        const isCustomTheme = Boolean(
+          activeTemplate && (!activeTemplate.isBuiltIn || activeTemplate.customPaletteOverride)
+        );
         const palette = activeTemplate
           ? activeTemplate.palette
           : buildPaletteFromBrand(proj.brandSnapshot);
@@ -1074,6 +1100,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
             headingFont,
             bodyFont,
             themeStyle,
+            customPaletteOverride: isCustomTheme,
             brandName: proj.brandSnapshot?.name,
             authorName: settings.displayName || 'Creator',
             projectTitle: proj.title,
@@ -1091,9 +1118,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const settings = useSettingsStore.getState().settings;
       commitMutation((proj) => {
         const target = proj.slides[slideIndex];
-        const activeTemplate = proj.templateId
-          ? BUILT_IN_TEMPLATES.find((t) => t.id === proj.templateId)
-          : undefined;
+        const activeTemplate = findAnyTemplateById(proj.templateId);
+        const isCustomTheme = Boolean(
+          activeTemplate && (!activeTemplate.isBuiltIn || activeTemplate.customPaletteOverride)
+        );
         const palette = activeTemplate
           ? activeTemplate.palette
           : buildPaletteFromBrand(proj.brandSnapshot);
@@ -1182,6 +1210,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           headingFont,
           bodyFont,
           themeStyle,
+          customPaletteOverride: isCustomTheme,
           brandName: proj.brandSnapshot?.name,
           authorName: settings.displayName || 'Creator',
           projectTitle: proj.title,

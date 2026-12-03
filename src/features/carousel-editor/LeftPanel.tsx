@@ -18,6 +18,8 @@ import { Button } from '@/components/common/Button';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
+import { extractCustomThemeFromProject } from '@/services/themes/customThemeService';
+import { useCustomThemesStore } from '@/stores/useCustomThemesStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { EditorAssistantPanel } from '@/features/carousel-editor/EditorAssistantPanel';
 import {
@@ -199,6 +201,10 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
   const updateSlideProperties = useEditorStore((s) => s.updateSlideProperties);
   const applyLayoutToSlides = useEditorStore((s) => s.applyLayoutToSlides);
   const applyTemplateStyleToDeck = useEditorStore((s) => s.applyTemplateStyleToDeck);
+  const customThemes = useCustomThemesStore((s) => s.customThemes);
+  const saveCustomTheme = useCustomThemesStore((s) => s.saveCustomTheme);
+  const loadCustomThemes = useCustomThemesStore((s) => s.loadCustomThemes);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
 
   const pushToast = useToastStore((s) => s.pushToast);
 
@@ -207,14 +213,40 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
   const [uploadsSubTab, setUploadsSubTab] = useState<'media' | 'references'>('media');
   const [elementQuery, setElementQuery] = useState('');
   const [elementCategory, setElementCategory] = useState<'all' | 'text' | 'shapes' | 'stickers'>('all');
+  const [savingThemeOpen, setSavingThemeOpen] = useState(false);
+  const [customThemeNameDraft, setCustomThemeNameDraft] = useState('');
+  const [savingCustomTheme, setSavingCustomTheme] = useState(false);
 
   useEffect(() => {
     void db.assets.orderBy('createdAt').reverse().toArray().then(setAssets);
-  }, []);
+    void loadCustomThemes();
+  }, [loadCustomThemes]);
 
   if (!project) return null;
   const slide = project.slides[activeSlideIndex];
   if (!slide) return null;
+
+  const handleSaveCurrentDeckAsTheme = async () => {
+    if (!useMonetizationStore.getState().guardProFeature('custom_themes')) return;
+    setSavingCustomTheme(true);
+    try {
+      const extracted = extractCustomThemeFromProject(project, {
+        name: customThemeNameDraft.trim() || `${project.title || 'Custom'} Theme`,
+      });
+      const res = await saveCustomTheme(extracted);
+      setSavingThemeOpen(false);
+      setCustomThemeNameDraft('');
+      pushToast({
+        title: `Tema "${res.template.name}" tersimpan di My Themes`,
+        description: res.cloudSynced
+          ? `Privat per akun & sync cloud (${res.compactBytes} bytes).`
+          : `Tersimpan lokal (${res.compactBytes} bytes).`,
+        variant: 'success',
+      });
+    } finally {
+      setSavingCustomTheme(false);
+    }
+  };
 
   const activeBrand = project.brandSnapshot;
   const isDesignTab =
@@ -879,6 +911,86 @@ export function LeftPanel({ compact = false }: { compact?: boolean }) {
                 ))}
               </div>
             </div>
+
+            <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+                  Simpan Gaya Deck Ini
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!useMonetizationStore.getState().guardProFeature('custom_themes')) return;
+                    setCustomThemeNameDraft(`${project.title || 'My'} Theme`);
+                    setSavingThemeOpen((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-color)] px-2 py-1 text-[10px] font-semibold text-[var(--accent-foreground)] cursor-pointer hover:opacity-90"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>My Themes {isFreeRestricted ? '🔒' : ''}</span>
+                </button>
+              </div>
+              {savingThemeOpen ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={customThemeNameDraft}
+                    onChange={(e) => setCustomThemeNameDraft(e.target.value)}
+                    placeholder="Nama tema privat..."
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1 text-[11px]"
+                  />
+                  <Button
+                    size="sm"
+                    disabled={savingCustomTheme}
+                    onClick={() => void handleSaveCurrentDeckAsTheme()}
+                  >
+                    Simpan
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+
+            {!isFreeRestricted && customThemes.length > 0 ? (
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--editorial-highlight)]">
+                  My Themes (Privat)
+                </h3>
+                <div className="mt-2 space-y-1.5">
+                  {customThemes.map((tpl) => {
+                    const active = project.templateId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          if (templateScope === 'all') {
+                            applyTemplateStyleToDeck(tpl);
+                          } else {
+                            applyLayoutToSlides(slide.layout, templateScope, tpl);
+                          }
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer',
+                          active
+                            ? 'border-[var(--accent-color)] bg-[var(--accent-soft)]/50'
+                            : 'border-[var(--border-color)] bg-[var(--surface-secondary)] hover:bg-[var(--surface-elevated)]'
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-[var(--text-primary)] truncate">
+                            {tpl.name}
+                          </p>
+                          <p className="text-[10px] text-[var(--text-muted)]">
+                            {tpl.fonts.heading} • Privat
+                          </p>
+                        </div>
+                        <ThemeBadgeSwatch template={tpl} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
 
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">

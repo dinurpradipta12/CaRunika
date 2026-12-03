@@ -46,6 +46,8 @@ import { executeExport } from '@/services/export/exportEngine';
 import { loadCozelPdfLogoDataUrl } from '@/services/export/pdfBrandLogo';
 import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
 import { getAllAvailableFonts, hydrateUploadedFonts } from '@/services/fonts/fontService';
+import { extractCustomThemeFromProject } from '@/services/themes/customThemeService';
+import { useCustomThemesStore } from '@/stores/useCustomThemesStore';
 import { useEditorStore } from '@/stores/useEditorStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -185,6 +187,13 @@ export default function DeckStagePage() {
   const [quickExporting, setQuickExporting] = useState<'zip' | 'pdf' | null>(null);
   const [uploadedFonts, setUploadedFonts] = useState<FontRecord[]>([]);
   const [liveStatusText, setLiveStatusText] = useState('');
+  const customThemes = useCustomThemesStore((s) => s.customThemes);
+  const saveCustomTheme = useCustomThemesStore((s) => s.saveCustomTheme);
+  const loadCustomThemes = useCustomThemesStore((s) => s.loadCustomThemes);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
+  const [savingThemePromptOpen, setSavingThemePromptOpen] = useState(false);
+  const [savingThemeName, setSavingThemeName] = useState('');
+  const [savingCustomTheme, setSavingCustomTheme] = useState(false);
   const footerFocusSnapshotRef = useRef(false);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -198,6 +207,7 @@ export default function DeckStagePage() {
     setLoading(true);
     setNotFound(false);
 
+    void loadCustomThemes();
     void hydrateUploadedFonts().then(async () => {
       const fonts = await getAllAvailableFonts(false);
       if (active) setUploadedFonts(fonts.filter((f) => f.category === 'Uploaded'));
@@ -763,6 +773,26 @@ export default function DeckStagePage() {
             <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Deck Theme:
             </span>
+            {!isFreeRestricted &&
+              customThemes.map((tpl) => {
+                const active = project.templateId === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => applyTemplateStyleToDeck(tpl)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors cs-focus cursor-pointer',
+                      active
+                        ? 'border-[var(--accent-color)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
+                        : 'border-[var(--editorial-highlight)]/45 bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
+                    )}
+                  >
+                    <ThemeBadgeSwatch template={tpl} className="h-3.5 w-3.5" />
+                    <span>{tpl.name}</span>
+                  </button>
+                );
+              })}
             {BUILT_IN_TEMPLATES.map((tpl, tplIdx) => {
               const active =
                 project.themeStyle ? project.themeStyle === tpl.themeStyle : project.templateId === tpl.id;
@@ -795,7 +825,55 @@ export default function DeckStagePage() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                if (!useMonetizationStore.getState().guardProFeature('custom_themes')) return;
+                setSavingThemeName(`${project.title || 'My'} Theme`);
+                setSavingThemePromptOpen((v) => !v);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--editorial-highlight)] px-2.5 py-1 text-xs font-medium text-[var(--editorial-highlight)] hover:bg-[var(--accent-soft)]/40 cursor-pointer"
+            >
+              <Plus className="h-3 w-3" />
+              <span>Simpan ke My Themes {isFreeRestricted ? '🔒' : ''}</span>
+            </button>
           </div>
+          {savingThemePromptOpen ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] px-3 py-2">
+              <input
+                type="text"
+                value={savingThemeName}
+                onChange={(e) => setSavingThemeName(e.target.value)}
+                placeholder="Nama tema privat..."
+                className="min-w-[180px] rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1 text-xs"
+              />
+              <Button
+                size="sm"
+                disabled={savingCustomTheme}
+                onClick={async () => {
+                  setSavingCustomTheme(true);
+                  try {
+                    const extracted = extractCustomThemeFromProject(project, {
+                      name: savingThemeName.trim() || `${project.title || 'Custom'} Theme`,
+                    });
+                    const res = await saveCustomTheme(extracted);
+                    setSavingThemePromptOpen(false);
+                    pushToast({
+                      title: `Tema "${res.template.name}" disimpan ke My Themes`,
+                      description: res.cloudSynced
+                        ? `Privat per akun & tersinkronisasi (${res.compactBytes} bytes).`
+                        : `Tersimpan lokal (${res.compactBytes} bytes).`,
+                      variant: 'success',
+                    });
+                  } finally {
+                    setSavingCustomTheme(false);
+                  }
+                }}
+              >
+                Simpan Tema
+              </Button>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             <select

@@ -43,8 +43,42 @@ export function resolveThemeSlideAppearance(
   themeStyle: CarouselThemeStyle,
   layout: LayoutId,
   slideIndex: number,
-  palette?: Partial<ThemePaletteLike>
+  palette?: Partial<ThemePaletteLike>,
+  customOptions?: {
+    customPaletteOverride?: boolean;
+    gradientStops?: GradientColorStop[];
+  }
 ): ResolvedSlideAppearance {
+  if (customOptions?.customPaletteOverride) {
+    if (layout === 'cta-closing' && palette?.ctaBackground) {
+      return {
+        background: palette.ctaBackground,
+        backgroundGradientTo: undefined,
+        backgroundGradientStops: undefined,
+      };
+    }
+    if (layout === 'quote' && palette?.surface) {
+      return {
+        background: palette.surface,
+        backgroundGradientTo: undefined,
+        backgroundGradientStops: undefined,
+      };
+    }
+    if (customOptions.gradientStops && customOptions.gradientStops.length >= 2) {
+      const stops = customOptions.gradientStops.map((s) => ({ ...s }));
+      return {
+        background: stops[0].color,
+        backgroundGradientTo: stops[stops.length - 1].color,
+        backgroundGradientStops: stops,
+      };
+    }
+    return {
+      background: palette?.background || '#F7F7F5',
+      backgroundGradientTo: undefined,
+      backgroundGradientStops: undefined,
+    };
+  }
+
   switch (themeStyle) {
     case 'minimalis-manrope': {
       let background = '#F7F7F5';
@@ -207,8 +241,12 @@ export function applyTemplateToCanonicalSlides(
       currentLayout: slide.layout,
       layoutLocked: forceLayouts ? false : slide.layoutLocked,
     });
+    const isCustom = !template.isBuiltIn || Boolean(template.customPaletteOverride);
     const appearance = applyPalette
-      ? resolveThemeSlideAppearance(template.themeStyle, layout, idx, template.palette)
+      ? resolveThemeSlideAppearance(template.themeStyle, layout, idx, template.palette, {
+          customPaletteOverride: isCustom,
+          gradientStops: template.gradientStops,
+        })
       : {};
     return {
       ...slide,

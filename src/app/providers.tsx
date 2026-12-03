@@ -13,6 +13,7 @@ import { hydrateUploadedFonts } from '@/services/fonts/fontService';
 import { isSupabaseConfigured } from '@/services/supabase/client';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { useCustomThemesStore } from '@/stores/useCustomThemesStore';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -28,6 +29,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     pathname === '/terms';
   const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);
   const loadBrands = useBrandsStore((s) => s.loadBrands);
+  const loadCustomThemes = useCustomThemesStore((s) => s.loadCustomThemes);
   const loadProjects = useProjectsStore((s) => s.loadProjects);
   const loadItems = useLibraryStore((s) => s.loadItems);
   const hydrateMonetization = useMonetizationStore((s) => s.hydrateMonetization);
@@ -50,13 +52,19 @@ export function AppProviders({ children }: { children: ReactNode }) {
     });
     // Priority 3 — deferred heavy reads so they don't contend with the first paint
     const timer = setTimeout(() => {
-      void Promise.all([loadBrands(), loadItems(), hydrateUploadedFonts()]);
+      void Promise.all([
+        loadBrands(),
+        loadCustomThemes(),
+        loadItems(),
+        hydrateUploadedFonts(),
+      ]);
     }, 400);
     return () => clearTimeout(timer);
   }, [
     hydrateSettings,
     initAuth,
     loadBrands,
+    loadCustomThemes,
     loadProjects,
     loadItems,
     hydrateMonetization,
@@ -66,8 +74,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isPublicStandaloneRoute && authStatus === 'authenticated') {
       void hydrateMonetization();
+      void loadCustomThemes();
     }
-  }, [authStatus, isPublicStandaloneRoute, hydrateMonetization]);
+  }, [authStatus, isPublicStandaloneRoute, hydrateMonetization, loadCustomThemes]);
 
   return (
     <ErrorBoundary fallbackTitle="Cozel encountered a display issue">

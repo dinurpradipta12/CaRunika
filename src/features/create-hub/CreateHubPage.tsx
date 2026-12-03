@@ -179,6 +179,7 @@ import {
 import { buildGuestChatReply } from './guestAssistantReply';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
+import { findAnyTemplateById, useCustomThemesStore } from '@/stores/useCustomThemesStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useRemoteSyncStore } from '@/stores/useRemoteSyncStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -620,7 +621,18 @@ export default function CreateHubPage() {
   const timersRef = useRef<number[]>([]);
 
   // Styling / Theme state
+  const customThemes = useCustomThemesStore((s) => s.customThemes);
+  const loadCustomThemes = useCustomThemesStore((s) => s.loadCustomThemes);
+  const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
+  const allTemplates = useMemo(
+    () => (isFreeRestricted ? BUILT_IN_TEMPLATES : [...customThemes, ...BUILT_IN_TEMPLATES]),
+    [customThemes, isFreeRestricted]
+  );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(BUILT_IN_TEMPLATES[0].id);
+
+  useEffect(() => {
+    void loadCustomThemes();
+  }, [loadCustomThemes]);
   const [applyThemePalette, setApplyThemePalette] = useState<boolean>(true);
   const [selectedFontPreset, setSelectedFontPreset] = useState<string>('default');
   const [aspectRatio, setAspectRatio] = useState<AspectRatioKey>('4:5');
@@ -1267,7 +1279,7 @@ export default function CreateHubPage() {
           setIdeationTree(latest.ideationTree || null);
           if (
             latest.selectedTemplateId &&
-            BUILT_IN_TEMPLATES.some((t) => t.id === latest.selectedTemplateId)
+            findAnyTemplateById(latest.selectedTemplateId)
           ) {
             setSelectedTemplateId(latest.selectedTemplateId);
           }
@@ -1279,7 +1291,7 @@ export default function CreateHubPage() {
           setSessionCreatedAt(new Date().toISOString());
           if (
             targetBrand?.defaultTemplateId &&
-            BUILT_IN_TEMPLATES.some((t) => t.id === targetBrand.defaultTemplateId)
+            findAnyTemplateById(targetBrand.defaultTemplateId)
           ) {
             setSelectedTemplateId(targetBrand.defaultTemplateId);
           } else {
@@ -1399,18 +1411,18 @@ export default function CreateHubPage() {
   }, [messages.length, activeSessionId, historyHydrated]);
 
   const selectedTemplate = useMemo(
-    () => BUILT_IN_TEMPLATES.find((t) => t.id === selectedTemplateId) || BUILT_IN_TEMPLATES[0],
-    [selectedTemplateId]
+    () => allTemplates.find((t) => t.id === selectedTemplateId) || BUILT_IN_TEMPLATES[0],
+    [allTemplates, selectedTemplateId]
   );
 
   useEffect(() => {
     if (
       activeBrand?.defaultTemplateId &&
-      BUILT_IN_TEMPLATES.some((t) => t.id === activeBrand.defaultTemplateId)
+      findAnyTemplateById(activeBrand.defaultTemplateId)
     ) {
       setSelectedTemplateId(activeBrand.defaultTemplateId);
     }
-  }, [activeBrand?.id, activeBrand?.defaultTemplateId]);
+  }, [activeBrand?.id, activeBrand?.defaultTemplateId, customThemes]);
 
   const resolvedFonts = useMemo(() => {
     if (selectedFontPreset === 'default') return undefined;
@@ -1462,6 +1474,8 @@ export default function CreateHubPage() {
       headingFont,
       bodyFont,
       themeStyle: selectedTemplate.themeStyle,
+      customPaletteOverride:
+        !selectedTemplate.isBuiltIn || Boolean(selectedTemplate.customPaletteOverride),
       brandName: activeBrand?.name,
       authorName: activeBrand?.handle || activeBrand?.name || 'Creator',
       projectTitle: previewData.project.title,
@@ -4235,7 +4249,7 @@ export default function CreateHubPage() {
                                   setIdeationMode(false);
                                   if (
                                     sess.selectedTemplateId &&
-                                    BUILT_IN_TEMPLATES.some((t) => t.id === sess.selectedTemplateId)
+                                    findAnyTemplateById(sess.selectedTemplateId)
                                   ) {
                                     setSelectedTemplateId(sess.selectedTemplateId);
                                   }
@@ -6430,10 +6444,12 @@ export default function CreateHubPage() {
                   aria-label="Visual style preset"
                   className="cs-scroller flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 pr-6 pt-0.5"
                 >
-                  {BUILT_IN_TEMPLATES.map((tpl, tplIdx) => {
+                  {allTemplates.map((tpl) => {
+                    const builtInIdx = BUILT_IN_TEMPLATES.findIndex((b) => b.id === tpl.id);
                     const lockedTheme =
-                      tplIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
-                      useMonetizationStore.getState().isFreeRestricted();
+                      tpl.isBuiltIn &&
+                      builtInIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
+                      isFreeRestricted;
                     return (
                       <div key={tpl.id} className={lockedTheme ? 'relative opacity-60' : 'relative'}>
                         <ThemeGalleryCard
@@ -6457,7 +6473,11 @@ export default function CreateHubPage() {
                             );
                           }}
                         />
-                        {lockedTheme ? (
+                        {!tpl.isBuiltIn ? (
+                          <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full bg-[var(--editorial-highlight)] px-1.5 py-0.5 text-[9px] font-bold text-white shadow-xs">
+                            My
+                          </span>
+                        ) : lockedTheme ? (
                           <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-white">
                             PRO
                           </span>

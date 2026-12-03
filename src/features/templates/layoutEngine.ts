@@ -40,6 +40,7 @@ export interface LayoutContext {
   headingFont: string;
   bodyFont: string;
   themeStyle?: CarouselThemeStyle;
+  customPaletteOverride?: boolean;
   brandName?: string;
   authorName?: string;
   projectTitle?: string;
@@ -9385,17 +9386,28 @@ export function buildLayoutElements(
   const scale = width / 1080;
 
   const bg = slide.background || palette.background;
-  const textMain = pickReadableTextColor(bg, '#111111', '#F8F6F2');
-  const rawSub = pickReadableTextColor(bg, '#4A4A4A', '#E5E0D8');
+  const fallbackTextMain = pickReadableTextColor(bg, '#111111', '#F8F6F2');
+  const textMain =
+    ctx.customPaletteOverride &&
+    palette.textPrimary &&
+    getContrastRatio(palette.textPrimary, bg) >= 4.0
+      ? palette.textPrimary
+      : fallbackTextMain;
+  const rawSub =
+    ctx.customPaletteOverride &&
+    palette.textSecondary &&
+    getContrastRatio(palette.textSecondary, bg) >= 3.2
+      ? palette.textSecondary
+      : pickReadableTextColor(bg, '#4A4A4A', '#E5E0D8');
   const textSub =
-    getContrastRatio(rawSub, bg) >= 4.5
+    getContrastRatio(rawSub, bg) >= 3.2
       ? rawSub
       : pickReadableTextColor(bg, '#1F2933', '#FFFFFF');
   const accent = palette.accent;
   const readableAccent =
-    themeStyle === 'monochrome-ink'
+    themeStyle === 'monochrome-ink' && !ctx.customPaletteOverride
       ? textMain
-      : pickReadableAccentColor(accent, bg, 3.5);
+      : pickReadableAccentColor(accent, bg, ctx.customPaletteOverride ? 3.0 : 3.5);
 
   const canonicalCoreH = Math.round(width * 1.25);
   const isTallCanvas = height > canonicalCoreH + 80;
@@ -9509,6 +9521,7 @@ export function buildSlidesFromCanonical(
     headingFont: string;
     bodyFont: string;
     themeStyle?: CarouselThemeStyle;
+    customPaletteOverride?: boolean;
     brandName?: string;
     authorName?: string;
     projectTitle?: string;
@@ -9540,6 +9553,7 @@ export function buildSlidesFromCanonical(
       headingFont: options.headingFont,
       bodyFont: options.bodyFont,
       themeStyle: options.themeStyle,
+      customPaletteOverride: options.customPaletteOverride,
       brandName: options.brandName,
       authorName: options.authorName,
       projectTitle: options.projectTitle,
@@ -9561,6 +9575,7 @@ export function applyLayoutToSlide(
     headingFont: string;
     bodyFont: string;
     themeStyle?: CarouselThemeStyle;
+    customPaletteOverride?: boolean;
     brandName?: string;
     authorName?: string;
     projectTitle?: string;

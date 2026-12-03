@@ -32,12 +32,15 @@ export interface TemplateSlideBlueprint {
 
 export interface CarouselTemplate {
   id: string;
+  ownerId?: string;
   name: string;
   themeStyle: CarouselThemeStyle;
   category: TemplateCategory;
   description: string;
   aspectRatio: AspectRatioKey;
   isBuiltIn: boolean;
+  customPaletteOverride?: boolean;
+  gradientStops?: GradientColorStop[];
   palette: {
     background: string;
     surface: string;
@@ -51,9 +54,14 @@ export interface CarouselTemplate {
     heading: string;
     body: string;
   };
+  fontNotes?: {
+    headingMatchedFrom?: string;
+    bodyMatchedFrom?: string;
+  };
   layoutsIncluded: LayoutId[];
   slides: TemplateSlideBlueprint[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type FontFormat = 'ttf' | 'otf' | 'woff' | 'woff2' | 'system' | 'google';

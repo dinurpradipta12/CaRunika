@@ -3,6 +3,7 @@ import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { projectMutationQueue } from '@/lib/infra';
 import { applyTemplateToCanonicalSlides, resolveThemeSlideAppearance } from '@/constants/templates';
 import { buildLayoutElements, buildPaletteFromBrand, buildSlidesFromCanonical } from '@/features/templates/layoutEngine';
+import { ensureGoogleFontLoaded } from '@/services/fonts/fontService';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import { getCurrentPermanentUser, isSupabaseConfigured } from '@/services/supabase/client';
@@ -282,8 +283,11 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
     const headingFont = template.fonts.heading || brand?.headingFont || 'Montserrat';
     const bodyFont = template.fonts.body || brand?.bodyFont || 'Plus Jakarta Sans';
+    void ensureGoogleFontLoaded(headingFont);
+    void ensureGoogleFontLoaded(bodyFont);
     const authorName = useSettingsStore.getState().settings.displayName || 'Creator';
     const projectTitle = customTitle?.trim() || `${template.name}`;
+    const isCustomTheme = !template.isBuiltIn || Boolean(template.customPaletteOverride);
 
     const slides: Slide[] = template.slides.map((bp, idx) => {
       const appearance =
@@ -293,7 +297,10 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
               backgroundGradientTo: bp.backgroundGradientTo,
               backgroundGradientStops: bp.backgroundGradientStops,
             }
-          : resolveThemeSlideAppearance(template.themeStyle, bp.layout, idx, palette);
+          : resolveThemeSlideAppearance(template.themeStyle, bp.layout, idx, palette, {
+              customPaletteOverride: isCustomTheme,
+              gradientStops: template.gradientStops,
+            });
       const base: Slide = {
         id: createId('slide'),
         type: bp.type,
@@ -316,6 +323,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
         headingFont,
         bodyFont,
         themeStyle: template.themeStyle,
+        customPaletteOverride: isCustomTheme,
         brandName: brand?.name,
         authorName,
         projectTitle,
@@ -410,6 +418,9 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       headingFont,
       bodyFont,
       themeStyle,
+      customPaletteOverride: Boolean(
+        options.template && (!options.template.isBuiltIn || options.template.customPaletteOverride)
+      ),
       brandName: options.brand?.name,
       authorName,
       projectTitle: payload.project.title,

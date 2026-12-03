@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { BUILT_IN_TEMPLATES } from '@/constants/templates';
 import { FREE_TIER_LIMITS } from '@/services/monetization/monetizationService';
+import { useCustomThemesStore } from '@/stores/useCustomThemesStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import {
   buildEngagementSticker,
@@ -465,9 +466,19 @@ export function DockedCanvasToolstrip({
                   Ganti Tema Deck
                 </p>
                 <div className="grid grid-cols-2 gap-1 max-h-36 overflow-y-auto cs-scroller">
-                  {BUILT_IN_TEMPLATES.slice(0, 8).map((tpl, tplIdx) => {
+                  {[
+                    ...(useMonetizationStore.getState().isFreeRestricted()
+                      ? []
+                      : useCustomThemesStore.getState().customThemes),
+                    ...BUILT_IN_TEMPLATES.slice(0, 8),
+                  ].map((tpl, tplIdx) => {
+                    const customCount = useMonetizationStore.getState().isFreeRestricted()
+                      ? 0
+                      : useCustomThemesStore.getState().customThemes.length;
+                    const builtInIdx = tplIdx - customCount;
                     const lockedTheme =
-                      tplIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
+                      tpl.isBuiltIn &&
+                      builtInIdx >= FREE_TIER_LIMITS.maxCarouselThemes &&
                       useMonetizationStore.getState().isFreeRestricted();
                     return (
                       <button
