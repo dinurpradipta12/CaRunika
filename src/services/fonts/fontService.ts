@@ -103,6 +103,10 @@ const FONT_SIMILARITY_MAP: Record<
   'merriweather': { family: 'Merriweather', category: 'Google Editorial' },
   'dm serif display': { family: 'DM Serif Display', category: 'Google Editorial' },
   'libre baskerville': { family: 'Libre Baskerville', category: 'Google Editorial' },
+  'shantell sans': { family: 'Shantell Sans', category: 'Google Sans' },
+  'caveat': { family: 'Caveat', category: 'Google Editorial' },
+  'kalam': { family: 'Kalam', category: 'Google Sans' },
+  'patrick hand': { family: 'Patrick Hand', category: 'Google Sans' },
 };
 
 export function resolveMatchingGoogleFont(rawFamily: string): {

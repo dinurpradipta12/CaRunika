@@ -30,6 +30,13 @@ export interface TemplateSlideBlueprint {
   backgroundGradientStops?: GradientColorStop[];
 }
 
+export interface CustomThemeVisualStyle {
+  alignment?: 'center' | 'left';
+  accentStyle?: 'circle' | 'pill' | 'underline' | 'none';
+  decoration?: 'sparkles' | 'minimal' | 'frames';
+  headerBrand?: 'top-center' | 'bottom-left';
+}
+
 export interface CarouselTemplate {
   id: string;
   ownerId?: string;
@@ -41,6 +48,7 @@ export interface CarouselTemplate {
   isBuiltIn: boolean;
   customPaletteOverride?: boolean;
   gradientStops?: GradientColorStop[];
+  visualStyle?: CustomThemeVisualStyle;
   palette: {
     background: string;
     surface: string;

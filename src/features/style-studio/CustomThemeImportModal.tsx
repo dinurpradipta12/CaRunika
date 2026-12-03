@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { SlideCanvasPreviewImg } from '@/components/common/SlideCanvasPreviewImg';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
 import { resolveThemeSlideAppearance } from '@/constants/templates';
 import { buildLayoutElements } from '@/features/templates/layoutEngine';
@@ -36,8 +37,12 @@ import {
 import { useCustomThemesStore } from '@/stores/useCustomThemesStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
-import type { CarouselTemplate, TemplateCategory } from '@/types/domain';
-import type { AspectRatioKey, CarouselThemeStyle } from '@/types/project';
+import type {
+  CarouselTemplate,
+  CustomThemeVisualStyle,
+  TemplateCategory,
+} from '@/types/domain';
+import type { AspectRatioKey, CarouselThemeStyle, Slide } from '@/types/project';
 import { cn } from '@/utils/cn';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
 
@@ -95,7 +100,22 @@ export function CustomThemeImportModal({
   const [parseError, setParseError] = useState<string | null>(null);
   const [fontMatches, setFontMatches] = useState<FontMatchInfo[]>([]);
   const [draft, setDraft] = useState<CarouselTemplate | null>(null);
+  const [fontReadyTick, setFontReadyTick] = useState(0);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!draft) return;
+    let alive = true;
+    void Promise.all([
+      ensureGoogleFontLoaded(draft.fonts.heading),
+      ensureGoogleFontLoaded(draft.fonts.body),
+    ]).then(() => {
+      if (alive) setFontReadyTick((t) => t + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [draft?.fonts.heading, draft?.fonts.body]);
 
   useEffect(() => {
     if (!open) return;
@@ -235,7 +255,7 @@ export function CustomThemeImportModal({
           gradientStops: draft.gradientStops,
         }
       );
-      const slide = {
+      const slide: Slide = {
         id: `custom-prev-${idx}`,
         type: spec.type,
         headline: spec.headline,
@@ -257,14 +277,19 @@ export function CustomThemeImportModal({
         bodyFont: draft.fonts.body,
         themeStyle: draft.themeStyle,
         customPaletteOverride: true,
+        customVisualStyle: draft.visualStyle,
         brandName: displayName || 'Creator',
         authorName: displayName || 'Creator',
         projectTitle: draft.name,
       });
+      const builtSlide: Slide = { ...slide, elements };
       return {
         key: `${spec.layout}-${idx}`,
         layout: spec.layout,
-        dataUrl: generateSlideThumbnailSvg({ ...slide, elements }, dims.width, dims.height, 220),
+        width: dims.width,
+        height: dims.height,
+        slide: builtSlide,
+        fallbackSvgUrl: generateSlideThumbnailSvg(builtSlide, dims.width, dims.height, 240),
       };
     });
   }, [draft, displayName]);
@@ -690,6 +715,89 @@ export function CustomThemeImportModal({
                     </label>
                   </div>
 
+                  {/* Visual Style Fine-Tune */}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <label className="text-[11px] text-[var(--text-secondary)]">
+                      Perataan Teks
+                      <select
+                        value={draft.visualStyle?.alignment || 'left'}
+                        onChange={(e) =>
+                          updateDraftPatch((p) => ({
+                            ...p,
+                            visualStyle: {
+                              ...(p.visualStyle || {}),
+                              alignment: e.target.value as CustomThemeVisualStyle['alignment'],
+                            },
+                          }))
+                        }
+                        className="mt-1 w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      >
+                        <option value="center">Tengah (Center)</option>
+                        <option value="left">Kiri (Editorial)</option>
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-[var(--text-secondary)]">
+                      Gaya Highlight Aksen
+                      <select
+                        value={draft.visualStyle?.accentStyle || 'pill'}
+                        onChange={(e) =>
+                          updateDraftPatch((p) => ({
+                            ...p,
+                            visualStyle: {
+                              ...(p.visualStyle || {}),
+                              accentStyle: e.target.value as CustomThemeVisualStyle['accentStyle'],
+                            },
+                          }))
+                        }
+                        className="mt-1 w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      >
+                        <option value="circle">Lingkaran Coretan Tangan</option>
+                        <option value="pill">Pill Kotak</option>
+                        <option value="underline">Garis Bawah</option>
+                        <option value="none">Tanpa Highlight</option>
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-[var(--text-secondary)]">
+                      Dekorasi
+                      <select
+                        value={draft.visualStyle?.decoration || 'minimal'}
+                        onChange={(e) =>
+                          updateDraftPatch((p) => ({
+                            ...p,
+                            visualStyle: {
+                              ...(p.visualStyle || {}),
+                              decoration: e.target.value as CustomThemeVisualStyle['decoration'],
+                            },
+                          }))
+                        }
+                        className="mt-1 w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      >
+                        <option value="sparkles">Sparkles ✦</option>
+                        <option value="minimal">Minimal Polos</option>
+                        <option value="frames">Frame Card</option>
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-[var(--text-secondary)]">
+                      Posisi Brand
+                      <select
+                        value={draft.visualStyle?.headerBrand || 'bottom-left'}
+                        onChange={(e) =>
+                          updateDraftPatch((p) => ({
+                            ...p,
+                            visualStyle: {
+                              ...(p.visualStyle || {}),
+                              headerBrand: e.target.value as CustomThemeVisualStyle['headerBrand'],
+                            },
+                          }))
+                        }
+                        className="mt-1 w-full rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      >
+                        <option value="top-center">Atas Tengah</option>
+                        <option value="bottom-left">Footer Bawah Kiri</option>
+                      </select>
+                    </label>
+                  </div>
+
                   {/* Color Palette Swatch Fine-Tuning */}
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
                     {PALETTE_FIELDS.map((field) => (
@@ -723,9 +831,14 @@ export function CustomThemeImportModal({
                   <div className="grid grid-cols-4 gap-2.5">
                     {previewThumbnails.map((item) => (
                       <div key={item.key} className="space-y-1">
-                        <img
-                          src={item.dataUrl}
+                        <SlideCanvasPreviewImg
+                          key={`${item.key}-${fontReadyTick}`}
+                          slide={item.slide}
+                          logicalWidth={item.width}
+                          logicalHeight={item.height}
+                          fallbackSvgUrl={item.fallbackSvgUrl}
                           alt={`${draft.name} ${item.layout}`}
+                          previewWidth={260}
                           className="w-full rounded-lg border border-black/10 shadow-xs"
                         />
                         <p className="truncate text-center text-[10px] text-[var(--text-muted)]">

@@ -7,6 +7,7 @@ import { db } from '@/services/storage/db';
 import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
 import type {
   CarouselTemplate,
+  CustomThemeVisualStyle,
   TemplateCategory,
   TemplateSlideBlueprint,
 } from '@/types/domain';
@@ -33,6 +34,7 @@ export interface CompactCustomThemePayload {
   p: [string, string, string, string, string, string, string];
   f: [string, string];
   g?: Array<[number, string]>;
+  vs?: [string, string, string, string];
 }
 
 export interface FontMatchInfo {
@@ -122,11 +124,82 @@ export const CUSTOM_THEME_JSON_SAMPLE = `{
     "heading": "Instrument Serif",
     "body": "Plus Jakarta Sans"
   },
+  "visualStyle": {
+    "alignment": "left",
+    "accentStyle": "pill",
+    "decoration": "minimal",
+    "headerBrand": "bottom-left"
+  },
   "gradient": ["#F4F6F0", "#E4EFE0"]
 }`;
 
-export const CUSTOM_THEME_CSV_SAMPLE = `name,category,aspectRatio,baseLayoutStyle,background,surface,textPrimary,textSecondary,accent,ctaBackground,ctaText,headingFont,bodyFont,gradient,description
-Matcha Editorial,Editorial Minimalist,4:5,minimalis-manrope,#F4F6F0,#E6ECE0,#15211B,#48594F,#2E6F40,#15211B,#F4F6F0,Instrument Serif,Plus Jakarta Sans,#F4F6F0|#E4EFE0,Tema editorial bersih dengan aksen hijau matcha dan tipografi serif kontras.`;
+export const CUSTOM_THEME_CSV_SAMPLE = `name,category,aspectRatio,baseLayoutStyle,background,surface,textPrimary,textSecondary,accent,ctaBackground,ctaText,headingFont,bodyFont,alignment,accentStyle,decoration,headerBrand,gradient,description
+Matcha Editorial,Editorial Minimalist,4:5,minimalis-manrope,#F4F6F0,#E6ECE0,#15211B,#48594F,#2E6F40,#15211B,#F4F6F0,Instrument Serif,Plus Jakarta Sans,left,pill,minimal,bottom-left,#F4F6F0|#E4EFE0,Tema editorial bersih dengan aksen hijau matcha dan tipografi serif kontras.`;
+
+function normalizeVisualStyle(
+  raw: unknown,
+  descriptionHint = '',
+  headingFontHint = ''
+): CustomThemeVisualStyle | undefined {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const descLower = descriptionHint.toLowerCase();
+  const fontLower = headingFontHint.toLowerCase();
+
+  const rawAlign = typeof obj.alignment === 'string' ? obj.alignment.trim().toLowerCase() : '';
+  const rawAccent = typeof obj.accentStyle === 'string' ? obj.accentStyle.trim().toLowerCase() : '';
+  const rawDecor = typeof obj.decoration === 'string' ? obj.decoration.trim().toLowerCase() : '';
+  const rawHeader = typeof obj.headerBrand === 'string' ? obj.headerBrand.trim().toLowerCase() : '';
+
+  const hasExplicit = Boolean(rawAlign || rawAccent || rawDecor || rawHeader);
+  const mentionsCircle = /(lingkar|circle|oval|coret|scribble|loop)/i.test(descLower);
+  const mentionsSparkle = /(sparkle|bintang|kilau|star|glitter)/i.test(descLower);
+  const mentionsHandwriting = /(tulisan tangan|handwrit|shantell|caveat|kalam|casual|kasual)/i.test(
+    `${descLower} ${fontLower}`
+  );
+  const mentionsCenter = /(tengah|center)/i.test(descLower);
+
+  if (!hasExplicit && !mentionsCircle && !mentionsSparkle && !mentionsHandwriting) {
+    return undefined;
+  }
+
+  const alignment: CustomThemeVisualStyle['alignment'] =
+    rawAlign === 'center' || rawAlign === 'left'
+      ? rawAlign
+      : mentionsCenter || mentionsCircle || mentionsHandwriting
+        ? 'center'
+        : 'left';
+
+  const accentStyle: CustomThemeVisualStyle['accentStyle'] =
+    rawAccent === 'circle' ||
+    rawAccent === 'pill' ||
+    rawAccent === 'underline' ||
+    rawAccent === 'none'
+      ? rawAccent
+      : mentionsCircle
+        ? 'circle'
+        : 'pill';
+
+  const decoration: CustomThemeVisualStyle['decoration'] =
+    rawDecor === 'sparkles' || rawDecor === 'minimal' || rawDecor === 'frames'
+      ? rawDecor
+      : mentionsSparkle || mentionsCircle || mentionsHandwriting
+        ? 'sparkles'
+        : 'minimal';
+
+  const headerBrand: CustomThemeVisualStyle['headerBrand'] =
+    rawHeader === 'top-center' || rawHeader === 'bottom-left'
+      ? rawHeader
+      : alignment === 'center'
+        ? 'top-center'
+        : 'bottom-left';
+
+  return {
+    alignment,
+    accentStyle,
+    decoration,
+    headerBrand,
+  };
+}
 
 export function normalizeHexColor(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
@@ -324,6 +397,15 @@ export function deflateTemplateToCompact(template: CarouselTemplate): CompactCus
     ]);
   }
 
+  if (template.visualStyle) {
+    compact.vs = [
+      template.visualStyle.alignment || 'left',
+      template.visualStyle.accentStyle || 'pill',
+      template.visualStyle.decoration || 'minimal',
+      template.visualStyle.headerBrand || 'bottom-left',
+    ];
+  }
+
   return compact;
 }
 
@@ -364,6 +446,14 @@ export function inflateCompactToTemplate(
   const aspectRatio = normalizeAspectRatio(compact.r);
   const heading = (Array.isArray(compact.f) ? compact.f[0] : '') || 'Playfair Display';
   const body = (Array.isArray(compact.f) ? compact.f[1] : '') || 'Plus Jakarta Sans';
+  const visualStyle = Array.isArray(compact.vs)
+    ? normalizeVisualStyle({
+        alignment: compact.vs[0],
+        accentStyle: compact.vs[1],
+        decoration: compact.vs[2],
+        headerBrand: compact.vs[3],
+      })
+    : normalizeVisualStyle(undefined, compact.d || '', heading);
   const slides = buildStandardThemeSlides(palette, gradientStops);
   const now = new Date().toISOString();
 
@@ -378,6 +468,7 @@ export function inflateCompactToTemplate(
     isBuiltIn: false,
     customPaletteOverride: true,
     gradientStops,
+    visualStyle,
     palette,
     fonts: { heading, body },
     layoutsIncluded: [...STANDARD_LAYOUTS],
@@ -398,6 +489,7 @@ function finalizeParsedTemplate(params: {
   headingFontRaw?: unknown;
   bodyFontRaw?: unknown;
   gradientRaw?: unknown;
+  visualStyleRaw?: unknown;
 }): ParsedCustomThemeResult {
   const palette = buildCompletePalette(params.rawPalette);
   const gradientStops = parseGradientStops(params.gradientRaw);
@@ -412,6 +504,15 @@ function finalizeParsedTemplate(params: {
 
   const resolvedHead = resolveMatchingGoogleFont(rawHeading);
   const resolvedBody = resolveMatchingGoogleFont(rawBody);
+  const descText =
+    typeof params.description === 'string' && params.description.trim()
+      ? params.description.trim().slice(0, 140)
+      : 'Tema visual privat hasil import JSON/CSV.';
+  const visualStyle = normalizeVisualStyle(
+    params.visualStyleRaw,
+    descText,
+    resolvedHead.family
+  );
   const now = new Date().toISOString();
 
   const template: CarouselTemplate = {
@@ -419,14 +520,12 @@ function finalizeParsedTemplate(params: {
     name: params.name.trim().slice(0, 80) || 'My Custom Theme',
     themeStyle: normalizeThemeStyle(params.themeStyle),
     category: normalizeCategory(params.category),
-    description:
-      typeof params.description === 'string' && params.description.trim()
-        ? params.description.trim().slice(0, 140)
-        : 'Tema visual privat hasil import JSON/CSV.',
+    description: descText,
     aspectRatio: normalizeAspectRatio(params.aspectRatio),
     isBuiltIn: false,
     customPaletteOverride: true,
     gradientStops,
+    visualStyle,
     palette,
     fonts: {
       heading: resolvedHead.family,
@@ -531,6 +630,7 @@ export function parseCustomThemeFromJson(rawInput: string): ParsedCustomThemeRes
     headingFontRaw: rawFonts.heading ?? parsed.headingFont,
     bodyFontRaw: rawFonts.body ?? parsed.bodyFont,
     gradientRaw: parsed.gradient ?? parsed.gradientStops,
+    visualStyleRaw: parsed.visualStyle,
   });
 }
 
@@ -608,6 +708,12 @@ export function parseCustomThemeFromCsv(rawCsv: string): ParsedCustomThemeResult
     headingFontRaw: pick('headingFont', 'heading', 'fontHeading'),
     bodyFontRaw: pick('bodyFont', 'body', 'fontBody'),
     gradientRaw: pick('gradient', 'gradientStops'),
+    visualStyleRaw: {
+      alignment: pick('alignment', 'textAlign'),
+      accentStyle: pick('accentStyle', 'highlightStyle'),
+      decoration: pick('decoration', 'decor'),
+      headerBrand: pick('headerBrand', 'brandPosition'),
+    },
   });
 }
 
@@ -726,6 +832,7 @@ export function exportCustomThemeToJson(template: CarouselTemplate): string {
     description: template.description,
     palette: template.palette,
     fonts: template.fonts,
+    ...(template.visualStyle ? { visualStyle: template.visualStyle } : {}),
     ...(template.gradientStops && template.gradientStops.length >= 2
       ? { gradient: template.gradientStops.map((s) => s.color) }
       : {}),
@@ -753,6 +860,10 @@ export function exportCustomThemeToCsv(template: CarouselTemplate): string {
       ctaText: template.palette.ctaText,
       headingFont: template.fonts.heading,
       bodyFont: template.fonts.body,
+      alignment: template.visualStyle?.alignment || 'left',
+      accentStyle: template.visualStyle?.accentStyle || 'pill',
+      decoration: template.visualStyle?.decoration || 'minimal',
+      headerBrand: template.visualStyle?.headerBrand || 'bottom-left',
       gradient: gradientStr,
       description: template.description,
     },
@@ -762,19 +873,19 @@ export function exportCustomThemeToCsv(template: CarouselTemplate): string {
 export function buildCustomThemeAiExtractionPrompt(format: 'json' | 'csv'): string {
   const styleList = ALL_CAROUSEL_THEME_STYLES.join(', ');
   const fontHint =
-    'Pilih font Google Fonts GRATIS yang paling mirip secara visual (contoh Sans: Inter, Plus Jakarta Sans, Manrope, DM Sans, Montserrat, Poppins, Space Grotesk, Syne, Outfit, Jost, Bebas Neue, Oswald; contoh Serif/Editorial: Playfair Display, Cormorant Garamond, EB Garamond, Instrument Serif, Fraunces, Bodoni Moda, Lora, Libre Baskerville). Jangan pakai nama font berbayar seperti Gotham/Helvetica/SF Pro tanpa memadankannya ke Google Fonts terdekat.';
+    'Pilih font Google Fonts GRATIS yang paling mirip secara visual (contoh Sans: Inter, Plus Jakarta Sans, Manrope, DM Sans, Montserrat, Poppins, Space Grotesk, Syne, Outfit, Jost; contoh Handwriting/Casual: Shantell Sans, Caveat, Kalam, Patrick Hand; contoh Serif/Editorial: Playfair Display, Cormorant Garamond, EB Garamond, Instrument Serif, Fraunces, Bodoni Moda, Lora). Jangan pakai font berbayar tanpa memadankannya ke Google Fonts terdekat.';
 
   if (format === 'csv') {
     return [
       'Analisa gambar desain / carousel yang saya lampirkan.',
-      'Ekstrak identitas visualnya (palet warna hex, kontras teks, gradasi jika ada, karakter layout, serta pasangan font heading & body).',
+      'Ekstrak identitas visualnya (palet warna hex, kontras teks, gradasi jika ada, tata letak/alignment, gaya highlight aksen apakah lingkaran coretan/pill/garis bawah, dekorasi sparkles/bintang jika ada, posisi brand atas-tengah atau bawah-kiri, serta pasangan font heading & body).',
       fontHint,
       `Untuk kolom baseLayoutStyle, pilih SATU yang paling mendekati dari daftar ini: ${styleList}.`,
       '',
       'Keluarkan HASIL AKHIR HANYA dalam 1 blok kode CSV valid (2 baris: header + data) persis dengan kolom berikut:',
       '```csv',
-      'name,category,aspectRatio,baseLayoutStyle,background,surface,textPrimary,textSecondary,accent,ctaBackground,ctaText,headingFont,bodyFont,gradient,description',
-      'Nama Tema Singkat,Editorial Minimalist,4:5,minimalis-manrope,#HEXBG,#HEXSURFACE,#HEXTEXT1,#HEXTEXT2,#HEXACCENT,#HEXCTABG,#HEXCTATEXT,Google Heading Font,Google Body Font,#HEX1|#HEX2,Deskripsi singkat 1 kalimat',
+      'name,category,aspectRatio,baseLayoutStyle,background,surface,textPrimary,textSecondary,accent,ctaBackground,ctaText,headingFont,bodyFont,alignment,accentStyle,decoration,headerBrand,gradient,description',
+      'Nama Tema Singkat,Editorial Minimalist,4:5,minimalis-manrope,#HEXBG,#HEXSURFACE,#HEXTEXT1,#HEXTEXT2,#HEXACCENT,#HEXCTABG,#HEXCTATEXT,Google Heading Font,Google Body Font,center|left,circle|pill|underline|none,sparkles|minimal|frames,top-center|bottom-left,#HEX1|#HEX2,Deskripsi singkat 1 kalimat',
       '```',
       'Catatan: Jika desain tidak memakai gradasi, kosongkan kolom gradient. Jangan tambahkan teks penjelasan di luar blok CSV.',
     ].join('\n');
@@ -782,7 +893,7 @@ export function buildCustomThemeAiExtractionPrompt(format: 'json' | 'csv'): stri
 
   return [
     'Analisa gambar desain / carousel yang saya lampirkan.',
-    'Ekstrak identitas visualnya secara presisi (palet warna hex, warna card/surface, warna teks utama & sekunder, warna aksen, tombol CTA, gradasi jika ada, karakter layout, dan tipografi).',
+    'Ekstrak identitas visualnya secara presisi (palet warna hex, warna card/surface, warna teks utama & sekunder, warna aksen, tombol CTA, gradasi jika ada, karakter layout, dan gaya visual khas seperti posisi teks, lingkaran coretan tangan/pill, ornamen sparkles, dan posisi brand signature).',
     fontHint,
     `Untuk field "baseLayoutStyle", pilih SATU nilai paling cocok dari: ${styleList}.`,
     `Untuk field "category", pilih SATU dari: ${VALID_CATEGORIES.join(', ')}.`,
@@ -808,9 +919,16 @@ export function buildCustomThemeAiExtractionPrompt(format: 'json' | 'csv'): stri
     '    "heading": "Playfair Display",',
     '    "body": "Plus Jakarta Sans"',
     '  },',
+    '  "visualStyle": {',
+    '    "alignment": "center",',
+    '    "accentStyle": "circle",',
+    '    "decoration": "sparkles",',
+    '    "headerBrand": "top-center"',
+    '  },',
     '  "gradient": []',
     '}',
     '```',
+    'Aturan "visualStyle": alignment ("center" atau "left"), accentStyle ("circle" jika kata penting dilingkari tangan/oval, "pill" jika blok kotak/pill, "underline" jika garis bawah, "none" jika polos), decoration ("sparkles" jika ada bintang/kilau kecil, "frames" jika pakai card frame, "minimal" jika bersih), headerBrand ("top-center" jika nama/logo di atas tengah, "bottom-left" jika footer kiri bawah).',
     'Isi "gradient": ["#HEX1", "#HEX2"] hanya jika gambar memang memiliki background gradasi.',
   ].join('\n');
 }

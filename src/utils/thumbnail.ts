@@ -166,6 +166,15 @@ export function generateSlideThumbnailSvg(
         return `<text x="${tx}" y="${y}" text-anchor="${anchor}" font-family="${esc(txt.fontFamily)}, sans-serif" font-size="${fontSize.toFixed(2)}" font-weight="${txt.fontWeight}" fill="${fillColor}" opacity="${opacity}"${italicAttr}${underlineAttr}${letterSpAttr}${strokeAttr}>${tspans}</text>`;
       }
 
+      if (el.type === 'svg' && el.svgContent) {
+        const inner = el.svgContent
+          .replace(/^[\s\S]*?<svg[^>]*>/i, '')
+          .replace(/<\/svg>[\s\S]*$/i, '');
+        const viewBoxMatch = el.svgContent.match(/viewBox=["']([^"']+)["']/i);
+        const vb = viewBoxMatch ? ` viewBox="${esc(viewBoxMatch[1])}"` : '';
+        return `<svg x="${x}" y="${y}" width="${w}" height="${h}"${vb} opacity="${opacity}">${inner}</svg>`;
+      }
+
       return '';
     })
     .join('');

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { SlideCanvasPreviewImg } from '@/components/common/SlideCanvasPreviewImg';
 import { ThemeBadgeSwatch } from '@/components/common/ThemeSwatch';
 import { ProFeatureLockCard } from '@/components/monetization/ProFeatureLockCard';
 import { resolveCanvasDimensions } from '@/constants/dimensions';
@@ -27,6 +28,7 @@ import {
   type CustomThemeModalTab,
 } from '@/features/style-studio/CustomThemeImportModal';
 import { buildLayoutElements } from '@/features/templates/layoutEngine';
+import { ensureGoogleFontLoaded } from '@/services/fonts/fontService';
 import {
   estimateCompactPayloadBytes,
   exportCustomThemeToCsv,
@@ -38,6 +40,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import type { CarouselTemplate } from '@/types/domain';
+import type { Slide } from '@/types/project';
 import { cn } from '@/utils/cn';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
 
@@ -45,7 +48,7 @@ function renderTemplateSlidePreview(
   template: CarouselTemplate,
   slideIndex: number,
   authorName: string
-): { layout: string; dataUrl: string } {
+): { layout: string; width: number; height: number; slide: Slide; fallbackSvgUrl: string } {
   const totalSlides = Math.max(1, template.slides.length);
   const safeIdx = ((slideIndex % totalSlides) + totalSlides) % totalSlides;
   const spec = template.slides[safeIdx];
@@ -64,7 +67,7 @@ function renderTemplateSlidePreview(
           gradientStops: template.gradientStops,
         });
 
-  const slide = {
+  const slide: Slide = {
     id: `preview-${template.id}-${safeIdx}`,
     type: spec.type,
     headline: spec.headline,
@@ -90,11 +93,16 @@ function renderTemplateSlidePreview(
     projectTitle: template.name,
     themeStyle: template.themeStyle,
     customPaletteOverride: isCustom,
+    customVisualStyle: template.visualStyle,
   });
 
+  const builtSlide: Slide = { ...slide, elements };
   return {
     layout: spec.layout,
-    dataUrl: generateSlideThumbnailSvg({ ...slide, elements }, dims.width, dims.height, 360),
+    width: dims.width,
+    height: dims.height,
+    slide: builtSlide,
+    fallbackSvgUrl: generateSlideThumbnailSvg(builtSlide, dims.width, dims.height, 360),
   };
 }
 
@@ -114,12 +122,27 @@ function ThemePreviewCard({
   onDeleteCustom,
 }: ThemePreviewCardProps) {
   const [slideIndex, setSlideIndex] = useState(0);
+  const [fontReadyTick, setFontReadyTick] = useState(0);
   const totalSlides = Math.max(1, template.slides.length);
   const isCustom = !template.isBuiltIn;
 
   useEffect(() => {
     setSlideIndex(0);
   }, [template.id]);
+
+  useEffect(() => {
+    if (!isCustom) return;
+    let alive = true;
+    void Promise.all([
+      ensureGoogleFontLoaded(template.fonts.heading),
+      ensureGoogleFontLoaded(template.fonts.body),
+    ]).then(() => {
+      if (alive) setFontReadyTick((t) => t + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isCustom, template.fonts.heading, template.fonts.body]);
 
   const preview = useMemo(
     () => renderTemplateSlidePreview(template, slideIndex, authorName),
@@ -134,9 +157,14 @@ function ThemePreviewCard({
       {/* Single Front Cover Preview + Interactive Slide Slider */}
       <div className="relative border-b border-[var(--border-color)] bg-[var(--surface-secondary)] p-3.5">
         <div className="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden rounded-2xl border border-black/10 bg-black/5 shadow-xs">
-          <img
-            src={preview.dataUrl}
+          <SlideCanvasPreviewImg
+            key={`${template.id}-${slideIndex}-${fontReadyTick}`}
+            slide={preview.slide}
+            logicalWidth={preview.width}
+            logicalHeight={preview.height}
+            fallbackSvgUrl={preview.fallbackSvgUrl}
             alt={`${template.name} slide ${slideIndex + 1} (${preview.layout})`}
+            previewWidth={380}
             className="h-full w-full object-contain transition-opacity duration-200"
           />
 

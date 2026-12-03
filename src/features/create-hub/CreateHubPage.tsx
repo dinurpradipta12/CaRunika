@@ -1476,6 +1476,7 @@ export default function CreateHubPage() {
       themeStyle: selectedTemplate.themeStyle,
       customPaletteOverride:
         !selectedTemplate.isBuiltIn || Boolean(selectedTemplate.customPaletteOverride),
+      customVisualStyle: selectedTemplate.visualStyle,
       brandName: activeBrand?.name,
       authorName: activeBrand?.handle || activeBrand?.name || 'Creator',
       projectTitle: previewData.project.title,

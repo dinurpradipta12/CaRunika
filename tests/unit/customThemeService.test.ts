@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveThemeSlideAppearance } from '@/constants/templates';
+import { buildLayoutElements } from '@/features/templates/layoutEngine';
 import { resolveMatchingGoogleFont } from '@/services/fonts/fontService';
 import {
   buildCustomThemeAiExtractionPrompt,
@@ -195,9 +196,123 @@ describe('customThemeService', () => {
     const jsonPrompt = buildCustomThemeAiExtractionPrompt('json');
     expect(jsonPrompt).toContain('Google Fonts');
     expect(jsonPrompt).toContain('"baseLayoutStyle"');
+    expect(jsonPrompt).toContain('"visualStyle"');
 
     const csvPrompt = buildCustomThemeAiExtractionPrompt('csv');
     expect(csvPrompt).toContain('baseLayoutStyle');
     expect(csvPrompt).toContain('headingFont,bodyFont');
+  });
+
+  it('infers circle & sparkles visualStyle and uses exact custom accent color instead of hardcoded brown', () => {
+    const userJson = JSON.stringify({
+      name: 'Dinur Espresso Crimson',
+      category: 'Educational',
+      aspectRatio: '4:5',
+      baseLayoutStyle: 'espresso-highlight',
+      description:
+        'Desain carousel edukatif gelap dengan tipografi tulisan tangan kasual berwarna putih, serta aksen lingkaran merah terang untuk penekanan kata kunci.',
+      palette: {
+        background: '#161311',
+        surface: '#26211D',
+        textPrimary: '#FFFFFF',
+        textSecondary: '#E2DFDC',
+        accent: '#E62E3D',
+        ctaBackground: '#E62E3D',
+        ctaText: '#FFFFFF',
+      },
+      fonts: {
+        heading: 'Shantell Sans',
+        body: 'Poppins',
+      },
+    });
+
+    const parsed = parseCustomThemeFromJson(userJson);
+    expect(parsed.template.visualStyle?.alignment).toBe('center');
+    expect(parsed.template.visualStyle?.accentStyle).toBe('circle');
+    expect(parsed.template.visualStyle?.decoration).toBe('sparkles');
+    expect(parsed.template.visualStyle?.headerBrand).toBe('top-center');
+    expect(parsed.template.fonts.heading).toBe('Shantell Sans');
+    expect(parsed.compactBytes).toBeLessThan(600);
+
+    const compact = deflateTemplateToCompact(parsed.template);
+    const inflated = inflateCompactToTemplate(
+      {
+        id: parsed.template.id,
+        name: parsed.template.name,
+        category: parsed.template.category,
+        createdAt: parsed.template.createdAt,
+      },
+      compact
+    );
+    expect(inflated.visualStyle).toEqual(parsed.template.visualStyle);
+
+    // Custom spotlight elements must contain red circle SVG & sparkles, NOT hardcoded #9E6D41
+    const elements = buildLayoutElements(
+      {
+        headline: 'Sampai Rela Beli Followers',
+        body: 'Padahal dampaknya bisa berkepanjangan.',
+        supportingText: 'Hanya karena ingin membuka fitur,',
+        layout: 'editorial-cover',
+        background: parsed.template.palette.background,
+        elements: [],
+      },
+      {
+        width: 1080,
+        height: 1350,
+        slideIndex: 0,
+        totalSlides: 5,
+        palette: parsed.template.palette,
+        headingFont: parsed.template.fonts.heading,
+        bodyFont: parsed.template.fonts.body,
+        themeStyle: 'espresso-highlight',
+        customPaletteOverride: true,
+        customVisualStyle: parsed.template.visualStyle,
+        authorName: 'Dinur Pradipta',
+      }
+    );
+
+    const circleSvg = elements.find(
+      (el) => el.type === 'svg' && el.name.includes('Circle')
+    );
+    expect(circleSvg).toBeDefined();
+    if (circleSvg && circleSvg.type === 'svg') {
+      expect(circleSvg.stroke).toBe('#E62E3D');
+    }
+
+    const sparkles = elements.filter(
+      (el) => el.type === 'svg' && el.name.includes('Sparkle')
+    );
+    expect(sparkles.length).toBeGreaterThanOrEqual(2);
+
+    // Even standard espresso-highlight fallback without spotlight must use #E62E3D, not #9E6D41
+    const espressoElements = buildLayoutElements(
+      {
+        headline: 'Sampai Rela Beli Followers',
+        body: 'Penjelasan ringkas.',
+        supportingText: 'Hanya karena fitur',
+        layout: 'editorial-cover',
+        background: parsed.template.palette.background,
+        elements: [],
+      },
+      {
+        width: 1080,
+        height: 1350,
+        slideIndex: 0,
+        totalSlides: 5,
+        palette: parsed.template.palette,
+        headingFont: 'Shantell Sans',
+        bodyFont: 'Poppins',
+        themeStyle: 'espresso-highlight',
+        customPaletteOverride: true,
+      }
+    );
+    const hasBrownPill = espressoElements.some(
+      (el) => el.type === 'rect' && (el.fill === '#9E6D41' || el.fill === '#C89B6E')
+    );
+    expect(hasBrownPill).toBe(false);
+    const hasRedAccent = espressoElements.some(
+      (el) => el.type === 'rect' && el.fill === '#E62E3D'
+    );
+    expect(hasRedAccent).toBe(true);
   });
 });

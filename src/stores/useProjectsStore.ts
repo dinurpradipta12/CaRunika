@@ -324,6 +324,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
         bodyFont,
         themeStyle: template.themeStyle,
         customPaletteOverride: isCustomTheme,
+        customVisualStyle: template.visualStyle,
         brandName: brand?.name,
         authorName,
         projectTitle,
@@ -421,6 +422,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       customPaletteOverride: Boolean(
         options.template && (!options.template.isBuiltIn || options.template.customPaletteOverride)
       ),
+      customVisualStyle: options.template?.visualStyle,
       brandName: options.brand?.name,
       authorName,
       projectTitle: payload.project.title,

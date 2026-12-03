@@ -1,3 +1,4 @@
+import type { CustomThemeVisualStyle } from '@/types/domain';
 import type {
   BrandLogoPlacement,
   BrandSnapshot,
@@ -10,10 +11,12 @@ import type {
   Slide,
   SlideElement,
   SlideType,
+  SvgSlideElement,
   TextSlideElement,
 } from '@/types/project';
 import type { CanonicalSlideInput } from '@/types/ai';
 import {
+  blendHexOverBackground,
   getContrastRatio,
   isDarkColor,
   pickReadableAccentColor,
@@ -41,6 +44,7 @@ export interface LayoutContext {
   bodyFont: string;
   themeStyle?: CarouselThemeStyle;
   customPaletteOverride?: boolean;
+  customVisualStyle?: CustomThemeVisualStyle;
   brandName?: string;
   authorName?: string;
   projectTitle?: string;
@@ -159,6 +163,29 @@ function computeAspectLockedSize(
   return {
     width: Math.max(24, Math.round(srcW * ratio)),
     height: Math.max(20, Math.round(srcH * ratio)),
+  };
+}
+
+function makeSvg(
+  partial: Partial<SvgSlideElement> & { svgContent: string; name: string }
+): SvgSlideElement {
+  return {
+    id: createId('el'),
+    type: 'svg',
+    name: partial.name,
+    role: partial.role ?? 'decor',
+    svgContent: partial.svgContent,
+    x: Math.round(partial.x ?? 84),
+    y: Math.round(partial.y ?? 100),
+    width: Math.round(partial.width ?? 200),
+    height: Math.round(partial.height ?? 100),
+    rotation: partial.rotation ?? 0,
+    opacity: partial.opacity ?? 1,
+    zIndex: partial.zIndex ?? 14,
+    locked: false,
+    hidden: false,
+    fill: partial.fill ?? 'transparent',
+    stroke: partial.stroke,
   };
 }
 
@@ -397,6 +424,11 @@ export function extractListPoints(body: string): string[] {
 
 interface ResolvedSlideMeta {
   themeStyle: CarouselThemeStyle;
+  customPaletteOverride?: boolean;
+  customVisualStyle?: CustomThemeVisualStyle;
+  surfaceColor?: string;
+  ctaBgColor?: string;
+  ctaTextColor?: string;
   layout: LayoutId;
   width: number;
   height: number;
@@ -4512,12 +4544,39 @@ function buildEspressoHighlightSlide(meta: ResolvedSlideMeta): SlideElement[] {
   }
 
   const dark = isDarkColor(bg);
-  const surfaceCardBg = dark ? '#28231F' : '#F3ECE4';
-  const accentSurfaceBg = dark ? '#2E251D' : '#EFE3D3';
-  const pillBg = getContrastRatio('#9E6D41', bg) >= 3.2 ? '#9E6D41' : '#1E1B18';
-  const btnFill = getContrastRatio('#C89B6E', bg) >= 3.2 ? '#C89B6E' : '#1E1B18';
-  const btnTextColor = pickReadableTextColor(btnFill, '#1E1B18', '#FFFFFF');
-  const cardBorder = getContrastRatio('#C89B6E', bg) >= 3.0 ? '#C89B6E' : '#9E6D41';
+  const useCustom = Boolean(meta.customPaletteOverride);
+  const surfaceCardBg = useCustom
+    ? meta.surfaceColor || (dark ? '#26211D' : '#F3ECE4')
+    : dark
+      ? '#28231F'
+      : '#F3ECE4';
+  const accentSurfaceBg = useCustom
+    ? blendHexOverBackground(accent, bg, 0.14)
+    : dark
+      ? '#2E251D'
+      : '#EFE3D3';
+  const pillBg = useCustom
+    ? getContrastRatio(accent, bg) >= 2.4
+      ? accent
+      : readableAccent
+    : getContrastRatio('#9E6D41', bg) >= 3.2
+      ? '#9E6D41'
+      : '#1E1B18';
+  const btnFill = useCustom
+    ? meta.ctaBgColor || accent
+    : getContrastRatio('#C89B6E', bg) >= 3.2
+      ? '#C89B6E'
+      : '#1E1B18';
+  const btnTextColor = useCustom
+    ? meta.ctaTextColor || pickReadableTextColor(btnFill, '#1E1B18', '#FFFFFF')
+    : pickReadableTextColor(btnFill, '#1E1B18', '#FFFFFF');
+  const cardBorder = useCustom
+    ? getContrastRatio(accent, bg) >= 2.6
+      ? accent
+      : readableAccent
+    : getContrastRatio('#C89B6E', bg) >= 3.0
+      ? '#C89B6E'
+      : '#9E6D41';
 
   const footerY = height - Math.round(92 * scale);
   const topLogo = buildSyncedTopLogoElement(meta);
@@ -9361,6 +9420,406 @@ function expandCoreHeightToTallCanvas(
 }
 
 // ============================================================================
+// CUSTOM VISUAL-STYLE SPOTLIGHT RENDERER (Circle / Sparkles / Top-Center Brand)
+// ============================================================================
+function buildHandDrawnCircleSvg(strokeColor: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 150" fill="none"><path d="M 38 78 C 30 30, 148 12, 245 14 C 350 16, 405 40, 398 78 C 391 118, 290 134, 190 134 C 88 134, 18 112, 24 72 C 30 36, 142 18, 265 22 C 362 25, 404 52, 392 84" stroke="${strokeColor}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+}
+
+function buildHandDrawnUnderlineSvg(strokeColor: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 36" fill="none"><path d="M 10 22 C 95 8, 255 10, 350 20 M 24 30 C 125 22, 235 20, 336 27" stroke="${strokeColor}" stroke-width="5.5" stroke-linecap="round" fill="none"/></svg>`;
+}
+
+function buildSparkleStarSvg(fillColor: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path d="M24 2 C25.8 17 31 22.2 46 24 C31 25.8 25.8 31 24 46 C22.2 31 17 25.8 2 24 C17 22.2 22.2 17 24 2 Z" fill="${fillColor}"/></svg>`;
+}
+
+function buildCustomSpotlightSlide(
+  meta: ResolvedSlideMeta,
+  vs: CustomThemeVisualStyle
+): SlideElement[] {
+  const {
+    layout,
+    width,
+    height,
+    scale,
+    padX,
+    contentW,
+    bg,
+    textMain,
+    textSub,
+    accent,
+    readableAccent,
+    headingFont,
+    bodyFont,
+    slideIndex,
+    totalSlides,
+    projectTitle,
+    headline,
+    body,
+    supporting,
+    author,
+    existingImage,
+  } = meta;
+
+  if (layout === 'full-image' && existingImage) {
+    return renderFullBleedManualPhotoSlide(meta);
+  }
+
+  const align: 'center' | 'left' = vs.alignment === 'left' ? 'left' : 'center';
+  const accentStyle = vs.accentStyle || 'circle';
+  const decoration = vs.decoration || 'sparkles';
+  const headerBrand = vs.headerBrand || 'top-center';
+  const els: SlideElement[] = [];
+
+  const topLogo = buildSyncedTopLogoElement(meta);
+  if (topLogo.element) {
+    els.push(topLogo.element);
+  }
+
+  if (headerBrand === 'top-center') {
+    if (!topLogo.element) {
+      els.push(
+        makeText({
+          type: 'text',
+          name: 'Custom Top Brand Signature',
+          role: 'brand',
+          text: meta.deckBranding?.footerText?.trim() || author.displayName || 'Creator',
+          x: Math.round(width * 0.25),
+          y: Math.round(64 * scale),
+          width: Math.round(width * 0.5),
+          height: Math.round(52 * scale),
+          fontFamily: headingFont,
+          fontSize: Math.round(28 * scale),
+          fontWeight: 700,
+          lineHeight: 1.08,
+          textAlign: 'center',
+          color: textMain,
+          zIndex: 24,
+        })
+      );
+    }
+  } else {
+    const footerY = height - Math.round(92 * scale);
+    const footer = buildSyncedFooterBrandingElements({
+      meta,
+      defaultText: `${author.displayName}\n@${author.handle}`,
+      footerY,
+      textColor: textMain,
+      fontSize: Math.round(18 * scale),
+      fontWeight: 600,
+      lineHeight: 1.28,
+      secondaryWidth: Math.round(140 * scale),
+      maxWidthLeftRight: 0.52,
+    });
+    els.push(...footer.elements);
+  }
+
+  const topSafeY = Math.max(Math.round(150 * scale), topLogo.reservedTopY);
+  const bottomSafeY = height - Math.round(headerBrand === 'top-center' ? 110 * scale : 136 * scale);
+
+  if (layout === 'image-text' && existingImage) {
+    return renderManualPhotoSplitSlide(meta, els, topSafeY, bottomSafeY);
+  }
+
+  const eyebrowText =
+    supporting && supporting.length <= 56
+      ? supporting
+      : layout === 'cta-closing'
+        ? 'CALL TO ACTION'
+        : `${projectTitle || 'Editorial'} • ${String(slideIndex + 1).padStart(2, '0')}/${String(Math.max(1, totalSlides)).padStart(2, '0')}`;
+
+  const eyebrowFit = fitTextBlock(
+    eyebrowText,
+    contentW - Math.round(48 * scale),
+    Math.round(56 * scale),
+    Math.round(27 * scale),
+    Math.round(19 * scale),
+    1.28
+  );
+
+  const split = splitHeadlineForHighlight(headline);
+  const focalText = split ? split.highlight : headline;
+  const leadText = split ? split.lead : '';
+
+  const leadFit = leadText
+    ? fitTextBlock(
+        leadText,
+        contentW - Math.round(32 * scale),
+        Math.round(height * 0.16),
+        Math.round(68 * scale),
+        Math.round(40 * scale),
+        1.14
+      )
+    : null;
+
+  const focalFit = fitTextBlock(
+    focalText,
+    contentW - Math.round(68 * scale),
+    Math.round(height * 0.2),
+    Math.round(74 * scale),
+    Math.round(42 * scale),
+    1.12
+  );
+
+  const bodyCopy =
+    body ||
+    (layout === 'cta-closing'
+      ? 'Simpan postingan ini dan bagikan ke teman yang membutuhkannya.'
+      : 'Penjelasan ringkas dan tajam agar pesan utama langsung dipahami audiens.');
+  const bodyFit = fitTextBlock(
+    bodyCopy,
+    contentW - Math.round(64 * scale),
+    Math.round(height * 0.25),
+    Math.round(29 * scale),
+    Math.round(20 * scale),
+    1.44
+  );
+
+  const gapEyebrow = Math.round(18 * scale);
+  const gapSplit = leadFit ? Math.round(10 * scale) : 0;
+  const gapBody = Math.round(34 * scale);
+  const totalBlockH =
+    eyebrowFit.height +
+    gapEyebrow +
+    (leadFit ? leadFit.height + gapSplit : 0) +
+    focalFit.height +
+    gapBody +
+    bodyFit.height;
+
+  const blockStartY = Math.max(
+    topSafeY,
+    topSafeY + Math.round((bottomSafeY - topSafeY - totalBlockH) / 2)
+  );
+
+  if (decoration === 'frames') {
+    els.push(
+      makeShape({
+        type: 'rect',
+        name: 'Custom Theme Frame Card',
+        x: Math.round(padX * 0.65),
+        y: Math.max(topSafeY - Math.round(24 * scale), blockStartY - Math.round(36 * scale)),
+        width: width - Math.round(padX * 1.3),
+        height: Math.min(bottomSafeY - topSafeY + Math.round(48 * scale), totalBlockH + Math.round(72 * scale)),
+        fill: meta.surfaceColor || blendHexOverBackground(textMain, bg, 0.06),
+        stroke: accent,
+        strokeWidth: Math.max(2, Math.round(2 * scale)),
+        borderRadius: Math.round(24 * scale),
+        zIndex: 2,
+      })
+    );
+  }
+
+  let curY = blockStartY;
+  const textX = align === 'center' ? padX + Math.round(24 * scale) : padX;
+  const textW = align === 'center' ? contentW - Math.round(48 * scale) : contentW;
+
+  // Eyebrow / lead-in line above headline
+  els.push(
+    makeText({
+      type: 'text',
+      name: 'Custom Spotlight Lead-In',
+      role: 'kicker',
+      text: eyebrowText,
+      x: textX,
+      y: curY,
+      width: textW,
+      height: eyebrowFit.height,
+      fontFamily: bodyFont,
+      fontSize: eyebrowFit.fontSize,
+      fontWeight: 500,
+      textAlign: align,
+      lineHeight: 1.28,
+      color: textSub,
+      zIndex: 14,
+    })
+  );
+  curY += eyebrowFit.height + gapEyebrow;
+
+  // Optional non-circled lead headline line
+  if (leadFit && leadText) {
+    els.push(
+      makeText({
+        type: 'heading',
+        name: 'Custom Spotlight Headline Lead',
+        role: 'headline',
+        text: leadText,
+        x: padX,
+        y: curY,
+        width: contentW,
+        height: leadFit.height,
+        fontFamily: headingFont,
+        fontSize: leadFit.fontSize,
+        fontWeight: 700,
+        textAlign: align,
+        lineHeight: 1.14,
+        color: textMain,
+        zIndex: 16,
+      })
+    );
+    curY += leadFit.height + gapSplit;
+  }
+
+  // Focal headline + hand-drawn accent loop / underline / pill
+  const focalY = curY;
+  const focalPadX = Math.round(32 * scale);
+  const estimatedFocalTextW = Math.min(
+    contentW - focalPadX * 2,
+    Math.max(
+      Math.round(280 * scale),
+      Math.round(focalText.length * focalFit.fontSize * 0.56)
+    )
+  );
+  const focalBoxW = Math.min(contentW + Math.round(20 * scale), estimatedFocalTextW + Math.round(130 * scale));
+  const focalBoxX =
+    align === 'center'
+      ? Math.round((width - focalBoxW) / 2)
+      : Math.max(Math.round(padX * 0.6), padX - Math.round(24 * scale));
+
+  if (accentStyle === 'circle') {
+    const padV = Math.round(30 * scale);
+    els.push(
+      makeSvg({
+        name: 'Custom Hand-Drawn Accent Circle',
+        role: 'decor',
+        svgContent: buildHandDrawnCircleSvg(accent),
+        x: focalBoxX,
+        y: focalY - padV,
+        width: focalBoxW,
+        height: focalFit.height + padV * 2,
+        fill: 'transparent',
+        stroke: accent,
+        zIndex: 18,
+      })
+    );
+  } else if (accentStyle === 'underline') {
+    els.push(
+      makeSvg({
+        name: 'Custom Hand-Drawn Underline',
+        role: 'decor',
+        svgContent: buildHandDrawnUnderlineSvg(accent),
+        x: focalBoxX + Math.round(20 * scale),
+        y: focalY + focalFit.height - Math.round(4 * scale),
+        width: Math.max(Math.round(220 * scale), focalBoxW - Math.round(40 * scale)),
+        height: Math.round(28 * scale),
+        fill: 'transparent',
+        stroke: accent,
+        zIndex: 17,
+      })
+    );
+  } else if (accentStyle === 'pill') {
+    const padV = Math.round(10 * scale);
+    els.push(
+      makeShape({
+        type: 'rect',
+        name: 'Custom Accent Pill',
+        role: 'decor',
+        x: focalBoxX + Math.round(16 * scale),
+        y: focalY - padV,
+        width: Math.max(Math.round(220 * scale), focalBoxW - Math.round(32 * scale)),
+        height: focalFit.height + padV * 2,
+        fill: accent,
+        borderRadius: Math.round(16 * scale),
+        zIndex: 12,
+      })
+    );
+  }
+
+  const focalColor =
+    accentStyle === 'pill'
+      ? pickReadableTextColor(accent, '#141414', '#FFFFFF')
+      : accentStyle === 'none'
+        ? readableAccent
+        : textMain;
+
+  els.push(
+    makeText({
+      type: 'heading',
+      name: 'Custom Spotlight Headline Focus',
+      role: 'headline',
+      text: focalText,
+      x: padX + focalPadX,
+      y: focalY,
+      width: contentW - focalPadX * 2,
+      height: focalFit.height,
+      fontFamily: headingFont,
+      fontSize: focalFit.fontSize,
+      fontWeight: 700,
+      textAlign: align,
+      lineHeight: 1.12,
+      color: focalColor,
+      zIndex: 16,
+    })
+  );
+
+  if (decoration === 'sparkles') {
+    const starColor = textMain;
+    const starSizeLarge = Math.round(34 * scale);
+    const starSizeMed = Math.round(28 * scale);
+    const starTopY = Math.max(topSafeY, (leadFit ? focalY - leadFit.height : focalY) + Math.round(6 * scale));
+    els.push(
+      makeSvg({
+        name: 'Sparkle Accent Left',
+        role: 'decor',
+        svgContent: buildSparkleStarSvg(starColor),
+        x: Math.max(Math.round(40 * scale), focalBoxX - Math.round(28 * scale)),
+        y: starTopY,
+        width: starSizeLarge,
+        height: starSizeLarge,
+        fill: starColor,
+        zIndex: 19,
+      }),
+      makeSvg({
+        name: 'Sparkle Accent Right',
+        role: 'decor',
+        svgContent: buildSparkleStarSvg(starColor),
+        x: Math.min(width - Math.round(74 * scale), focalBoxX + focalBoxW - Math.round(4 * scale)),
+        y: focalY + Math.round(focalFit.height * 0.16),
+        width: starSizeMed,
+        height: starSizeMed,
+        fill: starColor,
+        zIndex: 19,
+      }),
+      makeSvg({
+        name: 'Sparkle Accent Bottom',
+        role: 'decor',
+        svgContent: buildSparkleStarSvg(starColor),
+        x: Math.max(Math.round(52 * scale), focalBoxX + Math.round(24 * scale)),
+        y: focalY + focalFit.height + Math.round(20 * scale),
+        width: starSizeMed,
+        height: starSizeMed,
+        fill: starColor,
+        zIndex: 19,
+      })
+    );
+  }
+
+  curY = focalY + focalFit.height + gapBody;
+
+  els.push(
+    makeText({
+      type: 'paragraph',
+      name: 'Custom Spotlight Body',
+      role: 'body',
+      text: bodyCopy,
+      x: padX + Math.round(32 * scale),
+      y: curY,
+      width: contentW - Math.round(64 * scale),
+      height: bodyFit.height,
+      fontFamily: bodyFont,
+      fontSize: bodyFit.fontSize,
+      fontWeight: 500,
+      textAlign: align,
+      lineHeight: 1.44,
+      color: textSub,
+      zIndex: 14,
+    })
+  );
+
+  return els;
+}
+
+// ============================================================================
 // PUBLIC ENGINE DISPATCH & DECK HELPERS
 // ============================================================================
 export function buildLayoutElements(
@@ -9415,6 +9874,11 @@ export function buildLayoutElements(
 
   const meta: ResolvedSlideMeta = {
     themeStyle,
+    customPaletteOverride: ctx.customPaletteOverride,
+    customVisualStyle: ctx.customVisualStyle,
+    surfaceColor: palette.surface,
+    ctaBgColor: palette.ctaBackground,
+    ctaTextColor: palette.ctaText,
     layout: slide.layout,
     width,
     height: buildHeight,
@@ -9449,34 +9913,46 @@ export function buildLayoutElements(
   }
 
   let built: SlideElement[];
-  switch (themeStyle) {
-    case 'minimalis-manrope':
-      built = buildMinimalisManropeSlide(meta);
-      break;
-    case 'soft-card-editorial':
-      built = buildSoftCardEditorialSlide(meta);
-      break;
-    case 'obsidian-swiss':
-      built = buildObsidianSwissSlide(meta);
-      break;
-    case 'aura-gradient':
-      built = buildAuraGradientSlide(meta);
-      break;
-    case 'espresso-highlight':
-      built = buildEspressoHighlightSlide(meta);
-      break;
-    case 'editorial-ivory':
-    case 'cobalt-blueprint':
-    case 'terracotta-warm':
-    case 'sage-minimal':
-    case 'midnight-neon':
-    case 'crimson-press':
-      built = buildDesignerThemeSlide(meta, themeStyle);
-      break;
-    case 'monochrome-ink':
-    default:
-      built = buildMonochromeInkSlide(meta);
-      break;
+  const useCustomSpotlight = Boolean(
+    ctx.customPaletteOverride &&
+      ctx.customVisualStyle &&
+      (ctx.customVisualStyle.accentStyle !== 'pill' ||
+        ctx.customVisualStyle.decoration === 'sparkles' ||
+        ctx.customVisualStyle.headerBrand === 'top-center')
+  );
+
+  if (useCustomSpotlight && ctx.customVisualStyle) {
+    built = buildCustomSpotlightSlide(meta, ctx.customVisualStyle);
+  } else {
+    switch (themeStyle) {
+      case 'minimalis-manrope':
+        built = buildMinimalisManropeSlide(meta);
+        break;
+      case 'soft-card-editorial':
+        built = buildSoftCardEditorialSlide(meta);
+        break;
+      case 'obsidian-swiss':
+        built = buildObsidianSwissSlide(meta);
+        break;
+      case 'aura-gradient':
+        built = buildAuraGradientSlide(meta);
+        break;
+      case 'espresso-highlight':
+        built = buildEspressoHighlightSlide(meta);
+        break;
+      case 'editorial-ivory':
+      case 'cobalt-blueprint':
+      case 'terracotta-warm':
+      case 'sage-minimal':
+      case 'midnight-neon':
+      case 'crimson-press':
+        built = buildDesignerThemeSlide(meta, themeStyle);
+        break;
+      case 'monochrome-ink':
+      default:
+        built = buildMonochromeInkSlide(meta);
+        break;
+    }
   }
 
   const skipVerticalCenter = Boolean(meta.existingImage && (slide.layout === 'full-image' || slide.layout === 'image-text'));
@@ -9522,6 +9998,7 @@ export function buildSlidesFromCanonical(
     bodyFont: string;
     themeStyle?: CarouselThemeStyle;
     customPaletteOverride?: boolean;
+    customVisualStyle?: CustomThemeVisualStyle;
     brandName?: string;
     authorName?: string;
     projectTitle?: string;
@@ -9554,6 +10031,7 @@ export function buildSlidesFromCanonical(
       bodyFont: options.bodyFont,
       themeStyle: options.themeStyle,
       customPaletteOverride: options.customPaletteOverride,
+      customVisualStyle: options.customVisualStyle,
       brandName: options.brandName,
       authorName: options.authorName,
       projectTitle: options.projectTitle,
@@ -9576,6 +10054,7 @@ export function applyLayoutToSlide(
     bodyFont: string;
     themeStyle?: CarouselThemeStyle;
     customPaletteOverride?: boolean;
+    customVisualStyle?: CustomThemeVisualStyle;
     brandName?: string;
     authorName?: string;
     projectTitle?: string;
