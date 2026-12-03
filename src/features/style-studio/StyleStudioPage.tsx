@@ -471,11 +471,11 @@ export default function StyleStudioPage() {
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>Prompt AI dari Gambar</span>
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => openImportModal('json')}>
+                <Button size="sm" onClick={() => openImportModal('json')}>
                   <FileCode className="h-3.5 w-3.5" />
                   <span>Import JSON</span>
                 </Button>
-                <Button size="sm" onClick={() => openImportModal('csv')}>
+                <Button size="sm" variant="outline" onClick={() => openImportModal('csv')}>
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   <span>Import CSV</span>
                 </Button>

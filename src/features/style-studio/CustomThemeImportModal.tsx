@@ -119,14 +119,7 @@ export function CustomThemeImportModal({
     setFontMatches([]);
   }, [open, initialTab, editingTemplate]);
 
-  const runJsonParse = (raw: string) => {
-    setJsonInput(raw);
-    if (!raw.trim()) {
-      setDraft(null);
-      setParseError(null);
-      setFontMatches([]);
-      return;
-    }
+  const parseJsonCore = (raw: string) => {
     try {
       const res = parseCustomThemeFromJson(raw);
       const nextTemplate = editingTemplate
@@ -142,14 +135,7 @@ export function CustomThemeImportModal({
     }
   };
 
-  const runCsvParse = (raw: string) => {
-    setCsvInput(raw);
-    if (!raw.trim()) {
-      setDraft(null);
-      setParseError(null);
-      setFontMatches([]);
-      return;
-    }
+  const parseCsvCore = (raw: string) => {
     try {
       const res = parseCustomThemeFromCsv(raw);
       const nextTemplate = editingTemplate
@@ -163,6 +149,47 @@ export function CustomThemeImportModal({
     } catch (err) {
       setParseError(err instanceof Error ? err.message : 'Format CSV tidak valid.');
     }
+  };
+
+  const runJsonParse = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setJsonInput(raw);
+      setDraft(null);
+      setParseError(null);
+      setFontMatches([]);
+      return;
+    }
+    // Auto-detect CSV pasted inside JSON tab
+    const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (!trimmed.includes('{') && lines.length >= 2 && lines[0].includes(',')) {
+      setTab('csv');
+      setCsvInput(raw);
+      parseCsvCore(raw);
+      return;
+    }
+    setJsonInput(raw);
+    parseJsonCore(raw);
+  };
+
+  const runCsvParse = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setCsvInput(raw);
+      setDraft(null);
+      setParseError(null);
+      setFontMatches([]);
+      return;
+    }
+    // Auto-detect JSON pasted inside CSV tab
+    if (/^(?:```json\s*)?\{/i.test(trimmed)) {
+      setTab('json');
+      setJsonInput(raw);
+      parseJsonCore(raw);
+      return;
+    }
+    setCsvInput(raw);
+    parseCsvCore(raw);
   };
 
   const handleFileUpload = (mode: 'json' | 'csv') => (e: ChangeEvent<HTMLInputElement>) => {
@@ -716,7 +743,7 @@ export function CustomThemeImportModal({
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--surface-secondary)]/50 px-5 py-3">
           <p className="text-[11px] text-[var(--text-muted)]">
-            Hanya terlihat & dipakai di akunmu sendiri (`is_public = false`).
+            Tema ini bersifat privat — hanya terlihat &amp; dipakai di akunmu sendiri.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="ghost" onClick={onClose}>
