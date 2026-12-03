@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileCode,
   FileSpreadsheet,
@@ -39,56 +41,262 @@ import type { CarouselTemplate } from '@/types/domain';
 import { cn } from '@/utils/cn';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
 
-function renderTemplateStoryboardPreviews(
+function renderTemplateSlidePreview(
   template: CarouselTemplate,
+  slideIndex: number,
   authorName: string
-): Array<{ key: string; layout: string; dataUrl: string }> {
+): { layout: string; dataUrl: string } {
+  const totalSlides = Math.max(1, template.slides.length);
+  const safeIdx = ((slideIndex % totalSlides) + totalSlides) % totalSlides;
+  const spec = template.slides[safeIdx];
   const dims = resolveCanvasDimensions(template.aspectRatio);
   const isCustom = !template.isBuiltIn || Boolean(template.customPaletteOverride);
-  return template.slides.slice(0, 4).map((spec, idx) => {
-    const appearance =
-      spec.backgroundGradientStops || spec.backgroundGradientTo
-        ? {
-            background: spec.background,
-            backgroundGradientTo: spec.backgroundGradientTo,
-            backgroundGradientStops: spec.backgroundGradientStops,
-          }
-        : resolveThemeSlideAppearance(template.themeStyle, spec.layout, idx, template.palette, {
-            customPaletteOverride: isCustom,
-            gradientStops: template.gradientStops,
-          });
-    const slide = {
-      id: `preview-${template.id}-${idx}`,
-      type: spec.type,
-      headline: spec.headline,
-      body: spec.body,
-      supportingText: spec.supportingText,
-      visualDirection: spec.visualDirection,
-      imagePrompt: '',
-      layout: spec.layout,
-      ...appearance,
-      elements: [],
-    };
-    const elements = buildLayoutElements(slide, {
-      width: dims.width,
-      height: dims.height,
-      slideIndex: idx,
-      totalSlides: template.slides.length,
-      palette: template.palette,
-      headingFont: template.fonts.heading,
-      bodyFont: template.fonts.body,
-      brandName: authorName || 'Creator',
-      authorName: authorName || 'Creator',
-      projectTitle: template.name,
-      themeStyle: template.themeStyle,
-      customPaletteOverride: isCustom,
-    });
-    return {
-      key: `${template.id}-${idx}`,
-      layout: spec.layout,
-      dataUrl: generateSlideThumbnailSvg({ ...slide, elements }, dims.width, dims.height, 260),
-    };
+
+  const appearance =
+    spec.backgroundGradientStops || spec.backgroundGradientTo
+      ? {
+          background: spec.background,
+          backgroundGradientTo: spec.backgroundGradientTo,
+          backgroundGradientStops: spec.backgroundGradientStops,
+        }
+      : resolveThemeSlideAppearance(template.themeStyle, spec.layout, safeIdx, template.palette, {
+          customPaletteOverride: isCustom,
+          gradientStops: template.gradientStops,
+        });
+
+  const slide = {
+    id: `preview-${template.id}-${safeIdx}`,
+    type: spec.type,
+    headline: spec.headline,
+    body: spec.body,
+    supportingText: spec.supportingText,
+    visualDirection: spec.visualDirection,
+    imagePrompt: '',
+    layout: spec.layout,
+    ...appearance,
+    elements: [],
+  };
+
+  const elements = buildLayoutElements(slide, {
+    width: dims.width,
+    height: dims.height,
+    slideIndex: safeIdx,
+    totalSlides,
+    palette: template.palette,
+    headingFont: template.fonts.heading,
+    bodyFont: template.fonts.body,
+    brandName: authorName || 'Creator',
+    authorName: authorName || 'Creator',
+    projectTitle: template.name,
+    themeStyle: template.themeStyle,
+    customPaletteOverride: isCustom,
   });
+
+  return {
+    layout: spec.layout,
+    dataUrl: generateSlideThumbnailSvg({ ...slide, elements }, dims.width, dims.height, 360),
+  };
+}
+
+interface ThemePreviewCardProps {
+  template: CarouselTemplate;
+  authorName: string;
+  onUse: (template: CarouselTemplate, openInEditor?: boolean) => void;
+  onEditCustom?: (template: CarouselTemplate) => void;
+  onDeleteCustom?: (template: CarouselTemplate) => void;
+}
+
+function ThemePreviewCard({
+  template,
+  authorName,
+  onUse,
+  onEditCustom,
+  onDeleteCustom,
+}: ThemePreviewCardProps) {
+  const [slideIndex, setSlideIndex] = useState(0);
+  const totalSlides = Math.max(1, template.slides.length);
+  const isCustom = !template.isBuiltIn;
+
+  useEffect(() => {
+    setSlideIndex(0);
+  }, [template.id]);
+
+  const preview = useMemo(
+    () => renderTemplateSlidePreview(template, slideIndex, authorName),
+    [template, slideIndex, authorName]
+  );
+
+  const goPrev = () => setSlideIndex((i) => (i - 1 + totalSlides) % totalSlides);
+  const goNext = () => setSlideIndex((i) => (i + 1) % totalSlides);
+
+  return (
+    <article className="group flex flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs transition-shadow hover:shadow-md">
+      {/* Single Front Cover Preview + Interactive Slide Slider */}
+      <div className="relative border-b border-[var(--border-color)] bg-[var(--surface-secondary)] p-3.5">
+        <div className="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden rounded-2xl border border-black/10 bg-black/5 shadow-xs">
+          <img
+            src={preview.dataUrl}
+            alt={`${template.name} slide ${slideIndex + 1} (${preview.layout})`}
+            className="h-full w-full object-contain transition-opacity duration-200"
+          />
+
+          {/* Top badges */}
+          {isCustom ? (
+            <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--editorial-highlight)] px-2 py-0.5 text-[10px] font-semibold text-white shadow-xs">
+              Privat
+            </span>
+          ) : null}
+          <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+            {slideIndex + 1} / {totalSlides}
+          </span>
+
+          {/* Slider Arrows */}
+          {totalSlides > 1 ? (
+            <>
+              <button
+                type="button"
+                aria-label={`Slide sebelumnya (${template.name})`}
+                onClick={goPrev}
+                className="absolute left-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-sm backdrop-blur-xs transition-all hover:bg-black/80 cursor-pointer sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Slide berikutnya (${template.name})`}
+                onClick={goNext}
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-sm backdrop-blur-xs transition-all hover:bg-black/80 cursor-pointer sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </>
+          ) : null}
+        </div>
+
+        {/* Bottom Slider Dots + Layout Pill */}
+        <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+          <span className="truncate text-[10px] font-medium text-[var(--text-muted)]">
+            {slideIndex === 0 ? 'Cover • ' : ''}
+            {preview.layout}
+          </span>
+          {totalSlides > 1 ? (
+            <div className="flex items-center gap-1">
+              {template.slides.map((s, idx) => (
+                <button
+                  key={`${template.id}-dot-${idx}-${s.layout}`}
+                  type="button"
+                  aria-label={`Lihat slide ${idx + 1}: ${s.layout}`}
+                  onClick={() => setSlideIndex(idx)}
+                  className={cn(
+                    'h-1.5 rounded-full transition-all cursor-pointer',
+                    idx === slideIndex
+                      ? 'w-4 bg-[var(--accent-color)]'
+                      : 'w-1.5 bg-[var(--border-color)] hover:bg-[var(--text-muted)]'
+                  )}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Card Body */}
+      <div className="flex flex-1 flex-col justify-between space-y-3 p-4">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+              <Badge tone="accent">{template.category}</Badge>
+              <Badge tone="neutral">{template.aspectRatio}</Badge>
+              <Badge tone="neutral">{template.fonts.heading}</Badge>
+              {isCustom ? (
+                <Badge tone="neutral">{estimateCompactPayloadBytes(template)} B</Badge>
+              ) : null}
+            </div>
+            <ThemeBadgeSwatch template={template} className="h-5 w-5 shrink-0" />
+          </div>
+          <h2 className="mt-2 truncate text-sm font-semibold text-[var(--text-primary)]">
+            {template.name}
+          </h2>
+          <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            {template.description}
+          </p>
+        </div>
+
+        {isCustom ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                className="flex-1"
+                onClick={() => onUse(template, true)}
+              >
+                Edit di Editor
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => onUse(template, false)}
+              >
+                Pakai
+              </Button>
+            </div>
+            <div className="flex items-center justify-between gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label="Edit JSON/warna tema"
+                onClick={() => onEditCustom?.(template)}
+              >
+                <Pencil className="h-3 w-3" />
+                <span>Edit</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label="Download JSON tema"
+                onClick={() =>
+                  downloadTextFile(
+                    `${template.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.theme.json`,
+                    exportCustomThemeToJson(template),
+                    'application/json'
+                  )
+                }
+              >
+                <Download className="h-3 w-3" />
+                <span>JSON</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label="Download CSV tema"
+                onClick={() =>
+                  downloadTextFile(
+                    `${template.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.theme.csv`,
+                    exportCustomThemeToCsv(template),
+                    'text/csv'
+                  )
+                }
+              >
+                <span>CSV</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Hapus tema"
+                onClick={() => onDeleteCustom?.(template)}
+              >
+                <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button size="sm" className="w-full" onClick={() => onUse(template, false)}>
+            Use Theme
+          </Button>
+        )}
+      </div>
+    </article>
+  );
 }
 
 function downloadTextFile(filename: string, content: string, mime: string): void {
@@ -325,123 +533,17 @@ export default function StyleStudioPage() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              {filtered.map((tpl) => {
-                const previews = renderTemplateStoryboardPreviews(tpl, displayName || 'Creator');
-                const isCustom = !tpl.isBuiltIn;
-                return (
-                  <article
-                    key={tpl.id}
-                    className="flex flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-xs"
-                  >
-                    <div className="grid grid-cols-4 gap-2.5 border-b border-[var(--border-color)] bg-[var(--surface-secondary)] p-4">
-                      {previews.map((item) => (
-                        <div key={item.key} className="space-y-1">
-                          <img
-                            src={item.dataUrl}
-                            alt={`${tpl.name} ${item.layout}`}
-                            className="w-full rounded-lg border border-black/10 shadow-xs"
-                          />
-                          <p className="truncate text-center text-[10px] text-[var(--text-muted)]">
-                            {item.layout}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="flex flex-1 flex-col justify-between space-y-4 p-5">
-                      <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {isCustom ? <Badge tone="success">My Theme (Privat)</Badge> : null}
-                            <Badge tone="accent">{tpl.category}</Badge>
-                            <Badge tone="neutral">{tpl.aspectRatio}</Badge>
-                            <Badge tone="neutral">{tpl.fonts.heading}</Badge>
-                            {isCustom ? (
-                              <Badge tone="neutral">{estimateCompactPayloadBytes(tpl)} B</Badge>
-                            ) : null}
-                          </div>
-                          <ThemeBadgeSwatch template={tpl} className="h-5 w-5" />
-                        </div>
-                        <h2 className="mt-2.5 text-base font-semibold text-[var(--text-primary)]">
-                          {tpl.name}
-                        </h2>
-                        <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                          {tpl.description}
-                        </p>
-                      </div>
-
-                      {isCustom ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            size="sm"
-                            className="flex-1"
-                            onClick={() => void handleUseTemplate(tpl, true)}
-                          >
-                            Edit di Editor
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => void handleUseTemplate(tpl, false)}
-                          >
-                            Use Theme
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            aria-label="Edit JSON/warna tema"
-                            onClick={() => openImportModal('json', tpl)}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            aria-label="Download JSON tema"
-                            onClick={() =>
-                              downloadTextFile(
-                                `${tpl.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.theme.json`,
-                                exportCustomThemeToJson(tpl),
-                                'application/json'
-                              )
-                            }
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>JSON</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            aria-label="Download CSV tema"
-                            onClick={() =>
-                              downloadTextFile(
-                                `${tpl.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.theme.csv`,
-                                exportCustomThemeToCsv(tpl),
-                                'text/csv'
-                              )
-                            }
-                          >
-                            <span>CSV</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label="Hapus tema"
-                            onClick={() => void handleDeleteCustom(tpl)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button size="sm" className="w-full" onClick={() => void handleUseTemplate(tpl)}>
-                          Use Theme
-                        </Button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filtered.map((tpl) => (
+                <ThemePreviewCard
+                  key={tpl.id}
+                  template={tpl}
+                  authorName={displayName || 'Creator'}
+                  onUse={(target, openInEditor) => void handleUseTemplate(target, openInEditor)}
+                  onEditCustom={(target) => openImportModal('json', target)}
+                  onDeleteCustom={(target) => void handleDeleteCustom(target)}
+                />
+              ))}
             </div>
           )}
         </div>
