@@ -1,4 +1,5 @@
 import { loadAdminSession } from '@/services/admin/adminService';
+import { buildAutoLatestReleaseAnnouncement } from '@/services/admin/releaseLogEngine';
 import {
   ensureAnonymousSession,
   getSupabaseClient,
@@ -283,120 +284,13 @@ export function markBroadcastSeen(broadcastId: string): void {
 }
 
 /**
- * Generate a ready-to-broadcast summary draft highlighting Cozel's latest shipped capabilities.
+ * Generate a ready-to-broadcast summary draft highlighting Cozel's latest shipped capabilities,
+ * automatically derived from build-time git release history.
  */
 export function generateLatestReleaseAnnouncementDraft(
   existing?: WhatsNewBroadcastConfig
 ): WhatsNewBroadcastConfig {
-  const nowIso = new Date().toISOString();
-  return {
-    isActive: existing?.isActive ?? false,
-    broadcastId: existing?.broadcastId || '',
-    title: "What's New in Cozel",
-    subtitle:
-      'Ringkasan pembaruan fitur & penyempurnaan terbaru di Cozel - Content System Management.',
-    versionTag: 'v2.8 • Update Terbaru',
-    displayMode: existing?.displayMode || 'once_per_broadcast',
-    updatedAt: nowIso,
-    items: [
-      {
-        id: createId('wn'),
-        category: 'feature',
-        title: 'Login Google & Sinkronisasi Cloud Lintas Browser',
-        description:
-          'Masuk dengan akun Google agar seluruh deck, brand voice, papan ide, dan riwayat chat tersimpan privat serta otomatis sinkron antar laptop, tablet, dan browser.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: 'Kelola Workspace',
-        ctaUrl: '/',
-        visible: true,
-      },
-      {
-        id: createId('wn'),
-        category: 'feature',
-        title: 'Live Preview 3 Mode: Carousel, Threads & LinkedIn',
-        description:
-          'Bisa langsung menulis, mengedit teks per kartu, memantau batas 500 karakter Threads, simulasi lipatan "...selengkapnya" LinkedIn, hingga salin siap tempel.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: 'Coba di Create Hub',
-        ctaUrl: '/',
-        visible: true,
-      },
-      {
-        id: createId('wn'),
-        category: 'feature',
-        title: 'Konversi 1-Klik ke Threads, LinkedIn & Carousel',
-        description:
-          'Di bawah setiap hasil script Assistant, tekan tombol Generate ke Threads atau LinkedIn untuk merombak materi secara native sesuai karakter masing-masing platform.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: 'Buka Assistant',
-        ctaUrl: '/',
-        visible: true,
-      },
-      {
-        id: createId('wn'),
-        category: 'feature',
-        title: 'Content Ideation 100+ Ide + Phasing & Timeline PDF HD',
-        description:
-          'Bangun bagan ide per Value/Pillar, pecah topik lebih spesifik, lalu susun jadwal mingguan Week 1–5 beserta export PDF HD 1 halaman.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: 'Lihat Content Ideation',
-        ctaUrl: '/?mode=ideation',
-        visible: true,
-      },
-      {
-        id: createId('wn'),
-        category: 'feature',
-        title: 'Multi-Brand Switcher & Brand Voice Vault',
-        description:
-          'Pisahkan karakter suara AI, tone, produk, dan palet warna tiap brand atau klien — tinggal ganti dari dropdown Workspace di kiri atas.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: 'Kelola Brand',
-        ctaUrl: '/brands',
-        visible: true,
-      },
-      {
-        id: createId('wn'),
-        category: 'feature',
-        title: 'Content Pipeline & Link Review Klien',
-        description:
-          'Pantau progres konten dari Idea hingga Published dan kirim link review interaktif ke klien lengkap dengan komentar revisi per slide.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: 'Buka Pipeline',
-        ctaUrl: '/pipeline',
-        visible: true,
-      },
-      {
-        id: createId('wn'),
-        category: 'feature',
-        title: 'Reels Script Studio (Hook, Shot List & Teleprompter)',
-        description:
-          'Ubah materi atau topik menjadi skrip video pendek (Reels/TikTok/Shorts) dengan timing, visual cue, dan transisi antar adegan.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: 'Buka Reels Studio',
-        ctaUrl: '/reels',
-        visible: true,
-      },
-      {
-        id: createId('wn'),
-        category: 'update',
-        title: 'Notifikasi Update Aplikasi Realtime Cloudflare',
-        description:
-          'Setiap kali Cozel merilis versi baru ke server, tombol Update Tersedia otomatis muncul di kanan atas agar tinggal 1 klik untuk memuat ulang.',
-        imageUrl: '',
-        imageStoragePath: '',
-        ctaLabel: '',
-        ctaUrl: '',
-        visible: true,
-      },
-    ],
-  };
+  return buildAutoLatestReleaseAnnouncement(existing);
 }
 
 /**

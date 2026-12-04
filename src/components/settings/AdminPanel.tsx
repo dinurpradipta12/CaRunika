@@ -717,11 +717,11 @@ export function AdminPanel({
               variant="secondary"
               onClick={() => {
                 setBroadcastFilter('all');
-                setBroadcastConfig((prev) => generateLatestReleaseAnnouncementDraft(prev));
+                const next = generateLatestReleaseAnnouncementDraft(broadcastConfig);
+                setBroadcastConfig(next);
                 pushToast({
-                  title: 'Daftar update terbaru otomatis terisi',
-                  description:
-                    'Silakan centang fitur yang ingin ditampilkan ke user, lalu klik Preview atau Broadcast.',
+                  title: `${next.items.length} update terbaru otomatis dimuat`,
+                  description: `Sumber rilis sistem (${next.versionTag}). Silakan centang fitur yang ingin ditampilkan, lalu klik Preview atau Broadcast.`,
                   variant: 'success',
                 });
               }}

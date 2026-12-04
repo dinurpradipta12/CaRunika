@@ -1,12 +1,47 @@
+import { execSync } from 'node:child_process';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
+interface GitReleaseEntry {
+  hash: string;
+  date: string;
+  subject: string;
+}
+
+function collectRecentGitReleases(limit = 30): GitReleaseEntry[] {
+  try {
+    const raw = execSync(
+      `git log -n ${limit} --no-merges --pretty=format:%h%x1f%cI%x1f%s`,
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+    ).trim();
+    if (!raw) return [];
+    return raw
+      .split(/\r?\n/)
+      .map((line) => {
+        const [hash, date, ...subjectParts] = line.split('\x1f');
+        const subject = subjectParts.join('\x1f').trim();
+        if (!hash || !subject) return null;
+        return {
+          hash: hash.trim(),
+          date: (date || '').trim(),
+          subject,
+        };
+      })
+      .filter((entry): entry is GitReleaseEntry => entry !== null);
+  } catch {
+    return [];
+  }
+}
+
+const RECENT_GIT_RELEASES = collectRecentGitReleases(30);
+
 const APP_BUILD_VERSION =
   process.env.WORKERS_CI_COMMIT_SHA ||
   process.env.CF_PAGES_COMMIT_SHA ||
   process.env.GITHUB_SHA ||
+  RECENT_GIT_RELEASES[0]?.hash ||
   `local-${Date.now().toString(36)}`;
 
 function emitVersionManifestPlugin(version: string): Plugin {
@@ -20,6 +55,8 @@ function emitVersionManifestPlugin(version: string): Plugin {
           {
             version,
             builtAt: new Date().toISOString(),
+            latestCommit: RECENT_GIT_RELEASES[0] || null,
+            releaseCount: RECENT_GIT_RELEASES.length,
           },
           null,
           2
@@ -33,6 +70,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), emitVersionManifestPlugin(APP_BUILD_VERSION)],
   define: {
     __APP_BUILD_VERSION__: JSON.stringify(APP_BUILD_VERSION),
+    __APP_GIT_RELEASE_LOG__: JSON.stringify(RECENT_GIT_RELEASES),
   },
   resolve: {
     alias: {
