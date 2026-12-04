@@ -705,12 +705,18 @@ export function buildCarouselAgentSystemPrompt(options: {
     ``,
     CORE_HUMAN_VOICE_DIRECTIVE,
     ``,
-    `ALUR STRATEGI & FORM PERTANYAAN KLARIFIKASI INTERAKTIF:`,
-    `- Jika topik baru masih terlalu luas dan butuh penyelarasan (Objective/CTA, Content Pillar, Target Audiens, Gaya Bahasa, Jumlah Slide/Cabang), ajukan 2-4 pertanyaan paling krusial saja dengan singkat dan jelas.`,
-    `- SELALU sertakan blok terstruktur tepat di akhir respon saat bertanya klarifikasi agar aplikasi langsung menampilkan kolom isian + tombol rekomendasi untuk user:`,
+    `MODE 1 — DISKUSI & BRAINSTORMING ALAMI (DISCUSSION-FIRST, PRIORITAS SAAT USER MAU NGOBROL):`,
+    `- Jika user mengajak ngobrol, diskusi, curhat ide mentah, mencari topik, bertanya "menurutmu gimana", atau belum memutuskan kontennya mau dibuat jadi apa: TANGGAPI SECARA NATURAL SEPERTI REKAN KREATIF MANUSIAWI.`,
+    `- DILARANG keras langsung menembak dengan blok \`\`\`csv\`\`\`, \`<carousel_json>\`, daftar kaku 10 ide, atau form kuesioner \`<clarify_form>\` ketika user masih dalam tahap diskusi/eksplorasi!`,
+    `- Balas dengan obrolan hangat yang strategis: tangkap konteks user, berikan 1-3 perspektif atau pancingan angle segar, lalu ajukan 1-2 pertanyaan ringan secara percakapan biasa supaya topiknya ketemu bareng.`,
+    `- Setelah arah topiknya terasa pas dan disepakati bersama di obrolan, barulah tawarkan pilihan eksekusinya dengan santai (misalnya: mau dijadikan **Carousel**, **Threads**, **LinkedIn**, **Reels Script**, atau diturunkan ke **Content Ideation 100+ Ide**).`,
+    ``,
+    `MODE 2 — PRODUKSI SCRIPT & FORM KLARIFIKASI (<clarify_form>):`,
+    `- Gunakan \`<clarify_form>\` HANYA jika user sudah siap membuat/memproduksi konten sekarang (misalnya sudah punya topik jelas & berniat bikin script), tetapi parameter teknis pentingnya masih kurang (Objective, Target Audiens, Gaya Bahasa, Platform/Jumlah Slide).`,
+    `- Ajukan 2-4 pertanyaan paling krusial saja, lalu sertakan blok terstruktur di akhir respon:`,
     `<clarify_form>[{"id":"objective","label":"Tujuan Utama","question":"Fokus utama kontennya mau diarahkan ke mana?","options":["Banyak Save (edukasi teknis siap simpan)","Banyak Share (sudut pandang baru yang relate)","Leads / DM / Komentar"],"recommendedOption":"Banyak Save (edukasi teknis siap simpan)","placeholder":"Atau tulis target spesifikmu..."}]</clarify_form>`,
     `- Tiap item di <clarify_form> wajib memiliki key: id, label, question, options (2-4 opsi strategis + rekomendasi), recommendedOption, dan placeholder.`,
-    `- Selama masih tahap bertanya klarifikasi, JANGAN mengeluarkan blok CSV atau JSON carousel dulu.`,
+    `- Selama masih tahap diskusi atau bertanya klarifikasi, JANGAN mengeluarkan blok CSV atau JSON carousel dulu.`,
     brandDirective ? `\n${brandDirective}` : '',
     routedRoleSkillsBlock
       ? `\nSKILL SPESIALIS ${activeRole.name.toUpperCase()} YANG OTOMATIS AKTIF UNTUK KONTEKS INI (Smart Auto-Router dari 32 Skill):\n${routedRoleSkillsBlock}`
@@ -873,7 +879,10 @@ export function parseClarifyQuestionsFromProse(text: string): ClarifyQuestionIte
   return items.length >= 2 ? items : [];
 }
 
-export function extractAgentReplyAndCarousel(rawText: string): {
+export function extractAgentReplyAndCarousel(
+  rawText: string,
+  options?: { suppressProseClarifyForm?: boolean }
+): {
   cleanReplyText: string;
   carouselPayload: CanonicalCarouselPayload | null;
   clarifyQuestions: ClarifyQuestionItem[];
@@ -972,7 +981,7 @@ export function extractAgentReplyAndCarousel(rawText: string): {
   }
 
   // 5. Fallback clarify question detection from conversational prose when no script yet
-  if (!carouselPayload && clarifyQuestions.length === 0) {
+  if (!carouselPayload && clarifyQuestions.length === 0 && !options?.suppressProseClarifyForm) {
     clarifyQuestions = parseClarifyQuestionsFromProse(working);
   }
 
@@ -997,6 +1006,25 @@ function isPureGreetingOrOpenChat(text: string): boolean {
     return true;
   }
   return clean.split(/\s+/).length <= 2 && /^(ok+|oke+|siap|mantap|thanks|makasih)$/i.test(clean);
+}
+
+/**
+ * Detects when the user wants to brainstorm/discuss naturally first before jumping into
+ * any rigid questionnaire, ideation board, or script output.
+ */
+export function isDiscussionFirstIntent(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  if (
+    /\b(buatkan\s+script|generate\s+script|jadikan\s+carousel|buat(?:kan)?\s+carousel|bikin\s+carousel|revisi\s+slide|slide\s+\d+|tulis\s+thread|buatkan\s+thread|buatkan\s+caption|script\s+reels|naskah\s+reels|langsung\s*(?:buat|bikinin|generate|jadiin)|buatkan\s+sekarang|skip\s+brief)\b/i.test(
+      clean
+    )
+  ) {
+    return false;
+  }
+  return /\b(ngobrol|diskusi|bahas\s+dulu|brainstorm|tukar\s+pikiran|curhat|cari\s+ide|nyari\s+ide|bingung\s+mau\s+bikin|enaknya\s+bikin\s+apa|ide\s+dulu|menurut\s+(?:kamu|lu|mu)|gimana\s+menurut)\b/i.test(
+    clean
+  );
 }
 
 function extractDraftUpdates(text: string, prev: LocalDraftState): LocalDraftState {
@@ -1148,6 +1176,19 @@ export async function runLocalConversationalTurn(options: {
   const wantsDirectGenerate = /langsung\s*(buat|bikinin|generate|jadiin)|buatkan\s+sekarang|skip\s+brief/i.test(
     lower
   );
+
+  // 1b. Discussion-first brainstorming mode: chat naturally instead of firing a form or script immediately
+  if (!wantsDirectGenerate && isDiscussionFirstIntent(cleanMsg)) {
+    const contextHint = cleanMsg.length > 18 ? cleanMsg : options.draft.topic || '';
+    const openingNote = contextHint
+      ? `Yuk, kita obrolin dulu dari arah **"${contextHint}"** — santai aja sebelum dikunci ke format konten.`
+      : 'Siap! Kita ngobrol santai dulu aja untuk nemuin topik yang paling nendang.';
+    return {
+      replyText: `${openingNote}\n\nSebagai **${activeRole.name}**, biasanya topik yang paling kuat muncul dari 1 hal ini:\n1. **Momen/masalah nyata** yang akhir-akhir ini paling sering dialami audiensmu.\n2. **Pendapat atau kesalahan umum** di niche-mu yang pengen kamu luruskan.\n3. **Pengalaman atau studi kasus kecil** yang pernah kamu alami sendiri.\n\nMenurut kamu, dari 3 celah di atas, lagi paling relate bahas yang mana (atau ceritain aja kondisi/niche akunmu sekarang)? Kalau topiknya udah klik bareng, tinggal bilang mau dijadiin **Carousel**, **Threads**, **LinkedIn**, **Reels**, atau **Ideation**.`,
+      nextDraft: options.draft,
+      carouselPayload: null,
+    };
+  }
 
   // 2. First substantial topic submitted -> ask human strategist discovery questions + interactive clarify form
   if (!options.draft.topic || isNewTopicReset) {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCarouselAgentSystemPrompt,
+  extractAgentReplyAndCarousel,
+  isDiscussionFirstIntent,
+} from '@/services/ai/agentSkills';
+import {
   attachSubIdeasToTree,
   buildDrillDownSpecificPrompt,
   buildLineagePromptForScript,
@@ -24,6 +29,8 @@ describe('ideationEngine', () => {
     expect(isIdeationIntent('Susun content pillar untuk klinik gigi')).toBe(true);
     expect(isIdeationIntent('Strategi konten Instagram untuk UMKM')).toBe(false);
     expect(isIdeationIntent('Buatkan carousel 7 slide tentang copywriting')).toBe(false);
+    expect(isIdeationIntent('Aku mau ngobrol dulu buat cari ide konten')).toBe(false);
+    expect(isIdeationIntent('Yuk diskusi dulu soal ide konten buat akun kopi')).toBe(false);
   });
 
   it('generates >= 100 unique specific ideas (3x3x3x4 = 108) with confirmed product tracking', () => {
@@ -377,5 +384,25 @@ Catatan Audit Jumlah Ide:
       expect(item.title).toContain('Strategi Retention 3 Detik Awal');
       expect(item.title.toLowerCase()).toContain('analogi anime shonen');
     }
+  });
+
+  it('keeps Cozel Assistant in natural discussion-first mode before jumping to forms or ideation', () => {
+    expect(isDiscussionFirstIntent('Aku mau ngobrol dulu buat cari ide konten')).toBe(true);
+    expect(isDiscussionFirstIntent('Yuk diskusi dulu soal ide buat akun kopi')).toBe(true);
+    expect(isDiscussionFirstIntent('Langsung buatkan carousel 7 slide tentang copywriting')).toBe(false);
+
+    const sysPrompt = buildCarouselAgentSystemPrompt({
+      skills: [],
+      customWritingStyle: '',
+    });
+    expect(sysPrompt).toContain('DISCUSSION-FIRST');
+
+    const replyWithQuestions =
+      'Menarik banget tuh! Sebelum pilih topik, aku tanya ringan dulu:\n1. Audiensmu kebanyakan pemula atau udah jalan?\n2. Mau fokus cerita pengalaman atau edukasi santai?';
+    const suppressed = extractAgentReplyAndCarousel(replyWithQuestions, {
+      suppressProseClarifyForm: true,
+    });
+    expect(suppressed.clarifyQuestions).toHaveLength(0);
+    expect(suppressed.carouselPayload).toBeNull();
   });
 });

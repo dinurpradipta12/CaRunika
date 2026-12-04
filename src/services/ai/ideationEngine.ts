@@ -22,9 +22,29 @@ export function isIdeationIntent(text: string): boolean {
   const clean = text.trim();
   if (!clean) return false;
   if (/^\/ideation\b/i.test(clean)) return true;
-  return /\b(ideation|bank ide|pohon ide|bagan ide|100\s*ide|content pillar|turunkan ide|peta konten|ide konten)\b/i.test(
-    clean
-  );
+
+  const hasExplicitBoardRequest =
+    /\b(content ideation|ideation|bank ide|pohon ide|bagan ide|100\s*ide|ratusan\s*ide(?:\s*konten)?|\d+\s*ide\s*konten|content pillar|turunkan ide|peta konten)\b/i.test(
+      clean
+    );
+  if (!hasExplicitBoardRequest) return false;
+
+  // If user clearly wants to brainstorm/discuss first without asking for the bulk 100+ ideation board,
+  // keep them in natural conversational Assistant mode rather than launching the structured ideation wizard.
+  const wantsDiscussionFirst =
+    /\b(ngobrol\s+dulu|diskusi\s+dulu|bahas\s+dulu|brainstorm|curhat|tukar\s+pikiran|cari\s+ide|nyari\s+ide|bingung\s+mau\s+bikin|enaknya\s+bikin\s+apa)\b/i.test(
+      clean
+    );
+  const explicitBulkBoard =
+    /\b(content ideation|bank ide|pohon ide|bagan ide|peta konten|100\s*ide|ratusan\s*ide)\b/i.test(
+      clean
+    );
+
+  if (wantsDiscussionFirst && !explicitBulkBoard) {
+    return false;
+  }
+
+  return true;
 }
 
 /**

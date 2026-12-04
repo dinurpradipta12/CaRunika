@@ -76,6 +76,7 @@ import {
   buildCarouselAgentSystemPrompt,
   extractAgentReplyAndCarousel,
   formatCarouselScriptText,
+  isDiscussionFirstIntent,
   loadAgentSkillsState,
   loadSelectedAgentRole,
   runLocalConversationalTurn,
@@ -3017,7 +3018,9 @@ export default function CreateHubPage() {
             });
             const rawReply = await provider.chat(fullTurns, systemPrompt, activeModelOption.model);
             if (activeTurnTokenRef.current !== turnToken) return;
-            const extracted = extractAgentReplyAndCarousel(rawReply);
+            const extracted = extractAgentReplyAndCarousel(rawReply, {
+              suppressProseClarifyForm: isDiscussionFirstIntent(cleanText),
+            });
             replyText = extracted.cleanReplyText;
             payload = extracted.carouselPayload;
             clarifyQuestions =
