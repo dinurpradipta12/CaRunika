@@ -10,6 +10,7 @@ import {
   Link2,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
@@ -28,6 +29,7 @@ import {
 } from '@/services/ideation/ideationLibraryService';
 import { createOrRefreshIdeationShareLink } from '@/services/ideation/ideationShareService';
 import type { SavedIdeationRecord } from '@/services/storage/db';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { formatRelativeDate } from '@/utils/time';
@@ -45,22 +47,50 @@ export default function IdeationLibraryPage() {
   const brands = useBrandsStore((s) => s.brands);
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
+  const authUid = useAuthStore((s) => s.user?.uid || '');
 
   const [boards, setBoards] = useState<SavedIdeationRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
   const [tab, setTab] = useState<'active' | 'archived'>('active');
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const refreshBoards = useCallback(async () => {
-    setLoading(true);
-    try {
-      const list = await loadSavedIdeations(activeBrandId ?? null);
-      setBoards(list);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeBrandId]);
+  const refreshBoards = useCallback(
+    async (notify = false) => {
+      if (notify) {
+        setSyncing(true);
+      } else {
+        setLoading(true);
+      }
+      try {
+        const list = await loadSavedIdeations(
+          showAllWorkspaces ? undefined : (activeBrandId ?? null)
+        );
+        setBoards(list);
+        if (notify) {
+          pushToast({
+            title:
+              list.length > 0
+                ? `${list.length} ideation berhasil disinkronkan`
+                : 'Belum ada ideation ditemukan di cloud',
+            description:
+              list.length > 0
+                ? showAllWorkspaces
+                  ? 'Menampilkan semua ideation dari seluruh workspace.'
+                  : 'Coba aktifkan "Semua Workspace" jika ideation ada di brand lain.'
+                : 'Pastikan kamu login dengan akun yang sama saat membuat ideation.',
+            variant: list.length > 0 ? 'success' : 'info',
+          });
+        }
+      } finally {
+        setLoading(false);
+        setSyncing(false);
+      }
+    },
+    [activeBrandId, authUid, showAllWorkspaces, pushToast]
+  );
 
   useEffect(() => {
     void refreshBoards();
@@ -100,8 +130,22 @@ export default function IdeationLibraryPage() {
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: activeBrand?.accentColor || 'var(--text-muted)' }}
             />
-            {activeBrand ? `Workspace: ${activeBrand.name}` : 'Personal Workspace'}
+            {showAllWorkspaces
+              ? 'Semua Workspace'
+              : activeBrand
+                ? `Workspace: ${activeBrand.name}`
+                : 'Personal Workspace'}
           </Badge>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshBoards(true)}
+            disabled={syncing || loading}
+            title="Sinkronkan ulang & pulihkan riwayat ideation dari cloud"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            Pulihkan / Sinkron
+          </Button>
           <Button onClick={() => navigate('/create?mode=ideation')}>
             <Plus className="h-4 w-4" />
             New Ideation
@@ -111,21 +155,34 @@ export default function IdeationLibraryPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-xs">
-          {(['active', 'archived'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`rounded-full px-3.5 py-1 font-medium capitalize cursor-pointer ${
-                tab === t
-                  ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1 text-xs">
+            {(['active', 'archived'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`rounded-full px-3.5 py-1 font-medium capitalize cursor-pointer ${
+                  tab === t
+                    ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAllWorkspaces((prev) => !prev)}
+            className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+              showAllWorkspaces
+                ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            Semua Workspace
+          </button>
         </div>
 
         <div className="relative w-full max-w-xs">
@@ -153,8 +210,33 @@ export default function IdeationLibraryPage() {
         <EmptyState
           icon={<GitBranch className="h-6 w-6" />}
           title={tab === 'archived' ? 'Belum ada ideation di arsip' : 'Belum ada ideation tersimpan'}
-          description="Buat peta Content Ideation di halaman Create lalu klik Simpan agar muncul di library pribadimu."
-          action={<Button onClick={() => navigate('/create?mode=ideation')}>Buat Ideation Pertama</Button>}
+          description={
+            !showAllWorkspaces && tab === 'active'
+              ? 'Buat peta Content Ideation di halaman Create lalu otomatis tersimpan di sini. Jika ideation lamamu belum terlihat, klik "Pulihkan / Sinkron" atau aktifkan "Semua Workspace".'
+              : 'Buat peta Content Ideation di halaman Create agar otomatis tersimpan di library pribadimu.'
+          }
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {!showAllWorkspaces && tab === 'active' && (
+                <>
+                  <Button variant="outline" onClick={() => setShowAllWorkspaces(true)}>
+                    Semua Workspace
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => void refreshBoards(true)}
+                    disabled={syncing}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                    Pulihkan / Sinkron
+                  </Button>
+                </>
+              )}
+              <Button onClick={() => navigate('/create?mode=ideation')}>
+                Buat Ideation Pertama
+              </Button>
+            </div>
+          }
         />
       ) : (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">

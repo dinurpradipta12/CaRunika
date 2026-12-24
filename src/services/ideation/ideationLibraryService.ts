@@ -2,7 +2,7 @@ import { ideationMutationQueue } from '@/lib/infra';
 import { computeIdeationAudit } from '@/services/ai/ideationEngine';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
 import { db, type SavedIdeationRecord, type StoredChatMessage } from '@/services/storage/db';
-import { localPrefs } from '@/services/storage/localPrefs';
+import { buildWorkspaceUserId, localPrefs } from '@/services/storage/localPrefs';
 import { ensureAnonymousSession, getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
 import type { ContentIdeationTree, IdeationSpecificIdea } from '@/types/ideation';
 import type { ContentPhasingTimelinePlan } from '@/types/phasing';
@@ -28,10 +28,23 @@ export function countScriptedIdeas(tree: ContentIdeationTree): number {
   return count;
 }
 
+function resolveActiveOwnerId(): string {
+  const existing = localPrefs.getWorkspaceUserId();
+  if (existing) return existing;
+  const generated = buildWorkspaceUserId(localPrefs.getDisplayName() || 'creator');
+  localPrefs.setWorkspaceUserId(generated);
+  return generated;
+}
+
 /** Strict ownership check — cross-user access is always denied locally. */
 function isOwnedByActiveUser(ownerId: string | undefined, activeOwnerId: string): boolean {
   if (!ownerId || !activeOwnerId) return false;
   return ownerId === activeOwnerId;
+}
+
+function isAccessibleLocalOwner(ownerId: string | undefined, activeOwnerId: string): boolean {
+  if (isOwnedByActiveUser(ownerId, activeOwnerId)) return true;
+  return ownerId === 'usr_anonymous_local';
 }
 
 interface StoredTreePayload extends ContentIdeationTree {
@@ -114,11 +127,22 @@ async function pushIdeationToCloud(record: SavedIdeationRecord, workspaceKey: st
 export async function loadSavedIdeations(
   brandId?: string | null
 ): Promise<SavedIdeationRecord[]> {
-  const activeOwnerId = localPrefs.getWorkspaceUserId();
-  if (!activeOwnerId) return [];
+  const activeOwnerId = resolveActiveOwnerId();
 
   const allLocal = await db.ideationBoards.toArray();
-  const localOwned = allLocal.filter((row) => isOwnedByActiveUser(row.ownerId, activeOwnerId));
+  const localOwnedRaw = allLocal.filter((row) => isAccessibleLocalOwner(row.ownerId, activeOwnerId));
+  const adoptedLocal: SavedIdeationRecord[] = [];
+  const localOwned = localOwnedRaw.map((row) => {
+    if (row.ownerId === 'usr_anonymous_local') {
+      const adopted: SavedIdeationRecord = { ...row, ownerId: activeOwnerId };
+      adoptedLocal.push(adopted);
+      return adopted;
+    }
+    return row;
+  });
+  if (adoptedLocal.length > 0) {
+    await db.ideationBoards.bulkPut(adoptedLocal);
+  }
   const merged = new Map<string, SavedIdeationRecord>(localOwned.map((r) => [r.id, r]));
 
   if (isSupabaseConfigured()) {
@@ -130,14 +154,15 @@ export async function loadSavedIdeations(
           .from('ideation_boards')
           .select('*')
           .eq('owner_id', user.id)
-          .eq('workspace_key', activeOwnerId)
           .order('updated_at', { ascending: false })
-          .limit(60);
+          .limit(100);
 
+        const cloudIds = new Set<string>();
         if (Array.isArray(data)) {
           const toPersist: SavedIdeationRecord[] = [];
           for (const row of data as CloudIdeationBoardRow[]) {
             if (!row.tree_data) continue;
+            cloudIds.add(row.id);
             const localExisting = merged.get(row.id);
             if (!localExisting || Date.parse(row.updated_at) > Date.parse(localExisting.updatedAt)) {
               const { tree, phasingPlan, brandId: embeddedBrandId } = unwrapTreePayload(row.tree_data);
@@ -166,6 +191,12 @@ export async function loadSavedIdeations(
           if (toPersist.length > 0) {
             await db.ideationBoards.bulkPut(toPersist);
           }
+          // Non-blocking backup for local records not yet present in cloud
+          for (const localRow of localOwned) {
+            if (!cloudIds.has(localRow.id)) {
+              void pushIdeationToCloud(localRow, activeOwnerId);
+            }
+          }
         }
       }
     } catch {
@@ -181,11 +212,11 @@ export async function loadSavedIdeations(
 }
 
 export async function getSavedIdeationById(id: string): Promise<SavedIdeationRecord | null> {
-  const activeOwnerId = localPrefs.getWorkspaceUserId();
-  if (!activeOwnerId || !id) return null;
+  const activeOwnerId = resolveActiveOwnerId();
+  if (!id) return null;
 
   const localRow = await db.ideationBoards.get(id);
-  if (localRow && isOwnedByActiveUser(localRow.ownerId, activeOwnerId)) {
+  if (localRow && isAccessibleLocalOwner(localRow.ownerId, activeOwnerId)) {
     return localRow;
   }
 
@@ -199,7 +230,6 @@ export async function getSavedIdeationById(id: string): Promise<SavedIdeationRec
           .select('*')
           .eq('id', id)
           .eq('owner_id', user.id)
-          .eq('workspace_key', activeOwnerId)
           .maybeSingle();
 
         const row = data as CloudIdeationBoardRow | null;
@@ -245,12 +275,12 @@ export async function saveIdeationBoard(input: {
   chatMessages?: StoredChatMessage[];
   status?: 'active' | 'archived';
 }): Promise<SavedIdeationRecord> {
-  const activeOwnerId = localPrefs.getWorkspaceUserId() || 'usr_anonymous_local';
+  const activeOwnerId = resolveActiveOwnerId();
   const boardId = input.id || createId('idea');
 
   return ideationMutationQueue.enqueue(`ideation:${boardId}`, async () => {
     const existing = input.id ? await db.ideationBoards.get(input.id) : undefined;
-    if (existing && !isOwnedByActiveUser(existing.ownerId, activeOwnerId)) {
+    if (existing && !isAccessibleLocalOwner(existing.ownerId, activeOwnerId)) {
       throw new Error('Cross-user modification denied');
     }
 
@@ -323,11 +353,11 @@ export async function duplicateIdeationBoard(id: string): Promise<SavedIdeationR
 }
 
 export async function deleteIdeationBoard(id: string): Promise<void> {
-  const activeOwnerId = localPrefs.getWorkspaceUserId();
-  if (!activeOwnerId || !id) return;
+  const activeOwnerId = resolveActiveOwnerId();
+  if (!id) return;
 
   const existing = await db.ideationBoards.get(id);
-  if (!existing || !isOwnedByActiveUser(existing.ownerId, activeOwnerId)) {
+  if (!existing || !isAccessibleLocalOwner(existing.ownerId, activeOwnerId)) {
     return;
   }
 
@@ -342,8 +372,7 @@ export async function deleteIdeationBoard(id: string): Promise<void> {
           .from('ideation_boards')
           .delete()
           .eq('id', id)
-          .eq('owner_id', user.id)
-          .eq('workspace_key', activeOwnerId);
+          .eq('owner_id', user.id);
       }
     } catch {
       // Offline non-fatal
