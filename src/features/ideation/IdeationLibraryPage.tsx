@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { saveAs } from 'file-saver';
 import {
   Archive,
+  Bot,
   Copy,
   Download,
   GitBranch,
@@ -101,7 +102,7 @@ export default function IdeationLibraryPage() {
             />
             {activeBrand ? `Workspace: ${activeBrand.name}` : 'Personal Workspace'}
           </Badge>
-          <Button onClick={() => navigate('/?mode=ideation')}>
+          <Button onClick={() => navigate('/create?mode=ideation')}>
             <Plus className="h-4 w-4" />
             New Ideation
           </Button>
@@ -153,7 +154,7 @@ export default function IdeationLibraryPage() {
           icon={<GitBranch className="h-6 w-6" />}
           title={tab === 'archived' ? 'Belum ada ideation di arsip' : 'Belum ada ideation tersimpan'}
           description="Buat peta Content Ideation di halaman Create lalu klik Simpan agar muncul di library pribadimu."
-          action={<Button onClick={() => navigate('/?mode=ideation')}>Buat Ideation Pertama</Button>}
+          action={<Button onClick={() => navigate('/create?mode=ideation')}>Buat Ideation Pertama</Button>}
         />
       ) : (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -166,7 +167,7 @@ export default function IdeationLibraryPage() {
               >
                 <button
                   type="button"
-                  onClick={() => navigate(`/?ideationId=${encodeURIComponent(item.id)}`)}
+                  onClick={() => navigate(`/create?ideationId=${encodeURIComponent(item.id)}`)}
                   className="flex flex-col gap-3 border-b border-[var(--border-color)] bg-[var(--surface-secondary)]/55 p-4 text-left cursor-pointer"
                 >
                   <div className="flex w-full items-center justify-between gap-2">
@@ -217,13 +218,50 @@ export default function IdeationLibraryPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <Button
-                      size="xs"
-                      onClick={() => navigate(`/?ideationId=${encodeURIComponent(item.id)}`)}
-                    >
-                      <Pencil className="h-3 w-3" />
-                      Edit / Lanjutkan
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="xs"
+                        onClick={() => navigate(`/create?ideationId=${encodeURIComponent(item.id)}`)}
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        title="Kirim ide ini ke Carousel Agent untuk dipecah jadi banyak carousel"
+                        onClick={() => {
+                          const pillarNames = item.tree.values
+                            .flatMap((v) => v.pillars.map((p) => p.name))
+                            .filter(Boolean)
+                            .slice(0, 3)
+                            .join(', ');
+                          const sampleIdeas = item.tree.values
+                            .flatMap((v) =>
+                              v.pillars.flatMap((p) =>
+                              p.generics.flatMap((g) => g.specificIdeas.map((idea) => idea.title))
+                              )
+                            )
+                            .filter(Boolean)
+                            .slice(0, 8)
+                            .map((t, idx) => `${idx + 1}. ${t}`)
+                            .join('\n');
+                          navigate('/autopilot', {
+                            state: {
+                              fromIdeation: {
+                                topic: item.title,
+                                pillar: pillarNames,
+                                objective: item.brandObjective || '',
+                                referenceText: sampleIdeas,
+                              },
+                            },
+                          });
+                        }}
+                      >
+                        <Bot className="h-3 w-3" />
+                        Carousel Agent
+                      </Button>
+                    </div>
 
                     <div className="flex items-center gap-0.5">
                       <button

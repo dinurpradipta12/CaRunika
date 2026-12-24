@@ -26,11 +26,13 @@ import {
 import { useToastStore } from '@/stores/useToastStore';
 import {
   DEFAULT_ACTION_WEIGHTS,
+  DEFAULT_QUOTA_LIMITS,
   type AdminManagedAiStats,
   type AdminUserPlanRow,
   type AgentRoleKey,
   type ManagedAiAction,
   type ManagedAiProvider,
+  type ManagedAiQuotaLimits,
   type UserPlanRole,
   type UserPlanTier,
 } from '@/types/managedAi';
@@ -121,6 +123,9 @@ export function AdminManagedAiTab() {
   const [actionWeights, setActionWeights] = useState<Record<ManagedAiAction, number>>({
     ...DEFAULT_ACTION_WEIGHTS,
   });
+  const [quotaLimits, setQuotaLimits] = useState<ManagedAiQuotaLimits>({
+    ...DEFAULT_QUOTA_LIMITS,
+  });
 
   const [users, setUsers] = useState<AdminUserPlanRow[]>([]);
   const [stats, setStats] = useState<AdminManagedAiStats>({
@@ -148,6 +153,7 @@ export function AdminManagedAiTab() {
       setVisionModel(res.settings.visionModel);
       setAgentModels(res.settings.agentModels);
       setActionWeights(res.settings.actionWeights);
+      setQuotaLimits({ ...DEFAULT_QUOTA_LIMITS, ...(res.settings.quotaLimits || {}) });
       setUsers(res.users);
       setStats(res.stats);
       const cached = readCachedModels(res.settings.provider);
@@ -207,6 +213,7 @@ export function AdminManagedAiTab() {
         visionModel,
         agentModels,
         actionWeights,
+        quotaLimits,
       });
       if (res.ok) setApiKeyInput('');
       pushToast({
@@ -498,10 +505,130 @@ export function AdminManagedAiTab() {
           </div>
         </div>
 
+        {/* Fair-Use Quota Cap Controls */}
+        <div className="space-y-3 border-t border-[var(--border-color)] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Batasan Kuota &amp; Fair-Use Cap (Hidden dari User)
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Atur plafon pemakaian per jendela reset supaya saldo API tetap aman meski ada power user.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { label: 'Ketat (1.500)', value: 1500 },
+                { label: 'Seimbang (2.500)', value: 2500 },
+                { label: 'Longgar (10.000)', value: 10000 },
+              ].map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() =>
+                    setQuotaLimits((prev) => ({ ...prev, premiumCreditLimit: preset.value }))
+                  }
+                  className={`rounded-full border px-2.5 py-1 text-[10.5px] font-semibold transition cursor-pointer ${
+                    quotaLimits.premiumCreditLimit === preset.value
+                      ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                      : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <label className="space-y-1 text-[11px]">
+              <span className="font-medium text-[var(--text-secondary)]">Kuota Premium / Jendela</span>
+              <input
+                type="number"
+                min={100}
+                max={100000}
+                step={100}
+                value={quotaLimits.premiumCreditLimit}
+                onChange={(e) =>
+                  setQuotaLimits((prev) => ({
+                    ...prev,
+                    premiumCreditLimit: Math.max(100, Math.min(100000, Number(e.target.value) || 100)),
+                  }))
+                }
+                className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+              />
+              <span className="block text-[10px] text-[var(--text-muted)]">
+                ≈ {Math.floor(quotaLimits.premiumCreditLimit / Math.max(1, actionWeights.carousel_generate))} carousel / {quotaLimits.windowHours} jam
+              </span>
+            </label>
+
+            <label className="space-y-1 text-[11px]">
+              <span className="font-medium text-[var(--text-secondary)]">Kuota Free / Jendela</span>
+              <input
+                type="number"
+                min={50}
+                max={5000}
+                step={10}
+                value={quotaLimits.freeCreditLimit}
+                onChange={(e) =>
+                  setQuotaLimits((prev) => ({
+                    ...prev,
+                    freeCreditLimit: Math.max(50, Math.min(5000, Number(e.target.value) || 50)),
+                  }))
+                }
+                className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+              />
+              <span className="block text-[10px] text-[var(--text-muted)]">
+                ≈ {Math.floor(quotaLimits.freeCreditLimit / Math.max(1, actionWeights.carousel_generate))} carousel / {quotaLimits.windowHours} jam
+              </span>
+            </label>
+
+            <label className="space-y-1 text-[11px]">
+              <span className="font-medium text-[var(--text-secondary)]">Maks Carousel Free</span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={quotaLimits.freeCarouselLimit}
+                onChange={(e) =>
+                  setQuotaLimits((prev) => ({
+                    ...prev,
+                    freeCarouselLimit: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
+                  }))
+                }
+                className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+              />
+              <span className="block text-[10px] text-[var(--text-muted)]">
+                Batas keras per {quotaLimits.windowHours} jam
+              </span>
+            </label>
+
+            <label className="space-y-1 text-[11px]">
+              <span className="font-medium text-[var(--text-secondary)]">Durasi Reset (Jam)</span>
+              <input
+                type="number"
+                min={1}
+                max={24}
+                value={quotaLimits.windowHours}
+                onChange={(e) =>
+                  setQuotaLimits((prev) => ({
+                    ...prev,
+                    windowHours: Math.max(1, Math.min(24, Number(e.target.value) || 5)),
+                  }))
+                }
+                className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--input-background)] px-2.5 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+              />
+              <span className="block text-[10px] text-[var(--text-muted)]">
+                Default: 5 jam
+              </span>
+            </label>
+          </div>
+        </div>
+
         {/* Action Quota Weights */}
         <div className="space-y-2 border-t border-[var(--border-color)] pt-4">
           <p className="text-xs font-semibold text-[var(--text-primary)]">
-            Bobot Internal Kuota per Aksi (Hidden dari User — Free: 100 / 5 jam, Premium: 10.000 / 5 jam)
+            Bobot Internal Kuota per Aksi (Hidden dari User — Free: {quotaLimits.freeCreditLimit} / {quotaLimits.windowHours} jam, Premium: {quotaLimits.premiumCreditLimit.toLocaleString('id-ID')} / {quotaLimits.windowHours} jam)
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {WEIGHT_FIELDS.map((w) => (

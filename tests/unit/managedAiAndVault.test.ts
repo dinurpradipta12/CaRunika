@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   consumeLocalQuota,
   parseResilientJson,
@@ -134,5 +134,29 @@ describe('Carousel Studio HTML editable component IDs & mutation', () => {
     });
     expect(updated).toContain('Judul Baru');
     expect(updated).toContain('84px');
+  });
+});
+
+describe('Menyusun slide dari naskah Create', () => {
+  it('memakai semua bagian dan suntingan sampul tanpa meminta penulisan ulang', async () => {
+    const { generateCarouselWithAi } = await import('@/services/studio/carouselStudioEngine');
+    const client = await import('@/services/ai/managedAiProxyClient');
+    const { db } = await import('@/services/storage/db');
+    const request = vi.spyOn(client, 'callManagedAiProxy').mockRejectedValue(new Error('Panggilan AI tidak diharapkan'));
+    const store = vi.spyOn(db.studioDecks, 'put').mockResolvedValue('deck');
+    try {
+      const slides = Array.from({ length: 11 }, (_, i) => ({ headline: 'Bagian ' + (i + 1), body: 'Teks <hasil edit> ' + i }));
+      const result = await generateCarouselWithAi({topicOrScript: 'Draf', savedScript: {title: 'Judul akhir', slides},
+        slideCount: 5, aspectRatio: '4:5', presetId: 'editorial'});
+      expect(request).not.toHaveBeenCalled();
+      expect(store).toHaveBeenCalledOnce();
+      expect(result.deck.title).toBe('Judul akhir');
+      expect(result.deck.slides.map(({headline, body}) => ({headline, body}))).toEqual(slides);
+      expect(result.deck.slides[0].html).toContain('Teks &lt;hasil edit&gt; 0');
+      expect(result.usedLocalFallback).toBe(false);
+    } finally {
+      request.mockRestore();
+      store.mockRestore();
+    }
   });
 });

@@ -1,5 +1,8 @@
 import { loadAdminSession } from '@/services/admin/adminService';
-import { buildAutoLatestReleaseAnnouncement } from '@/services/admin/releaseLogEngine';
+import {
+  buildAutoLatestReleaseAnnouncement,
+  markItemsAsBroadcasted,
+} from '@/services/admin/releaseLogEngine';
 import {
   ensureAnonymousSession,
   getSupabaseClient,
@@ -290,14 +293,14 @@ export function markBroadcastSeen(broadcastId: string): void {
 export function generateLatestReleaseAnnouncementDraft(
   existing?: WhatsNewBroadcastConfig
 ): WhatsNewBroadcastConfig {
-  return buildAutoLatestReleaseAnnouncement(existing);
+  return buildAutoLatestReleaseAnnouncement(existing, undefined, { onlyUnbroadcasted: true });
 }
 
 /**
  * Dynamically expose Cozel's latest feature list so onboarding stays synced with product updates.
  */
 export function getLatestCozelFeatureHighlights(): AnnouncementItem[] {
-  return generateLatestReleaseAnnouncementDraft().items;
+  return buildAutoLatestReleaseAnnouncement(undefined, undefined, { onlyUnbroadcasted: false }).items;
 }
 
 export async function fetchPublicActiveAnnouncement(): Promise<WhatsNewBroadcastConfig | null> {
@@ -494,6 +497,9 @@ export async function saveAndBroadcastAnnouncement(
   };
 
   saveLocalAnnouncementConfig(nextConfig);
+  if (nextConfig.isActive && cleanItems.length > 0) {
+    markItemsAsBroadcasted(cleanItems);
+  }
 
   const session = loadAdminSession();
   if (session?.token && isSupabaseConfigured()) {

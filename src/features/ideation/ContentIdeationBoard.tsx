@@ -7,8 +7,10 @@ import {
   type CSSProperties,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import { saveAs } from 'file-saver';
 import {
+  Bot,
   CalendarDays,
   Check,
   ChevronDown,
@@ -220,6 +222,7 @@ export function ContentIdeationBoard({
   onToggleIdeaStatus?: (ideaId: string) => void;
 }) {
   const pushToast = useToastStore((s) => s.pushToast);
+  const navigate = useNavigate();
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const brands = useBrandsStore((s) => s.brands);
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
@@ -1477,6 +1480,41 @@ export function ContentIdeationBoard({
                       >
                         <Pencil className="h-3.5 w-3.5" />
                         <span>Langsung Buat Script</span>
+                      </Button>
+                    ) : null}
+
+                    {!readOnly ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        className="w-full justify-start"
+                        onClick={() => {
+                          const lineage = activeLineage;
+                          const refLines = [
+                            lineage.idea.angle ? `Angle: ${lineage.idea.angle}` : '',
+                            lineage.idea.keyMessage ? `Pesan Utama: ${lineage.idea.keyMessage}` : '',
+                            lineage.idea.specificQuestion ? `Pertanyaan Audiens: ${lineage.idea.specificQuestion}` : '',
+                            lineage.idea.cta ? `CTA: ${lineage.idea.cta}` : '',
+                            ...(lineage.idea.subIdeas || []).map((sub, i) => `${i + 1}. ${sub.title}`),
+                          ]
+                            .filter(Boolean)
+                            .join('\n');
+                          setSelectedIdeaId(null);
+                          setPopoverCoords(null);
+                          navigate('/autopilot', {
+                            state: {
+                              fromIdeation: {
+                                topic: lineage.idea.title,
+                                pillar: `${lineage.value.name} — ${lineage.pillar.name}`,
+                                objective: tree.brandObjective || lineage.idea.primaryFunnel,
+                                referenceText: refLines,
+                              },
+                            },
+                          });
+                        }}
+                      >
+                        <Bot className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                        <span>Kirim ke Carousel Agent (Batch Carousel)</span>
                       </Button>
                     ) : null}
 

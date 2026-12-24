@@ -73,7 +73,7 @@ const ClientReviewPage = lazyWithChunkRetry(() => import('@/features/pipeline/Cl
 const ReelsScriptStudioPage = lazyWithChunkRetry(
   () => import('@/features/reels/ReelsScriptStudioPage')
 );
-const StyleStudioPage = lazyWithChunkRetry(() => import('@/features/style-studio/StyleStudioPage'));
+const StudioPresetsPage = lazyWithChunkRetry(() => import('@/features/presets/StudioPresetsPage'));
 const CarouselEditorPage = lazyWithChunkRetry(
   () => import('@/features/carousel-editor/CarouselEditorPage')
 );
@@ -214,7 +214,7 @@ export function AppRouter() {
         path="/autopilot"
         element={
           <WithShell>
-            <RequireAuth featureName="AI Auto Pilot">
+            <RequireAuth featureName="Carousel Agent">
               <AutoPilotPage />
             </RequireAuth>
           </WithShell>
@@ -245,15 +245,16 @@ export function AppRouter() {
         }
       />
       <Route
-        path="/style"
+        path="/presets"
         element={
           <WithShell>
-            <RequireAuth featureName="Templates & Fonts">
-              <StyleStudioPage />
+            <RequireAuth featureName="Presets">
+              <StudioPresetsPage />
             </RequireAuth>
           </WithShell>
         }
       />
+      <Route path="/style" element={<Navigate to="/presets" replace />} />
       <Route
         path="/settings"
         element={
@@ -312,13 +313,12 @@ export function AppRouter() {
       />
 
       {/* Legacy route redirects into the streamlined 3-screen workflow */}
-      <Route path="/create" element={<Navigate to="/" replace />} />
       <Route path="/import" element={<Navigate to="/?mode=paste" replace />} />
       <Route path="/ai" element={<Navigate to="/?mode=idea" replace />} />
       <Route path="/batch" element={<Navigate to="/?mode=batch" replace />} />
       <Route path="/projects" element={<Navigate to="/decks" replace />} />
-      <Route path="/templates" element={<Navigate to="/style?tab=templates" replace />} />
-      <Route path="/fonts" element={<Navigate to="/style?tab=fonts" replace />} />
+      <Route path="/templates" element={<Navigate to="/presets" replace />} />
+      <Route path="/fonts" element={<Navigate to="/presets" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

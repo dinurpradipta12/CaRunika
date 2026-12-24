@@ -1,11 +1,24 @@
 import {
   callManagedAiProxy,
   getActiveScopeIds,
+  fetchMyUsageStatus,
   parseResilientJson,
 } from '@/services/ai/managedAiProxyClient';
-import { selectBestPhotosForTopic } from '@/services/assets/assetVaultService';
+import { blobToDataUrl, selectBestPhotosForTopic } from '@/services/assets/assetVaultService';
 import { db } from '@/services/storage/db';
+import { localPrefs } from '@/services/storage/localPrefs';
+import type { ScriptContent } from './createScripts';
 import type { AssetVaultItem } from '@/types/assetVault';
+import type { Brand } from '@/types/domain';
+import type {
+  ImageSlideElement,
+  Project,
+  ShapeSlideElement,
+  Slide,
+  SlideElement,
+  SvgSlideElement,
+  TextSlideElement,
+} from '@/types/project';
 import {
   STUDIO_PRESETS,
   type DeckWatermarkConfig,
@@ -69,6 +82,90 @@ export async function saveStudioBrandKit(kit: StudioBrandKit): Promise<void> {
     key: getBrandKitPrefKey(),
     value: { ...kit, updatedAt: new Date().toISOString() },
   });
+}
+
+export interface StudioSavedPreset {
+  id: string;
+  name: string;
+  kit: StudioBrandKit;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function getSavedPresetsPrefKey(): string {
+  const { ownerId, workspaceId } = getActiveScopeIds();
+  return `studio_saved_presets_v1:${ownerId}:${workspaceId}`;
+}
+
+export async function listStudioPresets(): Promise<StudioSavedPreset[]> {
+  try {
+    const rec = await db.preferences.get(getSavedPresetsPrefKey());
+    if (!rec || !Array.isArray(rec.value)) return [];
+    return (rec.value as StudioSavedPreset[])
+      .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.kit)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveStudioPreset(input: {
+  id?: string;
+  name: string;
+  kit: StudioBrandKit;
+}): Promise<StudioSavedPreset> {
+  const existing = await listStudioPresets();
+  const now = new Date().toISOString();
+  const normalizedKit: StudioBrandKit = {
+    ...DEFAULT_STUDIO_BRAND_KIT,
+    ...input.kit,
+    refImages: Array.isArray(input.kit.refImages) ? input.kit.refImages.slice(0, 5) : [],
+    updatedAt: now,
+  };
+  const foundIdx = input.id ? existing.findIndex((p) => p.id === input.id) : -1;
+  const preset: StudioSavedPreset =
+    foundIdx >= 0
+      ? {
+          ...existing[foundIdx],
+          name: input.name.trim() || existing[foundIdx].name,
+          kit: normalizedKit,
+          updatedAt: now,
+        }
+      : {
+          id: input.id || createId('preset'),
+          name: input.name.trim() || normalizedKit.refStyleToken?.styleName || 'Preset Baru',
+          kit: normalizedKit,
+          createdAt: now,
+          updatedAt: now,
+        };
+  const nextList =
+    foundIdx >= 0
+      ? existing.map((p, idx) => (idx === foundIdx ? preset : p))
+      : [preset, ...existing];
+  await db.preferences.put({
+    key: getSavedPresetsPrefKey(),
+    value: nextList,
+  });
+  return preset;
+}
+
+export async function deleteStudioPreset(id: string): Promise<void> {
+  const existing = await listStudioPresets();
+  const nextList = existing.filter((p) => p.id !== id);
+  await db.preferences.put({
+    key: getSavedPresetsPrefKey(),
+    value: nextList,
+  });
+}
+
+export async function applyStudioPreset(preset: StudioSavedPreset): Promise<StudioBrandKit> {
+  const kit: StudioBrandKit = {
+    ...DEFAULT_STUDIO_BRAND_KIT,
+    ...preset.kit,
+    updatedAt: new Date().toISOString(),
+  };
+  await saveStudioBrandKit(kit);
+  return kit;
 }
 
 export function getStudioDimensions(ratio: StudioAspectRatio): { width: number; height: number } {
@@ -701,7 +798,7 @@ function buildDeterministicSlideHtmlCss(opts: {
   `;
 
   const bodyBlock =
-    opts.role === 'cover'
+    opts.role === 'cover' && !opts.body
       ? opts.subheadline
         ? `<p class="cs-sub" data-cs-el="el-sub">${escapeHtml(opts.subheadline)}</p>`
         : ''
@@ -874,7 +971,23 @@ export async function analyzeReferenceStyle(
   };
 }
 
+export interface PrewrittenStudioSlide {
+  role?: 'cover' | 'content' | 'cta';
+  tag?: string;
+  headline?: string;
+  highlightPhrase?: string;
+  subheadline?: string;
+  body?: string;
+  caption?: string;
+}
+
 export interface GenerateStudioCarouselParams {
+  savedScript?: ScriptContent;
+  prewrittenDeck?: {
+    title?: string;
+    caption?: string;
+    slides: PrewrittenStudioSlide[];
+  };
   topicOrScript: string;
   slideCount: number;
   aspectRatio: StudioAspectRatio;
@@ -910,7 +1023,10 @@ export async function generateCarouselWithAi(
   const { ownerId, workspaceId } = getActiveScopeIds();
   const preset = getPresetMeta(params.presetId);
   const style = params.referenceStyle;
-  const count = Math.min(10, Math.max(3, Math.round(params.slideCount || 5)));
+  const count =
+    params.savedScript?.slides.length ??
+    params.prewrittenDeck?.slides.length ??
+    Math.min(10, Math.max(3, Math.round(params.slideCount || 5)));
 
   const bgColor = style?.bgColor || preset.bgColor;
   const surfaceColor = style?.surfaceColor || preset.surfaceColor;
@@ -979,7 +1095,8 @@ export async function generateCarouselWithAi(
     .filter(Boolean)
     .join('\n\n');
 
-  const res = await callManagedAiProxy({
+  const skipAi = Boolean(params.savedScript || (params.prewrittenDeck?.slides && params.prewrittenDeck.slides.length >= 2));
+  const res = skipAi ? null : await callManagedAiProxy({
     action: 'carousel_generate',
     isCarouselGenerate: true,
     agentRole: 'designer',
@@ -997,13 +1114,16 @@ export async function generateCarouselWithAi(
     body?: string;
     caption?: string;
   };
-  const parsed = res.text
+  const parsed = res?.text
     ? parseResilientJson<{ title?: string; caption?: string; slides?: AiSlideDraft[] }>(res.text)
     : null;
 
   const cleanTopic = params.topicOrScript.trim().split('\n')[0].slice(0, 90) || 'Carousel Baru';
   const rawSlides: AiSlideDraft[] =
-    parsed?.slides && parsed.slides.length >= 2
+    params.savedScript?.slides ??
+    (params.prewrittenDeck?.slides && params.prewrittenDeck.slides.length >= 2
+      ? params.prewrittenDeck.slides.slice(0, count)
+      : parsed?.slides && parsed.slides.length >= 2
       ? parsed.slides.slice(0, count)
       : Array.from({ length: count }, (_, idx) => {
           if (idx === 0) {
@@ -1034,7 +1154,7 @@ export async function generateCarouselWithAi(
             body: `Fokuskan eksekusi pada satu keputusan spesifik yang langsung dirasakan audiens. Hindari penjelasan mengambang—tunjukkan konteks nyata, dampak langsung, dan contoh kecil yang mudah ditiru hari ini.`,
             caption: '',
           };
-        });
+        }));
 
   const usedAssetIds: string[] = [];
   const slides: StudioSlide[] = rawSlides.map((s, idx) => {
@@ -1059,7 +1179,7 @@ export async function generateCarouselWithAi(
       role,
       index: idx,
       total: rawSlides.length,
-      headline: String(s.headline || cleanTopic),
+      headline: String(params.savedScript ? s.headline ?? '' : s.headline || cleanTopic),
       subheadline: String(s.subheadline || ''),
       body: String(s.body || ''),
       tag: String(s.tag || (role === 'cta' ? 'Penutup' : 'Insight')),
@@ -1085,13 +1205,13 @@ export async function generateCarouselWithAi(
       role,
       html: built.html,
       css: built.css,
-      headline: String(s.headline || cleanTopic),
+      headline: String(params.savedScript ? s.headline ?? '' : s.headline || cleanTopic),
       subheadline: String(s.subheadline || ''),
       body: String(s.body || ''),
       tag: String(s.tag || ''),
       caption: String(s.caption || ''),
       assetIds: shouldShowPhoto && picked ? [picked.id] : [],
-      aiGenerated: !res.usedLocalFallback,
+      aiGenerated: Boolean(params.prewrittenDeck || (res && !res.usedLocalFallback)),
       titleAnimation: 'none',
       video: null,
     };
@@ -1102,7 +1222,12 @@ export async function generateCarouselWithAi(
     id: createId('sdeck'),
     ownerId,
     workspaceId,
-    title: params.customTitle?.trim() || parsed?.title?.trim() || cleanTopic.slice(0, 60),
+    title:
+      params.savedScript?.title.trim() ||
+      params.customTitle?.trim() ||
+      params.prewrittenDeck?.title?.trim() ||
+      parsed?.title?.trim() ||
+      cleanTopic.slice(0, 60),
     topic: params.topicOrScript.trim(),
     aspectRatio: params.aspectRatio,
     presetId: params.presetId,
@@ -1117,6 +1242,7 @@ export async function generateCarouselWithAi(
     slides,
     caption:
       parsed?.caption?.trim() ||
+      params.prewrittenDeck?.caption?.trim() ||
       `${cleanTopic}\n\nSimpan postingan ini untuk bahan eksekusi berikutnya.`,
     createdAt: now,
     updatedAt: now,
@@ -1128,10 +1254,10 @@ export async function generateCarouselWithAi(
 
   return {
     deck,
-    usage: res.usage,
+    usage: res?.usage ?? await fetchMyUsageStatus(),
     usedAssetIds,
-    usedLocalFallback: res.usedLocalFallback || !parsed,
-    proxyError: res.proxyError,
+    usedLocalFallback: Boolean(res && (res.usedLocalFallback || !parsed)),
+    proxyError: res?.proxyError,
   };
 }
 
@@ -1644,4 +1770,419 @@ export async function createBlankStudioDeck(opts: {
 
   await db.studioDecks.put(deck);
   return deck;
+}
+
+/**
+ * Converts a Carousel Studio / Carousel Agent deck into a full layered `Project`
+ * so users can open and fine-tune every element inside Cozel's complex Carousel Editor (/deck/:id).
+ */
+async function compressBlobForCanvas(
+  blob: Blob,
+  maxSide = 1080,
+  quality = 0.84
+): Promise<string> {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') {
+    return blobToDataUrl(blob);
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load failed'));
+      el.src = objectUrl;
+    });
+    const natW = img.naturalWidth || 1;
+    const natH = img.naturalHeight || 1;
+    const scale = Math.min(1, maxSide / Math.max(natW, natH));
+    const w = Math.max(1, Math.round(natW * scale));
+    const h = Math.max(1, Math.round(natH * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return blobToDataUrl(blob);
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', quality);
+  } catch {
+    return blobToDataUrl(blob);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function convertStudioDeckToProject(
+  deck: StudioDeck,
+  vaultItems: AssetVaultItem[],
+  activeBrand?: Brand | null
+): Promise<Project> {
+  const { width, height } = getStudioDimensions(deck.aspectRatio);
+  const vaultMap = new Map<string, AssetVaultItem>();
+  for (const item of vaultItems) {
+    vaultMap.set(item.id, item);
+  }
+
+  const slides: Slide[] = [];
+  for (const slide of deck.slides) {
+    const htmlMatch = slide.html.match(/vault:\/\/([^\s"'<>]+)/);
+    const assetId = slide.assetIds[0] || htmlMatch?.[1] || '';
+    const vaultItem = assetId ? vaultMap.get(assetId) : undefined;
+    let photoSrc = '';
+    if (vaultItem && vaultItem.kind === 'image') {
+      try {
+        photoSrc = await compressBlobForCanvas(vaultItem.blob, 1080, 0.84);
+      } catch {
+        photoSrc = vaultItem.aiThumbDataUrl || '';
+      }
+    }
+
+    const elements: SlideElement[] = [];
+    const isPhotoOverlay = Boolean(deck.referenceStyle?.photoBackgroundOverlay && photoSrc);
+    const accentDeco = deck.referenceStyle?.accentDecoration || 'none';
+    const overlayAlpha = Math.min(0.68, Math.max(0.3, deck.referenceStyle?.overlayStrength ?? 0.5));
+
+    if (photoSrc) {
+      const bgImg: ImageSlideElement = {
+        id: createId('el'),
+        type: 'image',
+        name: 'Background Photo',
+        role: 'media',
+        x: 0,
+        y: 0,
+        width,
+        height,
+        rotation: 0,
+        opacity: 1,
+        zIndex: 0,
+        locked: false,
+        hidden: false,
+        src: photoSrc,
+        assetId: vaultItem?.id,
+        fit: 'cover',
+        borderRadius: 0,
+      };
+      const scrim: ShapeSlideElement = {
+        id: createId('el'),
+        type: 'rect',
+        name: 'Dark Overlay',
+        role: 'decor',
+        x: 0,
+        y: 0,
+        width,
+        height,
+        rotation: 0,
+        opacity: overlayAlpha,
+        zIndex: 1,
+        locked: false,
+        hidden: false,
+        fill: '#000000',
+        stroke: 'transparent',
+        strokeWidth: 0,
+        borderRadius: 0,
+      };
+      elements.push(bgImg, scrim);
+    }
+
+    if (deck.watermark?.enabled && deck.watermark.imageDataUrl) {
+      const wmW = deck.watermark.sizePx || 120;
+      const wmH = Math.round(wmW * 0.65);
+      const pos = deck.watermark.position;
+      const wmX =
+        pos === 'top-center'
+          ? Math.round((width - wmW) / 2)
+          : pos === 'top-right' || pos === 'bottom-right'
+            ? width - wmW - 48
+            : 48;
+      const wmY =
+        pos === 'top-center'
+          ? 64
+          : pos === 'bottom-left' || pos === 'bottom-right'
+            ? height - wmH - 48
+            : 48;
+      const logoEl: ImageSlideElement = {
+        id: createId('el'),
+        type: 'logo',
+        name: 'Brand Logo',
+        role: 'brand',
+        x: wmX,
+        y: wmY,
+        width: wmW,
+        height: wmH,
+        rotation: 0,
+        opacity: deck.watermark.opacity ?? 0.9,
+        zIndex: 10,
+        locked: false,
+        hidden: false,
+        src: deck.watermark.imageDataUrl,
+        fit: 'contain',
+        borderRadius: 0,
+      };
+      elements.push(logoEl);
+    }
+
+    const align = deck.referenceStyle?.textAlignment || (photoSrc ? 'center' : 'left');
+    const textColor = photoSrc ? '#FFFFFF' : deck.textColor || '#18181B';
+    const padX = 90;
+    const contentW = width - padX * 2;
+    const gap = 24;
+
+    const showTag = !isPhotoOverlay && Boolean(slide.tag?.trim());
+    const tagH = showTag ? 48 : 0;
+
+    const subText = slide.subheadline?.trim() || '';
+    const subSize = 30;
+    const subLines = subText ? Math.max(1, Math.ceil(subText.length / 40)) : 0;
+    const subH = subLines > 0 ? subLines * 44 + 10 : 0;
+
+    const headText = slide.headline?.trim() || '';
+    const headSize = slide.role === 'cover' ? 92 : 70;
+    const headCharsPerLine = slide.role === 'cover' ? 18 : 22;
+    const headLines = headText ? Math.max(1, Math.ceil(headText.length / headCharsPerLine)) : 0;
+    const headH = headLines > 0 ? Math.round(headLines * headSize * 1.18) + 16 : 0;
+
+    const bodyText = slide.body?.trim() || '';
+    const bodySize = 29;
+    const bodyLines = bodyText ? Math.max(1, Math.ceil(bodyText.length / 44)) : 0;
+    const bodyH = bodyLines > 0 ? Math.round(bodyLines * 44) + 16 : 0;
+
+    const blockHeights = [tagH, subH, headH, bodyH].filter((h) => h > 0);
+    const totalH =
+      blockHeights.reduce((acc, h) => acc + h, 0) + Math.max(0, blockHeights.length - 1) * gap;
+    let cursorY = Math.max(190, Math.round((height - totalH) / 2));
+
+    if (showTag) {
+      const tagEl: TextSlideElement = {
+        id: createId('el'),
+        type: 'text',
+        name: 'Kicker / Tag',
+        role: 'kicker',
+        x: padX,
+        y: cursorY,
+        width: contentW,
+        height: tagH,
+        rotation: 0,
+        opacity: 0.85,
+        zIndex: 11,
+        locked: false,
+        hidden: false,
+        text: slide.tag.trim(),
+        fontFamily: deck.bodyFontFamily || 'Plus Jakarta Sans',
+        fontSize: 28,
+        fontWeight: 600,
+        italic: false,
+        underline: false,
+        textAlign: align,
+        lineHeight: 1.25,
+        letterSpacing: 1,
+        color: textColor,
+        textTransform: 'none',
+      };
+      elements.push(tagEl);
+      cursorY += tagH + gap;
+    }
+
+    if (subText) {
+      const subEl: TextSlideElement = {
+        id: createId('el'),
+        type: 'text',
+        name: 'Subheadline',
+        role: 'supporting',
+        x: padX,
+        y: cursorY,
+        width: contentW,
+        height: subH,
+        rotation: 0,
+        opacity: 0.94,
+        zIndex: 12,
+        locked: false,
+        hidden: false,
+        text: subText,
+        fontFamily: deck.bodyFontFamily || 'Plus Jakarta Sans',
+        fontSize: subSize,
+        fontWeight: 500,
+        italic: false,
+        underline: false,
+        textAlign: align,
+        lineHeight: 1.4,
+        letterSpacing: 0,
+        color: textColor,
+        textTransform: 'none',
+      };
+      elements.push(subEl);
+      cursorY += subH + gap;
+    }
+
+    let headlineTop = 0;
+    let headlineBottom = 0;
+    if (headText) {
+      headlineTop = cursorY;
+      headlineBottom = cursorY + headH;
+      const headEl: TextSlideElement = {
+        id: createId('el'),
+        type: 'heading',
+        name: 'Headline',
+        role: 'headline',
+        x: padX,
+        y: cursorY,
+        width: contentW,
+        height: headH,
+        rotation: 0,
+        opacity: 1,
+        zIndex: 13,
+        locked: false,
+        hidden: false,
+        text: headText,
+        fontFamily: deck.headingFontFamily || 'Montserrat',
+        fontSize: headSize,
+        fontWeight: 700,
+        italic: false,
+        underline: false,
+        textAlign: align,
+        lineHeight: 1.14,
+        letterSpacing: 0,
+        color: textColor,
+        textTransform: 'none',
+        shadow: isPhotoOverlay
+          ? { enabled: true, color: 'rgba(0,0,0,0.45)', blur: 18, offsetX: 0, offsetY: 4 }
+          : undefined,
+      };
+      elements.push(headEl);
+      cursorY += headH + gap;
+    }
+
+    if (bodyText) {
+      const bodyEl: TextSlideElement = {
+        id: createId('el'),
+        type: 'paragraph',
+        name: 'Body Text',
+        role: 'body',
+        x: padX,
+        y: cursorY,
+        width: contentW,
+        height: bodyH,
+        rotation: 0,
+        opacity: 0.92,
+        zIndex: 14,
+        locked: false,
+        hidden: false,
+        text: bodyText,
+        fontFamily: deck.bodyFontFamily || 'Plus Jakarta Sans',
+        fontSize: bodySize,
+        fontWeight: 400,
+        italic: false,
+        underline: false,
+        textAlign: align,
+        lineHeight: 1.48,
+        letterSpacing: 0,
+        color: textColor,
+        textTransform: 'none',
+      };
+      elements.push(bodyEl);
+    }
+
+    if (isPhotoOverlay && headlineBottom > 0) {
+      if (accentDeco === 'circle') {
+        const strokeColor = deck.accentColor || '#E11D48';
+        const circleW = Math.round(contentW * 0.58);
+        const circleH = 108;
+        const circleEl: SvgSlideElement = {
+          id: createId('el'),
+          type: 'svg',
+          name: 'Ornamen Lingkaran',
+          role: 'decor',
+          x: Math.round((width - circleW) / 2),
+          y: Math.max(headlineTop, headlineBottom - circleH),
+          width: circleW,
+          height: circleH,
+          rotation: 0,
+          opacity: 0.96,
+          zIndex: 14,
+          locked: false,
+          hidden: false,
+          fill: 'transparent',
+          stroke: strokeColor,
+          svgContent: `<svg viewBox="0 0 260 92" xmlns="http://www.w3.org/2000/svg"><path d="M18 52 C14 22, 72 8, 138 11 C206 14, 248 29, 245 50 C242 74, 186 84, 118 82 C52 80, 12 68, 22 44" fill="none" stroke="${strokeColor}" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 40 C38 18, 92 12, 152 15 C212 18, 244 33, 238 54 C232 72, 174 80, 108 77" fill="none" stroke="${strokeColor}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.82"/></svg>`,
+        };
+        elements.push(circleEl);
+      }
+
+      if (accentDeco === 'circle' || accentDeco === 'sparkles') {
+        const sparkleSvg =
+          '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5L12 0Z" fill="#ffffff"/></svg>';
+        const clampX = (x: number, size: number) => Math.max(16, Math.min(width - size - 16, x));
+        const clampY = (y: number, size: number) => Math.max(16, Math.min(height - size - 16, y));
+        const sparkleSpecs = [
+          { name: 'Sparkle Kiri Atas', x: padX - 18, y: headlineTop - 10, size: 22 },
+          { name: 'Sparkle Kanan Tengah', x: padX + contentW - 4, y: Math.round((headlineTop + headlineBottom) / 2) - 12, size: 26 },
+          { name: 'Sparkle Kiri Bawah', x: padX + 8, y: headlineBottom - 8, size: 18 },
+          { name: 'Sparkle Kanan Bawah', x: padX + contentW - 34, y: headlineBottom - 16, size: 20 },
+        ];
+        for (const sp of sparkleSpecs) {
+          const spEl: SvgSlideElement = {
+            id: createId('el'),
+            type: 'svg',
+            name: sp.name,
+            role: 'decor',
+            x: clampX(sp.x, sp.size),
+            y: clampY(sp.y, sp.size),
+            width: sp.size,
+            height: sp.size,
+            rotation: 0,
+            opacity: 0.94,
+            zIndex: 15,
+            locked: false,
+            hidden: false,
+            fill: '#FFFFFF',
+            svgContent: sparkleSvg,
+          };
+          elements.push(spEl);
+        }
+      }
+    }
+
+    slides.push({
+      id: createId('slide'),
+      type: slide.role === 'cover' ? 'cover' : slide.role === 'cta' ? 'cta' : 'content',
+      headline: slide.headline,
+      body: slide.body,
+      supportingText: slide.subheadline || slide.tag || '',
+      visualDirection: '',
+      imagePrompt: '',
+      layout:
+        slide.role === 'cover'
+          ? 'editorial-cover'
+          : slide.role === 'cta'
+            ? 'cta-closing'
+            : 'editorial-content',
+      background: deck.bgColor || '#111111',
+      elements,
+    });
+  }
+
+  const now = new Date().toISOString();
+  return {
+    id: createId('proj'),
+    ownerId: deck.ownerId || localPrefs.ensureWorkspaceUserId(),
+    title: deck.title,
+    platform: 'Instagram',
+    aspectRatio: deck.aspectRatio,
+    width,
+    height,
+    brandId: activeBrand?.id ?? null,
+    brandSnapshot: activeBrand ? { ...activeBrand } : null,
+    status: 'in-progress',
+    pipelineStage: deck.pipelineStage || 'client_review',
+    scheduledDate: deck.scheduledDate,
+    slides,
+    caption: deck.caption,
+    exportPreferences: {
+      format: 'png',
+      jpgQuality: 92,
+      includeProjectJsonInZip: true,
+      filenamePrefix: 'carousel',
+    },
+    createdAt: now,
+    updatedAt: now,
+    syncStatus: 'local-only',
+  };
 }

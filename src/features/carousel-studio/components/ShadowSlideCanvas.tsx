@@ -113,6 +113,29 @@ export function ShadowSlideCanvas({
   const [selectedBox, setSelectedBox] = useState<SelectionBoxRect | null>(null);
   const [snapGuides, setSnapGuides] = useState<{ vertical?: boolean; horizontal?: boolean }>({});
   const [isEditingText, setIsEditingText] = useState(false);
+  const [isVisible, setIsVisible] = useState(!compact);
+
+  // Lazy-mount offscreen compact thumbnails so Pipeline/Studio Home stay snappy
+  useEffect(() => {
+    if (!compact || isVisible) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      return;
+    }
+    const el = wrapRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '240px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [compact, isVisible]);
 
   // Refs to prevent Shadow DOM teardown and stale closures during drag/resize/select
   const scaleRef = useRef(scale);
@@ -135,14 +158,17 @@ export function ShadowSlideCanvas({
     [slide.html, slide.video?.assetId]
   );
 
-  // Create object URLs only when referenced media IDs or vaultItems change (StrictMode safe)
+  // Create lightweight thumbnail URLs for compact cards & full-res object URLs only for active canvas
   useEffect(() => {
+    if (compact && !isVisible) return;
     const neededIds = new Set(mediaIdsKey ? mediaIdsKey.split(',') : []);
     const createdUrls: string[] = [];
     const nextMap: Record<string, string> = {};
     for (const item of vaultItems) {
       if (!neededIds.has(item.id)) continue;
-      if (item.blob instanceof Blob) {
+      if (compact && item.aiThumbDataUrl) {
+        nextMap[item.id] = item.aiThumbDataUrl;
+      } else if (item.blob instanceof Blob) {
         const u = URL.createObjectURL(item.blob);
         createdUrls.push(u);
         nextMap[item.id] = u;
@@ -154,7 +180,7 @@ export function ShadowSlideCanvas({
     return () => {
       createdUrls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [vaultItems, mediaIdsKey]);
+  }, [vaultItems, mediaIdsKey, compact, isVisible]);
 
   // Responsive scaling inside container
   useEffect(() => {
@@ -263,6 +289,7 @@ export function ShadowSlideCanvas({
 
   // Mount & sync Shadow DOM content WITHOUT rebuilding on selection, scale, or self-committed drags
   useEffect(() => {
+    if (compact && !isVisible) return;
     const host = shadowHostRef.current;
     if (!host) return;
     if (!shadowRootRef.current) {
@@ -367,6 +394,8 @@ export function ShadowSlideCanvas({
     customFontCss,
     interactive,
     renderMetaKey,
+    compact,
+    isVisible,
   ]);
 
   // Bind pointer/click/dblclick listeners ONCE per ShadowRoot (reads fresh values via refs)
@@ -580,6 +609,7 @@ export function ShadowSlideCanvas({
         if (interactive) onSelectEl?.(null);
       }}
       className="relative flex h-full w-full items-center justify-center overflow-hidden"
+      style={compact ? { contentVisibility: 'auto' } : undefined}
     >
       <div
         ref={stageRef}

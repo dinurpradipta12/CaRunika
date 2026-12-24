@@ -92,7 +92,7 @@ function handoffPromptToCreateHub(
   if (typeof window !== 'undefined' && window.sessionStorage) {
     window.sessionStorage.setItem('cozel_pending_audit_prompt_v1', JSON.stringify(payload));
   }
-  navigate('/');
+  navigate('/create');
 }
 
 export default function ContentAnalyticsPage() {

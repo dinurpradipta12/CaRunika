@@ -34,6 +34,13 @@ export interface UserUsageStatus {
   resetAt: string;
 }
 
+export interface ManagedAiQuotaLimits {
+  freeCreditLimit: number;
+  freeCarouselLimit: number;
+  premiumCreditLimit: number;
+  windowHours: number;
+}
+
 export interface AdminAiSettingsView {
   provider: ManagedAiProvider;
   baseUrl: string;
@@ -44,6 +51,7 @@ export interface AdminAiSettingsView {
   visionModel: string;
   agentModels: Record<AgentRoleKey, string>;
   actionWeights: Record<ManagedAiAction, number>;
+  quotaLimits?: ManagedAiQuotaLimits;
   updatedAt?: string;
 }
 
@@ -85,3 +93,10 @@ export const FREE_INTERNAL_CREDIT_LIMIT = 100;
 export const FREE_CAROUSEL_LIMIT = 2;
 export const PREMIUM_INTERNAL_CREDIT_LIMIT = 10_000;
 export const QUOTA_WINDOW_MS = 5 * 60 * 60 * 1000;
+
+export const DEFAULT_QUOTA_LIMITS: ManagedAiQuotaLimits = {
+  freeCreditLimit: FREE_INTERNAL_CREDIT_LIMIT,
+  freeCarouselLimit: FREE_CAROUSEL_LIMIT,
+  premiumCreditLimit: PREMIUM_INTERNAL_CREDIT_LIMIT,
+  windowHours: 5,
+};

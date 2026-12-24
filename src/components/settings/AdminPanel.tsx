@@ -718,10 +718,19 @@ export function AdminPanel({
               onClick={() => {
                 setBroadcastFilter('all');
                 const next = generateLatestReleaseAnnouncementDraft(broadcastConfig);
+                if (next.items.length === 0) {
+                  pushToast({
+                    title: 'Belum ada update baru',
+                    description:
+                      'Semua update terbaru sudah pernah di-broadcast sebelumnya, sehingga update lama tidak dimuat ulang.',
+                    variant: 'info',
+                  });
+                  return;
+                }
                 setBroadcastConfig(next);
                 pushToast({
-                  title: `${next.items.length} update terbaru otomatis dimuat`,
-                  description: `Sumber rilis sistem (${next.versionTag}). Silakan centang fitur yang ingin ditampilkan, lalu klik Preview atau Broadcast.`,
+                  title: `${next.items.length} update terbaru siap di-broadcast`,
+                  description: `Hanya memuat pembaruan yang belum pernah di-broadcast (${next.versionTag}).`,
                   variant: 'success',
                 });
               }}

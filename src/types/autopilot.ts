@@ -1,4 +1,10 @@
-import type { ReferenceStyleToken, StudioAspectRatio, StudioDeck, StudioPresetId } from '@/types/carouselStudio';
+import type {
+  DeckWatermarkConfig,
+  ReferenceStyleToken,
+  StudioAspectRatio,
+  StudioDeck,
+  StudioPresetId,
+} from '@/types/carouselStudio';
 
 export type AutoPilotAgentId =
   | 'orchestrator'
@@ -30,6 +36,8 @@ export const ALL_WEEKDAYS: WeekdayId[] = [
 
 export interface AutoPilotBrief {
   mainTopic: string;
+  contentPillar: string;
+  contentObjective: string;
   contentCount: number;
   targetDays: WeekdayId[];
   referenceText: string;
@@ -41,6 +49,10 @@ export interface AutoPilotBrief {
   aspectRatio: StudioAspectRatio;
   presetId: StudioPresetId;
   customFontFamily?: string;
+  bodyFontFamily?: string;
+  customFontId?: string | null;
+  watermark?: DeckWatermarkConfig | null;
+  brandHandle?: string;
   ecoMode: boolean;
 }
 
@@ -60,6 +72,8 @@ export interface AutoPilotTerminalLog {
   message: string;
 }
 
+export type AutoPilotQueueStage = 'scripting' | 'captioning' | 'designing' | 'ready';
+
 export interface AutoPilotQueueItem {
   id: string;
   dayLabel: WeekdayId;
@@ -67,7 +81,9 @@ export interface AutoPilotQueueItem {
   angle: string;
   caption: string;
   status: 'pending' | 'approved' | 'saved';
-  deck: StudioDeck;
+  stage?: AutoPilotQueueStage;
+  stageLabel?: string;
+  deck: StudioDeck | null;
 }
 
 export interface AutoPilotRunRecord {

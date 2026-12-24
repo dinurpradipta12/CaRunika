@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlignCenter,
   AlignJustify,
@@ -47,10 +47,12 @@ import {
   ensureDefaultVaultFolders,
   listVaultItems,
 } from '@/services/assets/assetVaultService';
+import { useCreateScriptLibrary, type ScriptContent } from '@/services/studio/createScripts';
 import { db } from '@/services/storage/db';
 import {
   addTextLayerToSlide,
   analyzeReferenceStyle,
+  applyStudioPreset,
   deleteSlideLayer,
   deleteStudioDeck,
   duplicateSlideLayer,
@@ -58,6 +60,7 @@ import {
   generateCarouselWithAi,
   listSlideLayers,
   listStudioDecks,
+  listStudioPresets,
   loadStudioBrandKit,
   nudgeSlideElement,
   readSlideElementProps,
@@ -67,11 +70,13 @@ import {
   resetSlideElementTransform,
   saveStudioBrandKit,
   saveStudioDeck,
+  saveStudioPreset,
   toggleSlideLayerLock,
   toggleSlideLayerVisibility,
   updateSlideElementStyle,
   upgradeLegacyOrnamentLayers,
   type StudioBrandKit,
+  type StudioSavedPreset,
 } from '@/services/studio/carouselStudioEngine';
 import {
   exportAllStudioSlidesZip,
@@ -215,6 +220,9 @@ export default function CarouselStudioPage() {
   const [redoStack, setRedoStack] = useState<StudioDeck[]>([]);
 
   // Home generator form state
+  const { scripts, error: scriptsError } = useCreateScriptLibrary();
+  const [scriptId, setScriptId] = useState('');
+  const selectedScript = scripts.find((item) => item.id === scriptId);
   const [topicInput, setTopicInput] = useState('');
   const [slideCount, setSlideCount] = useState(5);
   const [aspectRatio, setAspectRatio] = useState<StudioAspectRatio>('4:5');
@@ -229,6 +237,10 @@ export default function CarouselStudioPage() {
   const [homeBrandNotes, setHomeBrandNotes] = useState('');
   const [kitHydrated, setKitHydrated] = useState(false);
   const [analyzingRef, setAnalyzingRef] = useState(false);
+  const [savedPresets, setSavedPresets] = useState<StudioSavedPreset[]>([]);
+  const [activePresetId, setActivePresetId] = useState('');
+  const [newPresetName, setNewPresetName] = useState('');
+  const [savingPreset, setSavingPreset] = useState(false);
 
   // Asset vault + fonts
   const [vaultItems, setVaultItems] = useState<AssetVaultItem[]>([]);
@@ -251,17 +263,19 @@ export default function CarouselStudioPage() {
   );
 
   const loadWorkspaceData = useCallback(async () => {
-    const [savedDecks, media, dirs, fonts, savedKit] = await Promise.all([
+    const [savedDecks, media, dirs, fonts, savedKit, presetRows] = await Promise.all([
       listStudioDecks(),
       listVaultItems(),
       ensureDefaultVaultFolders(),
       db.fonts.toArray(),
       loadStudioBrandKit(),
+      listStudioPresets(),
     ]);
     setDecks(savedDecks);
     setVaultItems(media);
     setVaultFolders(dirs);
     setCustomFonts(fonts.filter((f) => Boolean(f.dataUrl)));
+    setSavedPresets(presetRows);
 
     if (!kitHydrated) {
       setRefImages(savedKit.refImages);
@@ -326,6 +340,59 @@ export default function CarouselStudioPage() {
     homeBrandHandle,
     homeBrandNotes,
   ]);
+
+  const handleApplyPreset = async (presetId: string) => {
+    setActivePresetId(presetId);
+    const preset = savedPresets.find((p) => p.id === presetId);
+    if (!preset) return;
+    const kit = await applyStudioPreset(preset);
+    setRefImages(kit.refImages);
+    setRefStyleToken(kit.refStyleToken);
+    setHomeHeadingFont(kit.headingFontFamily);
+    setHomeBodyFont(kit.bodyFontFamily);
+    setHomeCustomFontId(kit.customFontId);
+    setHomeWatermark(kit.watermark);
+    setHomeBrandHandle(kit.brandHandle);
+    setHomeBrandNotes(kit.brandNotes);
+    pushToast({
+      title: `Preset "${preset.name}" diterapkan`,
+      description: 'Referensi, font, logo, dan handle sudah terganti otomatis.',
+      variant: 'success',
+    });
+  };
+
+  const handleSaveCurrentAsPreset = async () => {
+    const label =
+      newPresetName.trim() ||
+      refStyleToken?.styleName ||
+      homeBrandHandle.trim() ||
+      `Preset ${savedPresets.length + 1}`;
+    setSavingPreset(true);
+    try {
+      const kit: StudioBrandKit = {
+        refImages,
+        refStyleToken,
+        headingFontFamily: homeHeadingFont,
+        bodyFontFamily: homeBodyFont,
+        customFontId: homeCustomFontId,
+        watermark: homeWatermark,
+        brandHandle: homeBrandHandle,
+        brandNotes: homeBrandNotes,
+        updatedAt: new Date().toISOString(),
+      };
+      const created = await saveStudioPreset({ name: label, kit });
+      setSavedPresets((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+      setActivePresetId(created.id);
+      setNewPresetName('');
+      pushToast({
+        title: `Preset "${created.name}" disimpan`,
+        description: 'Bisa langsung dipilih kapan saja tanpa analisa ulang.',
+        variant: 'success',
+      });
+    } finally {
+      setSavingPreset(false);
+    }
+  };
 
   useEffect(() => {
     void loadWorkspaceData();
@@ -602,10 +669,10 @@ export default function CarouselStudioPage() {
     }
   };
 
-  const runGenerateDeck = async (sourceTopic: string, opts?: { replaceDeckId?: string; countOverride?: number; ratioOverride?: StudioAspectRatio }) => {
+  const runGenerateDeck = async (sourceTopic: string, opts?: { savedScript?: ScriptContent; replaceDeckId?: string; countOverride?: number; ratioOverride?: StudioAspectRatio }) => {
     const cleanTopic = sourceTopic.trim();
     if (!cleanTopic) return;
-    const targetCount = opts?.countOverride ?? slideCount;
+    const targetCount = opts?.savedScript?.slides.length ?? opts?.countOverride ?? slideCount;
     const targetRatio = opts?.ratioOverride ?? aspectRatio;
 
     setGenerating(true);
@@ -665,6 +732,7 @@ export default function CarouselStudioPage() {
     try {
       const { deck, usedLocalFallback, proxyError } = await generateCarouselWithAi({
         topicOrScript: cleanTopic,
+        savedScript: opts?.savedScript,
         slideCount: targetCount,
         aspectRatio: targetRatio,
         presetId: 'editorial',
@@ -709,7 +777,7 @@ export default function CarouselStudioPage() {
   };
 
   const handleGenerateDeck = async () => {
-    await runGenerateDeck(topicInput);
+    await runGenerateDeck(selectedScript ? selectedScript.title.trim() || 'Naskah tanpa judul' : topicInput, { savedScript: selectedScript });
   };
 
   const handleRegenerateAllSlides = async () => {
@@ -992,10 +1060,12 @@ export default function CarouselStudioPage() {
               <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--input-background)] p-3.5 transition-colors focus-within:border-[var(--editorial-highlight)]">
               <textarea
                 rows={3}
-                value={topicInput}
+                readOnly={Boolean(selectedScript)}
+                aria-label="Sumber konten carousel"
+                value={selectedScript ? selectedScript.slides.map(s => [s.headline, s.body].filter(Boolean).join('\n')).join('\n\n') : topicInput}
                 onChange={(e) => setTopicInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && topicInput.trim()) {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !generating && (selectedScript || topicInput.trim())) {
                     void handleGenerateDeck();
                   }
                 }}
@@ -1016,12 +1086,29 @@ export default function CarouselStudioPage() {
                   </button>
 
                   <select
+                    aria-label="Pilih Preset"
+                    value={activePresetId}
+                    onChange={(e) => void handleApplyPreset(e.target.value)}
+                    className="max-w-[160px] rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+                  >
+                    <option value="">
+                      {savedPresets.length > 0 ? 'Pilih Preset' : 'Belum ada Preset'}
+                    </option>
+                    {savedPresets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
                     aria-label="Jumlah slide"
-                    value={slideCount}
+                    disabled={Boolean(selectedScript)}
+                    value={selectedScript?.slides.length ?? slideCount}
                     onChange={(e) => setSlideCount(Number(e.target.value))}
                     className="rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] outline-none cursor-pointer"
                   >
-                    {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                    {(selectedScript ? [selectedScript.slides.length] : [3, 4, 5, 6, 7, 8, 9, 10]).map((n) => (
                       <option key={n} value={n}>
                         {n} Slide
                       </option>
@@ -1065,7 +1152,7 @@ export default function CarouselStudioPage() {
                     size="sm"
                     variant="primary"
                     className="rounded-full px-5"
-                    disabled={generating || !topicInput.trim()}
+                    disabled={generating || (!selectedScript && !topicInput.trim())}
                     onClick={() => void handleGenerateDeck()}
                   >
                     {generating ? (
@@ -1074,7 +1161,7 @@ export default function CarouselStudioPage() {
                         Memproses...
                       </>
                     ) : (
-                      'Generate'
+                      selectedScript ? 'Susun slide' : 'Buat carousel'
                     )}
                   </Button>
                 </div>
@@ -1089,6 +1176,7 @@ export default function CarouselStudioPage() {
           >
             <button
               type="button"
+              aria-expanded={assetPanelOpen}
               onClick={() => setAssetPanelOpen((v) => !v)}
               className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition hover:bg-[var(--surface-secondary)]/50 cursor-pointer"
             >
@@ -1111,6 +1199,45 @@ export default function CarouselStudioPage() {
 
             {assetPanelOpen ? (
               <div className="grid grid-cols-1 gap-5 border-t border-[var(--border-color)] p-5 lg:grid-cols-2">
+                <label className="grid gap-2 border-b border-[var(--border-color)] pb-4 lg:col-span-2">
+                  <span className="text-sm font-semibold">Naskah dari Create</span>
+                  <select value={selectedScript?.id ?? ''} onChange={e => setScriptId(e.target.value)}
+                    className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2 text-sm">
+                    <option value="">Tulis dari topik di Studio</option>
+                    {scripts.map(s => <option key={s.id} value={s.id}>{s.title || 'Tanpa judul'} · {s.slides.length} bagian</option>)}
+                  </select>
+                  <span className="text-xs text-[var(--text-secondary)]">{scriptsError ? 'Daftar naskah belum bisa dimuat.' : scripts.length ? 'Pilih naskah untuk memakai teks dan urutannya langsung sebagai slide.' : 'Naskah yang kamu selesaikan di Create akan muncul di sini.'}</span>
+                </label>
+                <div className="flex flex-col gap-2 border-b border-[var(--border-color)] pb-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
+                  <div className="flex flex-1 flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      Simpan jadi Preset:
+                    </span>
+                    <input
+                      type="text"
+                      value={newPresetName}
+                      onChange={(e) => setNewPresetName(e.target.value)}
+                      placeholder="Nama preset (mis. Dark Edukasi)"
+                      className="min-w-[180px] flex-1 max-w-xs rounded-xl border border-[var(--border-color)] bg-[var(--input-background)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--editorial-highlight)]"
+                    />
+                    <Button
+                      size="xs"
+                      variant="primary"
+                      disabled={savingPreset}
+                      onClick={() => void handleSaveCurrentAsPreset()}
+                    >
+                      <Plus className="h-3 w-3" />
+                      {savingPreset ? 'Menyimpan...' : 'Simpan Preset'}
+                    </Button>
+                  </div>
+                  <Link
+                    to="/presets"
+                    className="text-xs font-semibold text-[var(--editorial-highlight)] hover:underline whitespace-nowrap"
+                  >
+                    Kelola Presets ({savedPresets.length}) &rarr;
+                  </Link>
+                </div>
+
                 {/* Left: Reference Screenshots & Style Clone */}
                 <div className="space-y-3.5">
                   <div className="flex items-start justify-between gap-2">

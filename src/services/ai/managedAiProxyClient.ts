@@ -4,6 +4,7 @@ import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/cli
 import { useAuthStore } from '@/stores/useAuthStore';
 import {
   DEFAULT_ACTION_WEIGHTS,
+  DEFAULT_QUOTA_LIMITS,
   FREE_CAROUSEL_LIMIT,
   FREE_INTERNAL_CREDIT_LIMIT,
   PREMIUM_INTERNAL_CREDIT_LIMIT,
@@ -15,6 +16,7 @@ import {
   type ManagedAiAction,
   type ManagedAiProvider,
   type ManagedAiQuotaError,
+  type ManagedAiQuotaLimits,
   type UserPlanRole,
   type UserPlanTier,
   type UserUsageStatus,
@@ -41,7 +43,39 @@ interface LocalAdminConfigState {
   visionModel: string;
   agentModels: Record<AgentRoleKey, string>;
   actionWeights: Record<ManagedAiAction, number>;
+  quotaLimits?: ManagedAiQuotaLimits;
   updatedAt: string;
+}
+
+function clampInt(val: unknown, fallback: number, min: number, max: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(num)));
+}
+
+function extractQuotaLimitsFromWeights(
+  raw: Record<string, unknown> | null | undefined
+): ManagedAiQuotaLimits {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_QUOTA_LIMITS };
+  return {
+    freeCreditLimit: clampInt(raw._free_credit_limit, FREE_INTERNAL_CREDIT_LIMIT, 10, 50_000),
+    freeCarouselLimit: clampInt(raw._free_carousel_limit, FREE_CAROUSEL_LIMIT, 1, 50),
+    premiumCreditLimit: clampInt(raw._premium_credit_limit, PREMIUM_INTERNAL_CREDIT_LIMIT, 100, 100_000),
+    windowHours: clampInt(raw._window_hours, 5, 1, 24),
+  };
+}
+
+function stripQuotaLimitMeta(
+  raw: Record<string, unknown> | null | undefined
+): Record<ManagedAiAction, number> {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    carousel_generate: clampInt(src.carousel_generate, DEFAULT_ACTION_WEIGHTS.carousel_generate, 0, 10_000),
+    carousel_refine_slide: clampInt(src.carousel_refine_slide, DEFAULT_ACTION_WEIGHTS.carousel_refine_slide, 0, 10_000),
+    reference_analyze: clampInt(src.reference_analyze, DEFAULT_ACTION_WEIGHTS.reference_analyze, 0, 10_000),
+    autopilot_run: clampInt(src.autopilot_run, DEFAULT_ACTION_WEIGHTS.autopilot_run, 0, 10_000),
+    quick_script: clampInt(src.quick_script, DEFAULT_ACTION_WEIGHTS.quick_script, 0, 10_000),
+  };
 }
 
 export class ManagedAiQuotaExceededError extends Error implements ManagedAiQuotaError {
@@ -173,11 +207,13 @@ function writeLocalQuotaState(state: LocalQuotaState, ownerId?: string): void {
 }
 
 function toUsageStatus(state: LocalQuotaState, nowMs = Date.now()): UserUsageStatus {
-  const expired = !state.windowStartedAt || state.windowStartedAt + QUOTA_WINDOW_MS <= nowMs;
+  const limits = readLocalAdminConfig().quotaLimits ?? DEFAULT_QUOTA_LIMITS;
+  const windowMs = Math.max(1, limits.windowHours) * 60 * 60 * 1000;
+  const expired = !state.windowStartedAt || state.windowStartedAt + windowMs <= nowMs;
   const creditsUsed = expired ? 0 : state.creditsUsed;
   const carouselsUsed = expired ? 0 : state.carouselsUsed;
-  const resetAtMs = expired ? nowMs + QUOTA_WINDOW_MS : (state.windowStartedAt ?? nowMs) + QUOTA_WINDOW_MS;
-  const limit = state.plan === 'premium' ? PREMIUM_INTERNAL_CREDIT_LIMIT : FREE_INTERNAL_CREDIT_LIMIT;
+  const resetAtMs = expired ? nowMs + windowMs : (state.windowStartedAt ?? nowMs) + windowMs;
+  const limit = state.plan === 'premium' ? limits.premiumCreditLimit : limits.freeCreditLimit;
   const usagePct = Math.min(100, Math.max(0, Math.round((creditsUsed / Math.max(1, limit)) * 100)));
 
   return {
@@ -185,7 +221,7 @@ function toUsageStatus(state: LocalQuotaState, nowMs = Date.now()): UserUsageSta
     role: state.role,
     usagePct,
     carouselsUsed,
-    carouselsLimit: state.plan === 'premium' ? null : FREE_CAROUSEL_LIMIT,
+    carouselsLimit: state.plan === 'premium' ? null : limits.freeCarouselLimit,
     resetAt: new Date(resetAtMs).toISOString(),
   };
 }
@@ -199,23 +235,26 @@ export function consumeLocalQuota(options: {
 }): { allowed: true; usage: UserUsageStatus } | { allowed: false; reason: string; usage: UserUsageStatus } {
   const nowMs = options.nowMs ?? Date.now();
   const state = readLocalQuotaState(options.ownerId);
+  const cfg = readLocalAdminConfig();
+  const limits = cfg.quotaLimits ?? DEFAULT_QUOTA_LIMITS;
+  const windowMs = Math.max(1, limits.windowHours) * 60 * 60 * 1000;
 
-  if (!state.windowStartedAt || state.windowStartedAt + QUOTA_WINDOW_MS <= nowMs) {
+  if (!state.windowStartedAt || state.windowStartedAt + windowMs <= nowMs) {
     state.windowStartedAt = nowMs;
     state.creditsUsed = 0;
     state.carouselsUsed = 0;
   }
 
-  const weights = options.weights ?? readLocalAdminConfig().actionWeights ?? DEFAULT_ACTION_WEIGHTS;
+  const weights = options.weights ?? cfg.actionWeights ?? DEFAULT_ACTION_WEIGHTS;
   const cost = Math.max(0, Number(weights[options.action] ?? DEFAULT_ACTION_WEIGHTS[options.action] ?? 10));
-  const creditLimit = state.plan === 'premium' ? PREMIUM_INTERNAL_CREDIT_LIMIT : FREE_INTERNAL_CREDIT_LIMIT;
-  const carouselLimit = state.plan === 'premium' ? null : FREE_CAROUSEL_LIMIT;
+  const creditLimit = state.plan === 'premium' ? limits.premiumCreditLimit : limits.freeCreditLimit;
+  const carouselLimit = state.plan === 'premium' ? null : limits.freeCarouselLimit;
 
   if (carouselLimit !== null && options.isCarouselGenerate && state.carouselsUsed >= carouselLimit) {
     const usage = toUsageStatus(state, nowMs);
     return {
       allowed: false,
-      reason: 'Batas 2 carousel per 5 jam untuk paket Free sudah tercapai.',
+      reason: `Batas ${carouselLimit} carousel per ${limits.windowHours} jam untuk paket Free sudah tercapai.`,
       usage: { ...usage, usagePct: Math.max(usage.usagePct, 100) },
     };
   }
@@ -226,8 +265,8 @@ export function consumeLocalQuota(options: {
       allowed: false,
       reason:
         state.plan === 'premium'
-          ? 'Kuota pemakaian 5 jam sedang penuh. Silakan tunggu hingga reset berikutnya.'
-          : 'Kuota pemakaian 5 jam paket Free sudah penuh. Upgrade ke Premium atau tunggu reset.',
+          ? `Kuota pemakaian ${limits.windowHours} jam sedang penuh. Silakan tunggu hingga reset berikutnya.`
+          : `Kuota pemakaian ${limits.windowHours} jam paket Free sudah penuh. Upgrade ke Premium atau tunggu reset.`,
       usage,
     };
   }
@@ -269,6 +308,7 @@ function readLocalAdminConfig(): LocalAdminConfigState {
       designer: '',
     },
     actionWeights: { ...DEFAULT_ACTION_WEIGHTS },
+    quotaLimits: { ...DEFAULT_QUOTA_LIMITS },
     updatedAt: new Date().toISOString(),
   };
   if (typeof window === 'undefined' || !window.localStorage) return fallback;
@@ -281,6 +321,7 @@ function readLocalAdminConfig(): LocalAdminConfigState {
       ...parsed,
       agentModels: { ...fallback.agentModels, ...(parsed.agentModels || {}) },
       actionWeights: { ...fallback.actionWeights, ...(parsed.actionWeights || {}) },
+      quotaLimits: { ...DEFAULT_QUOTA_LIMITS, ...(parsed.quotaLimits || {}) },
     };
   } catch {
     return fallback;
@@ -521,10 +562,8 @@ export async function fetchAdminManagedAiSettings(): Promise<{
                 scriptwriter: String((s.agent_models as Record<string, unknown>)?.scriptwriter || ''),
                 designer: String((s.agent_models as Record<string, unknown>)?.designer || ''),
               },
-              actionWeights: {
-                ...DEFAULT_ACTION_WEIGHTS,
-                ...((s.action_weights || {}) as Record<ManagedAiAction, number>),
-              },
+              actionWeights: stripQuotaLimitMeta(s.action_weights as Record<string, unknown>),
+              quotaLimits: extractQuotaLimitsFromWeights(s.action_weights as Record<string, unknown>),
               updatedAt: typeof s.updated_at === 'string' ? s.updated_at : undefined,
             },
             users: rawUsers.map((u) => {
@@ -596,12 +635,41 @@ export async function saveAdminManagedAiSettings(input: {
   visionModel: string;
   agentModels: Record<AgentRoleKey, string>;
   actionWeights: Record<ManagedAiAction, number>;
+  quotaLimits?: ManagedAiQuotaLimits;
 }): Promise<{ ok: boolean; cloudSynced: boolean; message: string }> {
+  const normalizedLimits: ManagedAiQuotaLimits = {
+    freeCreditLimit: clampInt(input.quotaLimits?.freeCreditLimit, FREE_INTERNAL_CREDIT_LIMIT, 10, 50_000),
+    freeCarouselLimit: clampInt(input.quotaLimits?.freeCarouselLimit, FREE_CAROUSEL_LIMIT, 1, 50),
+    premiumCreditLimit: clampInt(input.quotaLimits?.premiumCreditLimit, PREMIUM_INTERNAL_CREDIT_LIMIT, 100, 100_000),
+    windowHours: clampInt(input.quotaLimits?.windowHours, 5, 1, 24),
+  };
+
+  // Cache non-secret weights & quota caps locally so client fallback matches Admin settings
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const prevLocal = readLocalAdminConfig();
+    window.localStorage.setItem(
+      LOCAL_ADMIN_CFG_KEY,
+      JSON.stringify({
+        ...prevLocal,
+        actionWeights: input.actionWeights,
+        quotaLimits: normalizedLimits,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  }
+
   if (isSupabaseConfigured()) {
     try {
       const client = getSupabaseClient();
       const adminToken = loadAdminSession()?.token || null;
       if (client) {
+        const weightsPayload = {
+          ...input.actionWeights,
+          _free_credit_limit: normalizedLimits.freeCreditLimit,
+          _free_carousel_limit: normalizedLimits.freeCarouselLimit,
+          _premium_credit_limit: normalizedLimits.premiumCreditLimit,
+          _window_hours: normalizedLimits.windowHours,
+        };
         const { error } = await client.rpc('admin_save_ai_settings', {
           p_admin_token: adminToken,
           p_provider: input.provider,
@@ -610,7 +678,7 @@ export async function saveAdminManagedAiSettings(input: {
           p_default_model: input.defaultModel.trim(),
           p_vision_model: input.visionModel.trim(),
           p_agent_models: input.agentModels,
-          p_action_weights: input.actionWeights,
+          p_action_weights: weightsPayload,
         });
         if (!error) {
           return {
@@ -651,6 +719,7 @@ export async function saveAdminManagedAiSettings(input: {
     visionModel: input.visionModel.trim() || prev.visionModel,
     agentModels: input.agentModels,
     actionWeights: input.actionWeights,
+    quotaLimits: normalizedLimits,
     updatedAt: new Date().toISOString(),
   };
 

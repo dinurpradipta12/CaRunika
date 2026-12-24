@@ -89,12 +89,14 @@ export function TopBar({
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [fileBoxOpen, setFileBoxOpen] = useState(false);
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => isAdminAuthenticated());
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updatingApp, setUpdatingApp] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const fileBoxWrapRef = useRef<HTMLDivElement | null>(null);
   const brandWrapRef = useRef<HTMLDivElement | null>(null);
   const accountWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -125,10 +127,13 @@ export function TopBar({
   }, []);
 
   useEffect(() => {
-    if (!menuOpen && !brandMenuOpen && !accountMenuOpen) return;
+    if (!menuOpen && !fileBoxOpen && !brandMenuOpen && !accountMenuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
+      }
+      if (fileBoxWrapRef.current && !fileBoxWrapRef.current.contains(e.target as Node)) {
+        setFileBoxOpen(false);
       }
       if (brandWrapRef.current && !brandWrapRef.current.contains(e.target as Node)) {
         setBrandMenuOpen(false);
@@ -140,6 +145,7 @@ export function TopBar({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenuOpen(false);
+        setFileBoxOpen(false);
         setBrandMenuOpen(false);
         setAccountMenuOpen(false);
       }
@@ -150,7 +156,7 @@ export function TopBar({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [menuOpen, brandMenuOpen, accountMenuOpen]);
+  }, [menuOpen, fileBoxOpen, brandMenuOpen, accountMenuOpen]);
 
   const handleCopyPrompt = async (fmt: PromptOutputFormat) => {
     const prompt = buildInteractivePromptText(fmt, 'id');
@@ -172,19 +178,24 @@ export function TopBar({
     );
 
   const navItems: Array<{ to: string; label: string; end?: boolean; title?: string; isAdminLink?: boolean }> = [
-    { to: '/', label: 'Studio', end: true, title: 'Carousel Studio (AI + Shadow DOM)' },
-    { to: '/create', label: 'Create', title: 'Chat Assistant & Script Hub' },
-    { to: '/assets', label: 'Assets', title: 'Asset Vault Lokal' },
-    { to: '/autopilot', label: 'Auto Pilot', title: 'AI Auto Pilot Multi-Agent' },
-    { to: '/decks', label: 'Decks' },
-    { to: '/pipeline', label: 'Pipeline' },
-    { to: '/reels', label: 'Reels' },
-    { to: '/ideation', label: 'Ideation' },
-    { to: '/bio-library', label: 'Bio', title: 'Arsip Analisa Bio' },
-    { to: '/analytics', label: 'Analytics' },
-    { to: '/style', label: 'Style', title: 'Templates & Fonts' },
+    { to: '/', label: 'Carousel Studio', end: true, title: 'Carousel Studio (AI + Shadow DOM)' },
+    { to: '/autopilot', label: 'Carousel Agent', title: 'Carousel Agent Multi-Agent' },
+    { to: '/create', label: 'Cozel Assistant', title: 'Cozel Assistant & Script Hub' },
+    { to: '/pipeline', label: 'Pipeline', title: 'Content Pipeline & Approval' },
+    { to: '/assets', label: 'Your Asset', title: 'Your Asset Vault Lokal' },
     ...(isAdmin ? [{ to: '/admin', label: 'Admin', isAdminLink: true }] : []),
   ];
+
+  const fileBoxItems = [
+    { to: '/decks', label: 'Decks', icon: Layers },
+    { to: '/reels', label: 'Reels', icon: Film },
+    { to: '/ideation', label: 'Ideation', icon: GitBranch },
+    { to: '/bio-library', label: 'Bio', icon: Sparkles },
+    { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+    { to: '/presets', label: 'Presets', icon: Palette },
+  ];
+
+  const isFileBoxActive = fileBoxItems.some((item) => location.pathname.startsWith(item.to));
 
   return (
     <>
@@ -337,39 +348,120 @@ export function TopBar({
           ) : null}
         </div>
 
-        {/* Center: Primary Pill Navigation (desktop only — mobile uses hidden left sidebar) */}
+        {/* Center: Primary Pill Navigation + File Box Dropdown (desktop only — mobile uses hidden left sidebar) */}
         {!isGuestMode ? (
           <nav
             aria-label="Primary"
-            className="hidden lg:flex items-center justify-center"
+            className="hidden lg:flex items-center justify-center gap-1.5"
           >
-            <SlidingPillTrack
-              activeKey={location.pathname}
-              className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1"
-              pillClassName="rounded-full bg-[var(--accent-color)] shadow-xs"
-            >
-              {navItems.map((item) => {
-                const active = item.end
-                  ? location.pathname === item.to
-                  : location.pathname.startsWith(item.to);
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    data-pill-active={active ? 'true' : undefined}
-                    aria-label={item.title || item.label}
-                    title={item.title}
-                    className={navLinkClass}
+            <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-1">
+              <SlidingPillTrack
+                activeKey={location.pathname}
+                className="inline-flex items-center gap-0.5"
+                pillClassName="rounded-full bg-[var(--accent-color)] shadow-xs"
+              >
+                {navItems
+                  .filter((item) => !item.isAdminLink)
+                  .map((item) => {
+                    const active = item.end
+                      ? location.pathname === item.to
+                      : location.pathname.startsWith(item.to);
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.end}
+                        data-pill-active={active ? 'true' : undefined}
+                        aria-label={item.title || item.label}
+                        title={item.title}
+                        className={navLinkClass}
+                      >
+                        <span className="relative z-10 inline-flex items-center gap-1">
+                          <span>{item.label}</span>
+                        </span>
+                      </NavLink>
+                    );
+                  })}
+              </SlidingPillTrack>
+
+              {/* File Box Dropdown */}
+              <div ref={fileBoxWrapRef} className="relative">
+                <button
+                  type="button"
+                  aria-expanded={fileBoxOpen}
+                  aria-haspopup="menu"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setBrandMenuOpen(false);
+                    setAccountMenuOpen(false);
+                    setFileBoxOpen((v) => !v);
+                  }}
+                  className={cn(
+                    'relative inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition-colors duration-200 cs-focus whitespace-nowrap cursor-pointer',
+                    isFileBoxActive
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
+                  )}
+                >
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                  <span>File Box</span>
+                  <ChevronDown
+                    className={cn(
+                      'h-3 w-3 shrink-0 transition-transform duration-150',
+                      fileBoxOpen && 'rotate-180'
+                    )}
+                  />
+                </button>
+
+                {fileBoxOpen ? (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-40 mt-2 w-48 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1.5 shadow-xl"
                   >
-                    <span className="relative z-10 inline-flex items-center gap-1">
-                      {item.isAdminLink ? <ShieldCheck className="h-3.5 w-3.5" /> : null}
-                      <span>{item.label}</span>
-                    </span>
-                  </NavLink>
-                );
-              })}
-            </SlidingPillTrack>
+                    <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      File Box
+                    </p>
+                    {fileBoxItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = location.pathname.startsWith(item.to);
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          role="menuitem"
+                          onClick={() => setFileBoxOpen(false)}
+                          className={cn(
+                            'flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs transition-colors',
+                            active
+                              ? 'bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
+                              : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)]'
+                          )}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span>{item.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
+              {isAdmin ? (
+                <NavLink
+                  to="/admin"
+                  aria-label="Admin"
+                  className={cn(
+                    'relative inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition-colors duration-200 cs-focus whitespace-nowrap',
+                    location.pathname.startsWith('/admin')
+                      ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
+                  )}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>Admin</span>
+                </NavLink>
+              ) : null}
+            </div>
           </nav>
         ) : null}
 
@@ -749,43 +841,67 @@ export function TopBar({
             </div>
 
             {/* Navigation Links */}
-            <div className="space-y-1">
-              <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Menu Workspace
-              </p>
-              {[
-                { to: '/', label: 'Carousel Studio', icon: Sparkles, end: true },
-                { to: '/create', label: 'Chat Assistant', icon: MessageSquare },
-                { to: '/decks', label: 'Decks Library', icon: Layers },
-                { to: '/pipeline', label: 'Pipeline & Content Plan', icon: Kanban },
-                { to: '/reels', label: 'Reels Studio', icon: Film },
-                { to: '/assets', label: 'Asset Vault', icon: FolderOpen },
-                { to: '/autopilot', label: 'AI Auto Pilot', icon: Bot },
-                { to: '/ideation', label: 'Ideation Library', icon: GitBranch },
-                { to: '/analytics', label: 'Analytics', icon: BarChart3 },
-                { to: '/style', label: 'Templates & Fonts', icon: Palette },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    onClick={() => setMobileSidebarOpen(false)}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors',
-                        isActive
-                          ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)]'
-                      )
-                    }
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </NavLink>
-                );
-              })}
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Menu Utama
+                </p>
+                {[
+                  { to: '/', label: 'Carousel Studio', icon: Sparkles, end: true },
+                  { to: '/autopilot', label: 'Carousel Agent', icon: Bot },
+                  { to: '/create', label: 'Cozel Assistant', icon: MessageSquare },
+                  { to: '/pipeline', label: 'Pipeline', icon: Kanban },
+                  { to: '/assets', label: 'Your Asset', icon: FolderOpen },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      onClick={() => setMobileSidebarOpen(false)}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors',
+                          isActive
+                            ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)]'
+                        )
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1">
+                <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  File Box
+                </p>
+                {fileBoxItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMobileSidebarOpen(false)}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors',
+                          isActive
+                            ? 'bg-[var(--accent-color)] text-[var(--accent-foreground)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)]'
+                        )
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

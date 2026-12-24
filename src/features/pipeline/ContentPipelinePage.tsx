@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   Clapperboard,
   Copy,
+  Download,
   ExternalLink,
   FileDown,
   Kanban,
+  Layers,
   Link2,
   Loader2,
   MessageSquare,
@@ -25,8 +27,17 @@ import {
   ContentPhasingTimelineBoard,
   type PhasingItemContentDetail,
 } from '@/features/ideation/ContentPhasingTimelineBoard';
+import { ShadowSlideCanvas } from '@/features/carousel-studio/components/ShadowSlideCanvas';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
+import { listVaultItems } from '@/services/assets/assetVaultService';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
+import { db } from '@/services/storage/db';
+import {
+  convertStudioDeckToProject,
+  listStudioDecks,
+  saveStudioDeck,
+} from '@/services/studio/carouselStudioEngine';
+import { exportAllStudioSlidesZip } from '@/services/studio/studioExporter';
 import {
   buildContentScriptPdfInputFromPlainText,
   buildContentScriptPdfInputFromProject,
@@ -59,10 +70,13 @@ import {
   type PlannedContentItem,
 } from '@/services/pipeline/contentPlanService';
 import { listVideoScripts, saveVideoScript } from '@/services/video/videoScriptStorage';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
+import type { AssetVaultItem } from '@/types/assetVault';
+import type { StudioDeck } from '@/types/carouselStudio';
 import type {
   ContentPhasingTimelinePlan,
   PhasingStrategyId,
@@ -80,7 +94,7 @@ import { classifyDeckChannel } from '@/utils/socialTextFormatter';
 import { formatRelativeDate } from '@/utils/time';
 
 interface UnifiedPipelineItem {
-  kind: 'project' | 'video';
+  kind: 'project' | 'video' | 'studio';
   id: string;
   title: string;
   subtitle: string;
@@ -92,6 +106,7 @@ interface UnifiedPipelineItem {
   updatedAt: string;
   project?: Project;
   video?: VideoScriptRecord;
+  studioDeck?: StudioDeck;
   reviewLink?: ClientReviewLinkRecord;
   unresolvedComments: number;
 }
@@ -101,6 +116,7 @@ export default function ContentPipelinePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const projects = useProjectsStore((s) => s.projects);
   const updateProjectPipeline = useProjectsStore((s) => s.updateProjectPipeline);
+  const authUid = useAuthStore((s) => s.user?.uid || '');
   const brands = useBrandsStore((s) => s.brands);
   const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   const isFreeRestricted = useMonetizationStore((s) => s.isFreeRestricted());
@@ -117,6 +133,11 @@ export default function ContentPipelinePage() {
   const [search, setSearch] = useState('');
 
   const [videoScripts, setVideoScripts] = useState<VideoScriptRecord[]>([]);
+  const [studioDecks, setStudioDecks] = useState<StudioDeck[]>([]);
+  const [vaultItems, setVaultItems] = useState<AssetVaultItem[]>([]);
+  const [customFontCss, setCustomFontCss] = useState('');
+  const [exportingStudioId, setExportingStudioId] = useState<string | null>(null);
+  const [openingComplexId, setOpeningComplexId] = useState<string | null>(null);
   const [plannedItems, setPlannedItems] = useState<PlannedContentItem[]>([]);
   const [savedPhasingPlan, setSavedPhasingPlan] = useState<ContentPhasingTimelinePlan | null>(null);
   const [reviewBundles, setReviewBundles] = useState<
@@ -141,11 +162,44 @@ export default function ContentPipelinePage() {
       setSavedPhasingPlan(null);
     }
 
-    const [scripts, reviews, syncedPlanItems] = await Promise.all([
-      listVideoScripts(scopeBrandId),
-      listOwnerReviewLinks(scopeBrandId),
-      syncPlannedContentItemsFromCloud(scopeBrandId),
-    ]);
+    // Hydrate local Studio / Carousel Agent decks, Vault assets, and custom fonts first
+    // so slow or failing cloud requests can never hide generated cards from Pipeline.
+    try {
+      const [decks, vault, fonts] = await Promise.all([
+        listStudioDecks(),
+        listVaultItems(),
+        db.fonts.toArray(),
+      ]);
+      setStudioDecks(decks);
+      setVaultItems(vault);
+      const fontBlocks: string[] = [];
+      for (const f of fonts) {
+        if (!f.dataUrl) continue;
+        const fmt = f.format === 'woff2' ? 'woff2' : f.format === 'otf' ? 'opentype' : 'truetype';
+        fontBlocks.push(
+          `@font-face { font-family: '${f.family}'; src: url('${f.dataUrl}') format('${fmt}'); font-weight: 100 900; font-display: swap; }`
+        );
+      }
+      setCustomFontCss(fontBlocks.join('\n'));
+    } catch {
+      // Keep previously loaded local decks intact on transient IndexedDB error
+    }
+
+    let scripts: VideoScriptRecord[] = [];
+    let reviews: Array<{ link: ClientReviewLinkRecord; comments: ClientReviewCommentRecord[] }> = [];
+    let syncedPlanItems: PlannedContentItem[] = localPlanItems;
+    try {
+      const settled = await Promise.allSettled([
+        listVideoScripts(scopeBrandId),
+        listOwnerReviewLinks(scopeBrandId),
+        syncPlannedContentItemsFromCloud(scopeBrandId),
+      ]);
+      if (settled[0].status === 'fulfilled') scripts = settled[0].value;
+      if (settled[1].status === 'fulfilled') reviews = settled[1].value;
+      if (settled[2].status === 'fulfilled') syncedPlanItems = settled[2].value;
+    } catch {
+      // Ignore network/cloud errors; local items remain visible
+    }
     setVideoScripts(scripts);
     setReviewBundles(reviews);
     setPlannedItems(syncedPlanItems);
@@ -178,7 +232,7 @@ export default function ContentPipelinePage() {
   useEffect(() => {
     void loadPipelineExtras();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects.length, activeBrandId]);
+  }, [projects.length, activeBrandId, authUid]);
 
   useEffect(() => {
     const t = searchParams.get('tab');
@@ -204,8 +258,14 @@ export default function ContentPipelinePage() {
     const list: UnifiedPipelineItem[] = [];
 
     if (typeFilter !== 'video') {
+      const linkedProjectIds = new Set(
+        studioDecks
+          .map((d) => d.linkedProjectId)
+          .filter((id): id is string => Boolean(id))
+      );
       for (const p of projects) {
         if (p.status === 'archived') continue;
+        if (linkedProjectIds.has(p.id)) continue;
         if (!matchesActiveBrandScope(p.brandId, activeBrandId)) continue;
         if (q && !p.title.toLowerCase().includes(q)) continue;
 
@@ -229,6 +289,22 @@ export default function ContentPipelinePage() {
           project: p,
           reviewLink: revBundle?.link,
           unresolvedComments: unresolved,
+        });
+      }
+
+      for (const d of studioDecks) {
+        if (q && !d.title.toLowerCase().includes(q) && !d.topic.toLowerCase().includes(q)) continue;
+        list.push({
+          kind: 'studio',
+          id: d.id,
+          title: d.title,
+          subtitle: `${d.slides.length} slide • ${d.aspectRatio}${d.scheduledDayLabel ? ` • ${d.scheduledDayLabel}` : ''}`,
+          channelBadge: d.source === 'carousel-agent' ? 'Carousel Agent' : 'Carousel Studio',
+          stage: d.pipelineStage || 'drafting',
+          scheduledDate: d.scheduledDate,
+          updatedAt: d.updatedAt,
+          studioDeck: d,
+          unresolvedComments: 0,
         });
       }
     }
@@ -256,7 +332,7 @@ export default function ContentPipelinePage() {
     }
 
     return list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [projects, videoScripts, typeFilter, activeBrandId, search, reviewByProjectId]);
+  }, [projects, studioDecks, videoScripts, typeFilter, activeBrandId, search, reviewByProjectId]);
 
   const handleMoveStage = async (item: UnifiedPipelineItem, nextStage: PipelineStage) => {
     if (item.kind === 'project' && item.project) {
@@ -264,6 +340,17 @@ export default function ContentPipelinePage() {
     } else if (item.kind === 'video' && item.video) {
       const saved = await saveVideoScript({ ...item.video, pipelineStage: nextStage });
       setVideoScripts((prev) => prev.map((x) => (x.id === saved.id ? saved : x)));
+    } else if (item.kind === 'studio' && item.studioDeck) {
+      const updated: StudioDeck = {
+        ...item.studioDeck,
+        pipelineStage: nextStage,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveStudioDeck(updated);
+      setStudioDecks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      if (item.studioDeck.linkedProjectId) {
+        await updateProjectPipeline(item.studioDeck.linkedProjectId, { pipelineStage: nextStage });
+      }
     }
     const label = PIPELINE_STAGES.find((s) => s.id === nextStage)?.label || nextStage;
     pushToast({ title: `Dipindah ke ${label}`, description: item.title, variant: 'success' });
@@ -286,10 +373,29 @@ export default function ContentPipelinePage() {
         pipelineStage: nextStage,
       });
       setVideoScripts((prev) => prev.map((x) => (x.id === saved.id ? saved : x)));
+    } else if (item.kind === 'studio' && item.studioDeck) {
+      const updated: StudioDeck = {
+        ...item.studioDeck,
+        scheduledDate: dateStr || undefined,
+        pipelineStage: nextStage,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveStudioDeck(updated);
+      setStudioDecks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      if (item.studioDeck.linkedProjectId) {
+        await updateProjectPipeline(item.studioDeck.linkedProjectId, {
+          scheduledDate: dateStr || undefined,
+          pipelineStage: nextStage,
+        });
+      }
     }
   };
 
   const handleOpenItem = (item: UnifiedPipelineItem) => {
+    if (item.kind === 'studio' && item.studioDeck) {
+      navigate(`/studio?deckId=${encodeURIComponent(item.studioDeck.id)}`);
+      return;
+    }
     if (item.kind === 'video') {
       navigate(`/reels?script=${item.id}`);
       return;
@@ -297,6 +403,53 @@ export default function ContentPipelinePage() {
     if (item.project) {
       const ch = classifyDeckChannel(item.project.platform);
       navigate(ch === 'carousel' ? `/deck/${item.project.id}` : `/text-editor/${item.project.id}`);
+    }
+  };
+
+  const handleOpenInComplexEditor = async (deck: StudioDeck) => {
+    setOpeningComplexId(deck.id);
+    try {
+      if (deck.linkedProjectId) {
+        const existing = await useProjectsStore.getState().getProjectById(deck.linkedProjectId);
+        if (existing) {
+          navigate(`/deck/${existing.id}`);
+          return;
+        }
+      }
+      const proj = await convertStudioDeckToProject(deck, vaultItems, activeBrand);
+      await useProjectsStore.getState().saveProject(proj);
+      const linkedDeck: StudioDeck = {
+        ...deck,
+        linkedProjectId: proj.id,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveStudioDeck(linkedDeck);
+      setStudioDecks((prev) => prev.map((x) => (x.id === linkedDeck.id ? linkedDeck : x)));
+      navigate(`/deck/${proj.id}`);
+    } catch (err) {
+      pushToast({
+        title: 'Gagal membuka Editor Kompleks',
+        description: err instanceof Error ? err.message : 'Coba ulangi beberapa saat lagi.',
+        variant: 'error',
+      });
+    } finally {
+      setOpeningComplexId(null);
+    }
+  };
+
+  const handleDownloadStudioZip = async (deck: StudioDeck) => {
+    setExportingStudioId(deck.id);
+    try {
+      await exportAllStudioSlidesZip(deck, { customFontCss, vaultItems });
+      pushToast({ title: 'Carousel ZIP berhasil diunduh', description: deck.title, variant: 'success' });
+    } catch (err) {
+      pushToast({
+        title: 'Gagal mengunduh ZIP',
+        description: err instanceof Error ? err.message : 'Coba ulangi beberapa saat lagi.',
+        variant: 'error',
+      });
+    } finally {
+      setExportingStudioId(null);
     }
   };
 
@@ -343,6 +496,27 @@ export default function ContentPipelinePage() {
           scheduledDate: item.scheduledDate || linkedPlan?.scheduledDate || '',
           status: item.stage,
           previewUrl,
+          notes: slideScript,
+          brandId: item.brandId,
+          updatedAt: item.updatedAt,
+        });
+      } else if (item.kind === 'studio' && item.studioDeck) {
+        const slideScript = item.studioDeck.slides
+          .map((s, idx) => {
+            const parts = [s.headline?.trim(), s.body?.trim()].filter(Boolean);
+            return parts.length > 0 ? `Slide ${idx + 1}: ${parts.join(' — ')}` : '';
+          })
+          .filter(Boolean)
+          .join('\n');
+        rows.push({
+          id: item.id,
+          sourceKind: 'project',
+          title: item.title,
+          pillar: item.channelBadge,
+          format: item.channelBadge,
+          scheduledDate: item.scheduledDate || '',
+          status: item.stage,
+          previewUrl: '',
           notes: slideScript,
           brandId: item.brandId,
           updatedAt: item.updatedAt,
@@ -467,10 +641,10 @@ export default function ContentPipelinePage() {
   const handleSavedPhasingCreateScript = (item: ScheduledContentItem) => {
     const matched = plannedItems.find((p) => p.phasingItemId === item.id || p.id === item.id);
     if (matched) {
-      navigate(`/?planId=${encodeURIComponent(matched.id)}`);
+      navigate(`/create?planId=${encodeURIComponent(matched.id)}`);
       return;
     }
-    navigate('/?mode=ideation');
+    navigate('/create?mode=ideation');
   };
 
   const resolvePhasingItemDetail = (item: ScheduledContentItem): PhasingItemContentDetail | null => {
@@ -754,6 +928,26 @@ export default function ContentPipelinePage() {
                         key={`${item.kind}-${item.id}`}
                         className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 shadow-2xs space-y-2"
                       >
+                        {item.kind === 'studio' && item.studioDeck?.slides[0] ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenItem(item)}
+                            title={`Edit ${item.title} di Carousel Studio`}
+                            className={`relative block w-full overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--canvas-stage-bg)] text-left cursor-pointer ${
+                              item.studioDeck.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'
+                            }`}
+                          >
+                            <ShadowSlideCanvas
+                              deck={item.studioDeck}
+                              slide={item.studioDeck.slides[0]}
+                              vaultItems={vaultItems}
+                              customFontCss={customFontCss}
+                              interactive={false}
+                              compact
+                            />
+                          </button>
+                        ) : null}
+
                         <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
@@ -820,37 +1014,78 @@ export default function ContentPipelinePage() {
                           </select>
                         </div>
 
-                        <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                          {item.kind === 'project' && item.project ? (
+                        {item.kind === 'studio' && item.studioDeck ? (
+                          <div className="space-y-1.5 pt-0.5">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenItem(item)}
+                                className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-1 text-[10.5px] font-semibold text-[var(--text-primary)] hover:opacity-90 cursor-pointer"
+                              >
+                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                Edit Studio
+                              </button>
+                              <button
+                                type="button"
+                                disabled={openingComplexId === item.studioDeck.id}
+                                onClick={() => void handleOpenInComplexEditor(item.studioDeck!)}
+                                className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[10.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cursor-pointer"
+                              >
+                                {openingComplexId === item.studioDeck.id ? (
+                                  <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" />
+                                ) : (
+                                  <Layers className="h-2.5 w-2.5 shrink-0" />
+                                )}
+                                Editor Kompleks
+                              </button>
+                            </div>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (
-                                  !useMonetizationStore
-                                    .getState()
-                                    .guardProFeature('client_review_preview')
-                                ) {
-                                  return;
-                                }
-                                setShareProject(item.project!);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cursor-pointer"
+                              disabled={exportingStudioId === item.studioDeck.id}
+                              onClick={() => void handleDownloadStudioZip(item.studioDeck!)}
+                              className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 cursor-pointer"
                             >
-                              <Link2 className="h-3 w-3" />
-                              Link Review
+                              {exportingStudioId === item.studioDeck.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Download className="h-3 w-3" />
+                              )}
+                              Download ZIP
                             </button>
-                          ) : (
-                            <span />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenItem(item)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-1 text-[10.5px] font-semibold text-[var(--text-primary)] hover:opacity-90 cursor-pointer"
-                          >
-                            Buka
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </button>
-                        </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                            {item.kind === 'project' && item.project ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    !useMonetizationStore
+                                      .getState()
+                                      .guardProFeature('client_review_preview')
+                                  ) {
+                                    return;
+                                  }
+                                  setShareProject(item.project!);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2 py-1 text-[10.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cursor-pointer"
+                              >
+                                <Link2 className="h-3 w-3" />
+                                Link Review
+                              </button>
+                            ) : (
+                              <span />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenItem(item)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2 py-1 text-[10.5px] font-semibold text-[var(--text-primary)] hover:opacity-90 cursor-pointer"
+                            >
+                              Buka
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        )}
                       </article>
                     ))}
                   </div>
@@ -928,7 +1163,7 @@ export default function ContentPipelinePage() {
                 plan={savedPhasingPlan}
                 hideExportToPlan
                 resolveItemDetail={resolvePhasingItemDetail}
-                onGoToIdeation={() => navigate('/?mode=ideation')}
+                onGoToIdeation={() => navigate('/create?mode=ideation')}
                 onChangeMonth={handleSavedPhasingChangeMonth}
                 onChangeStrategy={handleSavedPhasingChangeStrategy}
                 onMoveItemDate={handleSavedPhasingMoveItemDate}
@@ -1120,7 +1355,7 @@ export default function ContentPipelinePage() {
                                 ) : null}
                                 <button
                                   type="button"
-                                  onClick={() => navigate(`/?planId=${encodeURIComponent(row.id)}`)}
+                                  onClick={() => navigate(`/create?planId=${encodeURIComponent(row.id)}`)}
                                   className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-color)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--accent-foreground)] hover:opacity-90 cursor-pointer"
                                 >
                                   <Sparkles className="h-3 w-3" />

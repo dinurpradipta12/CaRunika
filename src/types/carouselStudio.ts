@@ -1,3 +1,5 @@
+import type { PipelineStage } from '@/types/pipeline';
+
 export type StudioAspectRatio = '4:5' | '1:1';
 
 export type StudioPresetId =
@@ -87,6 +89,11 @@ export interface StudioDeck {
   watermark?: DeckWatermarkConfig | null;
   slides: StudioSlide[];
   caption: string;
+  source?: 'studio' | 'carousel-agent';
+  pipelineStage?: PipelineStage;
+  scheduledDate?: string;
+  scheduledDayLabel?: string;
+  linkedProjectId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

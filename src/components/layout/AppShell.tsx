@@ -66,7 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [navigate]);
 
-  const isCreateHubRoute = location.pathname === '/';
+  const isCreateHubRoute = location.pathname === '/create';
   const [mobileViewportStyle, setMobileViewportStyle] = useState<CSSProperties | undefined>(undefined);
 
   // Keep mobile chat header & composer pinned inside the visible area when iOS Safari keyboard opens

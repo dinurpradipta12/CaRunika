@@ -40,7 +40,10 @@ import type {
 import type { AutoPilotRunRecord } from '@/types/autopilot';
 import type { StudioDeck } from '@/types/carouselStudio';
 
+import type { CreateScript } from '@/services/studio/createScripts';
+
 export interface StoredChatMessage {
+  scriptId?: string;
   id: string;
   role: 'user' | 'assistant';
   kind?: 'chat' | 'prompt';
@@ -120,6 +123,7 @@ export class CarouselStudioDB extends Dexie {
   assetVaultItems!: Table<AssetVaultItem, string>;
   assetVaultFolders!: Table<AssetVaultFolder, string>;
   assetVaultHandles!: Table<AssetVaultDirHandleRecord, string>;
+  createScripts!: Table<CreateScript, string>;
   studioDecks!: Table<StudioDeck, string>;
   autopilotRuns!: Table<AutoPilotRunRecord, string>;
 
@@ -267,6 +271,7 @@ export class CarouselStudioDB extends Dexie {
       studioDecks: 'id, ownerId, workspaceId, updatedAt, createdAt',
       autopilotRuns: 'id, ownerId, workspaceId, status, updatedAt, createdAt',
     });
+    this.version(9).stores({createScripts: 'id, scope, updatedAt'});
   }
 }
 
@@ -296,6 +301,7 @@ export async function clearAllLocalData(): Promise<void> {
       db.assetVaultItems,
       db.assetVaultFolders,
       db.assetVaultHandles,
+      db.createScripts,
       db.studioDecks,
       db.autopilotRuns,
     ],
@@ -321,6 +327,7 @@ export async function clearAllLocalData(): Promise<void> {
         db.assetVaultItems.clear(),
         db.assetVaultFolders.clear(),
         db.assetVaultHandles.clear(),
+        db.createScripts.clear(),
         db.studioDecks.clear(),
         db.autopilotRuns.clear(),
       ]);
