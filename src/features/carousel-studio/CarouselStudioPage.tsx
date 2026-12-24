@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlignCenter,
@@ -134,6 +134,10 @@ const HERO_PHRASES: Array<{
 ];
 
 type TimeOfDayPeriod = 'morning' | 'noon' | 'afternoon' | 'night';
+
+const NIGHT_HOME_THEME_VARS: CSSProperties & Record<string, string> = {
+  '--app-background': '#0b1224',
+};
 
 const TIME_HEADER_BY_PERIOD: Record<TimeOfDayPeriod, { greeting: string; imageSrc: string }> = {
   morning: { greeting: 'Selamat pagi', imageSrc: '/headers/sky-morning.jpg' },
@@ -290,6 +294,7 @@ export default function CarouselStudioPage() {
     () => getSkyAtmosphere(effectiveTimeHeader.period, isDarkTheme),
     [effectiveTimeHeader.period, isDarkTheme]
   );
+  const isNightLightBackdrop = view === 'home' && effectiveTimeHeader.period === 'night' && !isDarkTheme;
   const [decks, setDecks] = useState<StudioDeck[]>([]);
   const [activeDeck, setActiveDeck] = useState<StudioDeck | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
@@ -1027,7 +1032,10 @@ export default function CarouselStudioPage() {
   const activePhotoCount = selectedPhotoIds.length || imageVaultItems.length;
 
   return (
-    <div className="flex min-h-[calc(100dvh-56px)] flex-col bg-[var(--app-background)] text-[var(--text-primary)]">
+    <div
+      className="flex min-h-[calc(100dvh-56px)] flex-col bg-[var(--app-background)] text-[var(--text-primary)]"
+      style={isNightLightBackdrop ? NIGHT_HOME_THEME_VARS : undefined}
+    >
       {/* Shared Hidden Inputs */}
       <input ref={fontInputRef} type="file" accept=".ttf,.otf,.woff2" className="hidden" onChange={(e) => void handleUploadCustomFont(e)} />
       <input ref={watermarkInputRef} type="file" accept="image/png,image/webp,image/svg+xml" className="hidden" onChange={(e) => void handleUploadWatermark(e)} />
@@ -1606,10 +1614,20 @@ export default function CarouselStudioPage() {
           {/* Saved Decks Grid (5 columns on desktop) */}
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h2
+                className={cn(
+                  'text-sm font-semibold',
+                  isNightLightBackdrop ? 'text-white' : 'text-[var(--text-primary)]'
+                )}
+              >
                 Carousel Tersimpan ({decks.length})
               </h2>
-              <span className="text-xs text-[var(--text-muted)]">
+              <span
+                className={cn(
+                  'text-xs',
+                  isNightLightBackdrop ? 'text-white/70' : 'text-[var(--text-muted)]'
+                )}
+              >
                 Klik untuk melanjutkan edit
               </span>
             </div>
