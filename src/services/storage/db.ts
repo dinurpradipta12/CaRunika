@@ -32,6 +32,13 @@ import type { ContentPhasingTimelinePlan } from '@/types/phasing';
 import type { ClientReviewCommentRecord, ClientReviewLinkRecord } from '@/types/pipeline';
 import type { VideoScriptRecord } from '@/types/videoScript';
 import type { LocalDraftState } from '@/services/ai/agentSkills';
+import type {
+  AssetVaultDirHandleRecord,
+  AssetVaultFolder,
+  AssetVaultItem,
+} from '@/types/assetVault';
+import type { AutoPilotRunRecord } from '@/types/autopilot';
+import type { StudioDeck } from '@/types/carouselStudio';
 
 export interface StoredChatMessage {
   id: string;
@@ -110,6 +117,11 @@ export class CarouselStudioDB extends Dexie {
   clientReviewLinks!: Table<ClientReviewLinkRecord, string>;
   clientReviewComments!: Table<ClientReviewCommentRecord, string>;
   videoScripts!: Table<VideoScriptRecord, string>;
+  assetVaultItems!: Table<AssetVaultItem, string>;
+  assetVaultFolders!: Table<AssetVaultFolder, string>;
+  assetVaultHandles!: Table<AssetVaultDirHandleRecord, string>;
+  studioDecks!: Table<StudioDeck, string>;
+  autopilotRuns!: Table<AutoPilotRunRecord, string>;
 
   constructor() {
     super('carousel_studio_v2');
@@ -230,6 +242,31 @@ export class CarouselStudioDB extends Dexie {
       clientReviewComments: 'id, reviewLinkId, slideIndex, isResolved, createdAt',
       videoScripts: 'id, ownerId, brandId, platform, pipelineStage, updatedAt, createdAt, syncStatus',
     });
+    this.version(8).stores({
+      projects: 'id, ownerId, title, brandId, status, pipelineStage, updatedAt, createdAt, syncStatus',
+      projectVersions: 'id, projectId, versionNumber, createdAt',
+      brands: 'id, name, updatedAt',
+      templates: 'id, category, name, isBuiltIn',
+      fonts: 'id, family, format, createdAt',
+      assets: 'id, projectId, type, createdAt',
+      referenceImages: 'id, projectId, createdAt',
+      contentLibrary: 'id, category, title, updatedAt',
+      exportHistory: 'id, projectId, format, createdAt',
+      syncMetadata: 'id, entityType, entityId, syncStatus',
+      syncConflicts: 'id, entityId, detectedAt',
+      preferences: 'key',
+      chatSessions: 'id, ownerId, brandId, updatedAt, expiresAt, syncStatus',
+      ideationBoards: 'id, ownerId, brandId, title, status, updatedAt, createdAt, syncStatus',
+      analyticsAudits: 'id, ownerId, brandId, kind, platform, updatedAt, createdAt, syncStatus',
+      clientReviewLinks: 'id, ownerId, brandId, projectId, shareToken, reviewStatus, updatedAt',
+      clientReviewComments: 'id, reviewLinkId, slideIndex, isResolved, createdAt',
+      videoScripts: 'id, ownerId, brandId, platform, pipelineStage, updatedAt, createdAt, syncStatus',
+      assetVaultItems: 'id, ownerId, workspaceId, folderName, kind, selected, sourceRelativePath, createdAt',
+      assetVaultFolders: 'id, ownerId, workspaceId, name, createdAt',
+      assetVaultHandles: 'id, ownerId, workspaceId, lastSyncedAt',
+      studioDecks: 'id, ownerId, workspaceId, updatedAt, createdAt',
+      autopilotRuns: 'id, ownerId, workspaceId, status, updatedAt, createdAt',
+    });
   }
 }
 
@@ -256,6 +293,11 @@ export async function clearAllLocalData(): Promise<void> {
       db.clientReviewLinks,
       db.clientReviewComments,
       db.videoScripts,
+      db.assetVaultItems,
+      db.assetVaultFolders,
+      db.assetVaultHandles,
+      db.studioDecks,
+      db.autopilotRuns,
     ],
     async () => {
       await Promise.all([
@@ -276,6 +318,11 @@ export async function clearAllLocalData(): Promise<void> {
         db.clientReviewLinks.clear(),
         db.clientReviewComments.clear(),
         db.videoScripts.clear(),
+        db.assetVaultItems.clear(),
+        db.assetVaultFolders.clear(),
+        db.assetVaultHandles.clear(),
+        db.studioDecks.clear(),
+        db.autopilotRuns.clear(),
       ]);
     }
   );

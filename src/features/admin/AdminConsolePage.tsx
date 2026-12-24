@@ -33,6 +33,7 @@ import { Button } from '@/components/common/Button';
 import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import { AdminPanel } from '@/components/settings/AdminPanel';
 import { AdminDashboardCharts } from '@/features/admin/AdminDashboardCharts';
+import { AdminManagedAiTab } from '@/features/admin/AdminManagedAiTab';
 import { AdminProPackageTab } from '@/features/admin/AdminProPackageTab';
 import { APP_THEME_PRESETS } from '@/constants/themes';
 import {
@@ -68,6 +69,7 @@ import { cn } from '@/utils/cn';
 export type AdminConsoleTab =
   | 'dashboard'
   | 'analytics'
+  | 'managed-ai'
   | 'pro-members'
   | 'pro-package'
   | 'early-access'
@@ -91,6 +93,12 @@ const ADMIN_TABS: Array<{
     label: 'Analitik & User',
     description: 'Statistik pemakaian, token AI, dan daftar user',
     icon: BarChart3,
+  },
+  {
+    id: 'managed-ai',
+    label: 'Managed AI & Kuota',
+    description: 'Token AI server-side, bobot kuota 5 jam & paket user',
+    icon: ShieldCheck,
   },
   {
     id: 'pro-members',
@@ -1125,6 +1133,7 @@ export function AdminConsolePage() {
       ) : null}
 
       {activeTab === 'pro-members' ? <AdminProPackageTab view="members" /> : null}
+      {activeTab === 'managed-ai' ? <AdminManagedAiTab /> : null}
       {activeTab === 'pro-package' ? <AdminProPackageTab view="settings" /> : null}
     </div>
   );

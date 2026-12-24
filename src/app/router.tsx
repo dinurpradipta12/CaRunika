@@ -40,6 +40,15 @@ const AdminQuickPaymentActionPage = lazyWithChunkRetry(
   () => import('@/features/admin/AdminQuickPaymentActionPage')
 );
 const CreateHubPage = lazyWithChunkRetry(() => import('@/features/create-hub/CreateHubPage'));
+const CarouselStudioPage = lazyWithChunkRetry(
+  () => import('@/features/carousel-studio/CarouselStudioPage')
+);
+const AssetVaultPage = lazyWithChunkRetry(
+  () => import('@/features/asset-vault/AssetVaultPage')
+);
+const AutoPilotPage = lazyWithChunkRetry(
+  () => import('@/features/autopilot/AutoPilotPage')
+);
 const DeckStagePage = lazyWithChunkRetry(() => import('@/features/deck-stage/DeckStagePage'));
 const DecksPage = lazyWithChunkRetry(() => import('@/features/decks/DecksPage'));
 const IdeationLibraryPage = lazyWithChunkRetry(
@@ -87,6 +96,14 @@ export function AppRouter() {
     <Routes>
       <Route
         path="/"
+        element={
+          <WithShell>
+            <CarouselStudioPage />
+          </WithShell>
+        }
+      />
+      <Route
+        path="/create"
         element={
           <WithShell>
             <CreateHubPage />
@@ -169,6 +186,36 @@ export function AppRouter() {
           <WithShell>
             <RequireAuth featureName="Reels Studio">
               <ReelsScriptStudioPage />
+            </RequireAuth>
+          </WithShell>
+        }
+      />
+      <Route
+        path="/studio"
+        element={
+          <WithShell>
+            <RequireAuth featureName="Carousel Studio">
+              <CarouselStudioPage />
+            </RequireAuth>
+          </WithShell>
+        }
+      />
+      <Route
+        path="/assets"
+        element={
+          <WithShell>
+            <RequireAuth featureName="Asset Vault">
+              <AssetVaultPage />
+            </RequireAuth>
+          </WithShell>
+        }
+      />
+      <Route
+        path="/autopilot"
+        element={
+          <WithShell>
+            <RequireAuth featureName="AI Auto Pilot">
+              <AutoPilotPage />
             </RequireAuth>
           </WithShell>
         }

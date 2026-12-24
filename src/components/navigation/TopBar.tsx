@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { SlidingPillTrack } from '@/components/common/SlidingPillTrack';
 import {
   BarChart3,
+  Bot,
   Building2,
   Check,
   ChevronDown,
@@ -11,18 +12,22 @@ import {
   Copy,
   Crown,
   Film,
+  FolderOpen,
   GitBranch,
   Kanban,
   Layers,
   LogIn,
   LogOut,
   Menu,
+  MessageSquare,
   Monitor,
+  Moon,
   Palette,
   RefreshCw,
   Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/common/BrandLogo';
@@ -37,6 +42,7 @@ import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useMonetizationStore } from '@/stores/useMonetizationStore';
 import { useRemoteSyncStore } from '@/stores/useRemoteSyncStore';
+import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { cn } from '@/utils/cn';
 
@@ -56,7 +62,10 @@ export function TopBar({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const isCreateHubRoute = location.pathname === '/';
+  const isCreateHubRoute = location.pathname === '/create';
+  const themeId = useSettingsStore((s) => s.settings.themeId);
+  const setTheme = useSettingsStore((s) => s.setTheme);
+  const isDarkTheme = themeId === 'dark';
   const authStatus = useAuthStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
   const syncingCloud = useAuthStore((s) => s.syncingCloud);
@@ -163,7 +172,10 @@ export function TopBar({
     );
 
   const navItems: Array<{ to: string; label: string; end?: boolean; title?: string; isAdminLink?: boolean }> = [
-    { to: '/', label: 'Create', end: true },
+    { to: '/', label: 'Studio', end: true, title: 'Carousel Studio (AI + Shadow DOM)' },
+    { to: '/create', label: 'Create', title: 'Chat Assistant & Script Hub' },
+    { to: '/assets', label: 'Assets', title: 'Asset Vault Lokal' },
+    { to: '/autopilot', label: 'Auto Pilot', title: 'AI Auto Pilot Multi-Agent' },
     { to: '/decks', label: 'Decks' },
     { to: '/pipeline', label: 'Pipeline' },
     { to: '/reels', label: 'Reels' },
@@ -406,6 +418,16 @@ export function TopBar({
               <span>{updatingApp ? 'Memperbarui...' : 'Update Tersedia'}</span>
             </button>
           ) : null}
+
+          <button
+            type="button"
+            aria-label={isDarkTheme ? 'Beralih ke mode terang' : 'Beralih ke mode gelap'}
+            title={isDarkTheme ? 'Mode Terang' : 'Mode Gelap'}
+            onClick={() => void setTheme(isDarkTheme ? 'soft-white' : 'dark')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-primary)] transition hover:bg-[var(--surface-elevated)] cs-focus cursor-pointer"
+          >
+            {isDarkTheme ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
 
           <div ref={menuWrapRef} className="relative hidden lg:flex items-center">
             <div className="inline-flex h-8 items-center rounded-full border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5">
@@ -732,10 +754,13 @@ export function TopBar({
                 Menu Workspace
               </p>
               {[
-                { to: '/', label: 'Chat Assistant', icon: Sparkles, end: true },
+                { to: '/', label: 'Carousel Studio', icon: Sparkles, end: true },
+                { to: '/create', label: 'Chat Assistant', icon: MessageSquare },
                 { to: '/decks', label: 'Decks Library', icon: Layers },
                 { to: '/pipeline', label: 'Pipeline & Content Plan', icon: Kanban },
                 { to: '/reels', label: 'Reels Studio', icon: Film },
+                { to: '/assets', label: 'Asset Vault', icon: FolderOpen },
+                { to: '/autopilot', label: 'AI Auto Pilot', icon: Bot },
                 { to: '/ideation', label: 'Ideation Library', icon: GitBranch },
                 { to: '/analytics', label: 'Analytics', icon: BarChart3 },
                 { to: '/style', label: 'Templates & Fonts', icon: Palette },

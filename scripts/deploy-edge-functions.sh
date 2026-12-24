@@ -37,6 +37,7 @@ if ! $SUPABASE_CMD functions deploy ai-generate --project-ref "$PROJECT_REF" --n
   exit 1
 fi
 
+$SUPABASE_CMD functions deploy ai-carousel-proxy --project-ref "$PROJECT_REF" --no-verify-jwt || true
 $SUPABASE_CMD functions deploy sync-project --project-ref "$PROJECT_REF" || true
 $SUPABASE_CMD functions deploy upload-asset --project-ref "$PROJECT_REF" || true
 
