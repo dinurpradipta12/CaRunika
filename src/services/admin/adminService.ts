@@ -3,9 +3,6 @@ import { db } from '@/services/storage/db';
 import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
 import { createId } from '@/utils/id';
 
-const ADMIN_USER_HASH = '58b83350f120644c';
-const ADMIN_PASS_HASH = '4c1614dc076681f8';
-
 // Opaque sessionStorage key (no plaintext admin identifiers or persistent localStorage)
 const ADMIN_SESSION_STORAGE_KEY = '__cz_s_v2';
 const LEGACY_ADMIN_SESSION_KEY = 'cozel_admin_session_v1';
@@ -115,9 +112,7 @@ function hashCredentialPart(input: string): string {
 }
 
 function computeSessionSignature(token: string, exp: number, serverVerified: boolean): string {
-  return hashCredentialPart(
-    `${token}|${exp}|${serverVerified ? '1' : '0'}|${ADMIN_USER_HASH}:${ADMIN_PASS_HASH}`
-  );
+  return hashCredentialPart(`${token}|${exp}|${serverVerified ? 'srv' : 'local'}|cz_v2`);
 }
 
 function generateOpaqueToken(): string {
@@ -165,14 +160,9 @@ function persistAdminSession(token: string, expiresAt: number, serverVerified: b
   }
 }
 
-export function verifyAdminCredentials(username: string, password: string): boolean {
-  const cleanUser = username.trim().toLowerCase();
-  const cleanPass = password.trim();
-  if (!cleanUser || !cleanPass) return false;
-  return (
-    hashCredentialPart(cleanUser) === ADMIN_USER_HASH &&
-    hashCredentialPart(cleanPass) === ADMIN_PASS_HASH
-  );
+export function verifyAdminCredentials(_username: string, _password: string): boolean {
+  // Client-side credential verification disabled — admin login is strictly server-verified via RPC.
+  return false;
 }
 
 export function loadAdminSession(): AdminSession | null {
@@ -199,6 +189,10 @@ export function loadAdminSession(): AdminSession | null {
     }
 
     const serverVerified = Boolean(parsed.srv);
+    if (isSupabaseConfigured() && !serverVerified) {
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      return null;
+    }
     const expectedSig = computeSessionSignature(parsed.t, parsed.exp, serverVerified);
     if (parsed.sig !== expectedSig) {
       window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
@@ -224,13 +218,11 @@ export function isAdminAuthenticated(): boolean {
   return loadAdminSession() !== null;
 }
 
-export function loginAdmin(username: string, password: string): { ok: boolean; error?: string } {
-  if (!verifyAdminCredentials(username, password)) {
-    return { ok: false, error: 'Username atau password tidak valid.' };
-  }
-  const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
-  persistAdminSession(generateOpaqueToken(), expiresAt, false);
-  return { ok: true };
+export function loginAdmin(_username: string, _password: string): { ok: boolean; error?: string } {
+  return {
+    ok: false,
+    error: 'Login admin wajib melalui verifikasi server.',
+  };
 }
 
 export async function loginAdminAsync(
@@ -281,22 +273,19 @@ export async function loginAdminAsync(
     }
   }
 
-  const localRes = loginAdmin(cleanUser, cleanPass);
-  if (!localRes.ok) {
-    return localRes;
-  }
-
   if (isSupabaseConfigured()) {
-    const warning = `${cloudErrorDetail || 'Sesi admin berjalan di mode lokal.'} Jalankan SQL migration 016_fix_admin_early_access_cloud_sync.sql di Supabase lalu login ulang Admin agar link tersinkron lintas browser.`;
-    setEarlyAccessCloudSyncState({ status: 'error', message: warning });
-    return { ok: true, serverVerified: false, cloudWarning: warning };
+    const errMsg =
+      cloudErrorDetail ||
+      'Gagal memverifikasi sesi admin ke server. Pastikan koneksi dan RPC `admin_login` aktif di Supabase.';
+    setEarlyAccessCloudSyncState({ status: 'error', message: errMsg });
+    return { ok: false, serverVerified: false, error: errMsg };
   }
 
-  setEarlyAccessCloudSyncState({
-    status: 'local-only',
-    message: 'Supabase belum dikonfigurasi — link hanya tersimpan di browser ini.',
-  });
-  return { ok: true, serverVerified: false };
+  return {
+    ok: false,
+    serverVerified: false,
+    error: 'Supabase belum dikonfigurasi — login admin memerlukan verifikasi server.',
+  };
 }
 
 export function logoutAdmin(): void {

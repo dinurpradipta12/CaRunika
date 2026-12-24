@@ -276,7 +276,18 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
+    const ALLOWED_ACTIONS = new Set([
+      'carousel_generate',
+      'carousel_refine_slide',
+      'reference_analyze',
+      'autopilot_run',
+      'quick_script',
+      'admin_test_connection',
+    ]);
     const action = String(body.action || 'quick_script');
+    if (!ALLOWED_ACTIONS.has(action)) {
+      return jsonResponse({ error: 'Aksi tidak valid.' }, 400);
+    }
     const serviceClient = createClient(supabaseUrl, serviceRoleKey);
 
     // Fetch decrypted runtime admin AI settings strictly via service_role RPC
@@ -437,8 +448,19 @@ Deno.serve(async (req) => {
     const agentRole = body.agentRole ? String(body.agentRole) : '';
     const systemPrompt = String(body.systemPrompt || '');
     const prompt = String(body.prompt || '');
+    if (systemPrompt.length > 16_000 || prompt.length > 32_000) {
+      return jsonResponse({ error: 'Ukuran prompt melebihi batas keamanan.' }, 400);
+    }
     const imageDataUrls = Array.isArray(body.imageDataUrls)
-      ? body.imageDataUrls.filter((x: unknown): x is string => typeof x === 'string' && x.length > 0).slice(0, 5)
+      ? body.imageDataUrls
+          .filter(
+            (x: unknown): x is string =>
+              typeof x === 'string' &&
+              x.length > 0 &&
+              x.length <= 1_500_000 &&
+              /^data:image\//i.test(x)
+          )
+          .slice(0, 5)
       : [];
 
     const settings = savedSettings;
@@ -495,13 +517,22 @@ Deno.serve(async (req) => {
       };
     }
 
+    const maxAllowedTokens = usagePayload.plan === 'free' && !isVerifiedAdmin ? 2048 : 4096;
+    const requestedMaxTokens = Number(body.maxTokens);
+    const resolvedMaxTokens =
+      Number.isFinite(requestedMaxTokens) && requestedMaxTokens > 0
+        ? Math.min(maxAllowedTokens, Math.max(64, Math.round(requestedMaxTokens)))
+        : usagePayload.plan === 'free' && !isVerifiedAdmin
+          ? 1800
+          : 2400;
+
     const aiRes = await callUpstreamManagedAI({
       settings,
       model: resolvedModel,
       systemPrompt,
       prompt,
       imageDataUrls,
-      maxTokens: Number(body.maxTokens) > 0 ? Math.min(8192, Number(body.maxTokens)) : 4096,
+      maxTokens: resolvedMaxTokens,
     });
 
     if (!aiRes.ok) {

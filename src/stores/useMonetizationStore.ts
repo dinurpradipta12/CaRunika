@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { isAdminAuthenticated } from '@/services/admin/adminService';
+import { fetchMyUsageStatus } from '@/services/ai/managedAiProxyClient';
 import {
   consumeServerUserQuota,
   DEFAULT_MONETIZATION_CONFIG,
@@ -23,6 +23,7 @@ interface MonetizationState {
   config: MonetizationConfig;
   subscription: UserSubscriptionInfo;
   isProActive: boolean;
+  isServerAdmin: boolean;
   counters: Record<string, UsageCounterState>;
   latestSubmission: PaymentSubmissionRecord | null;
   upgradeModalOpen: boolean;
@@ -60,7 +61,8 @@ export const useMonetizationStore = create<MonetizationState>((set, get) => ({
   loading: false,
   config: DEFAULT_MONETIZATION_CONFIG,
   subscription: DEFAULT_SUB,
-  isProActive: true, // Default open until server says monetization is enabled
+  isProActive: false, // Fail-closed: never unlock Pro until server verifies
+  isServerAdmin: false,
   counters: {},
   latestSubmission: null,
   upgradeModalOpen: false,
@@ -69,7 +71,12 @@ export const useMonetizationStore = create<MonetizationState>((set, get) => ({
   hydrateMonetization: async () => {
     set({ loading: true });
     try {
-      const state = await fetchMyMonetizationState();
+      const [monRes, usageRes] = await Promise.allSettled([
+        fetchMyMonetizationState(),
+        fetchMyUsageStatus(),
+      ]);
+      const state = monRes.status === 'fulfilled' ? monRes.value : null;
+      const usage = usageRes.status === 'fulfilled' ? usageRes.value : null;
       if (state) {
         set({
           hydrated: true,
@@ -77,11 +84,16 @@ export const useMonetizationStore = create<MonetizationState>((set, get) => ({
           config: state.config,
           subscription: state.subscription,
           isProActive: state.isProActive,
+          isServerAdmin: usage?.role === 'admin',
           counters: state.counters,
           latestSubmission: state.latestSubmission,
         });
       } else {
-        set({ hydrated: true, loading: false });
+        set({
+          hydrated: true,
+          loading: false,
+          isServerAdmin: usage?.role === 'admin',
+        });
       }
     } catch {
       set({ hydrated: true, loading: false });
@@ -101,8 +113,8 @@ export const useMonetizationStore = create<MonetizationState>((set, get) => ({
     }),
 
   isFreeRestricted: () => {
-    if (isAdminAuthenticated()) return false;
-    const { config, isProActive } = get();
+    const { config, isProActive, isServerAdmin } = get();
+    if (isServerAdmin) return false;
     return Boolean(config.isEnabled && !isProActive);
   },
 
