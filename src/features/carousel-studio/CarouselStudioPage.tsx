@@ -108,28 +108,39 @@ const HERO_PHRASES: Array<{
   highlight: string;
   suffix: string;
   colorClass: string;
+  darkBgColorClass: string;
 }> = [
   {
     prefix: 'Mau bikin ',
     highlight: 'carousel',
     suffix: ' apa hari ini?',
-    colorClass: 'text-emerald-700 dark:text-emerald-400',
+    colorClass: 'text-emerald-700',
+    darkBgColorClass: 'text-emerald-300',
   },
   {
     prefix: 'Mau bikin ',
     highlight: 'Threads',
     suffix: ' apa hari ini?',
-    colorClass: 'text-violet-700 dark:text-violet-400',
+    colorClass: 'text-violet-700',
+    darkBgColorClass: 'text-violet-300',
   },
   {
     prefix: 'Mau eksekusi ',
     highlight: 'ide',
     suffix: ' apa hari ini?',
-    colorClass: 'text-amber-600 dark:text-amber-400',
+    colorClass: 'text-amber-600',
+    darkBgColorClass: 'text-amber-300',
   },
 ];
 
 type TimeOfDayPeriod = 'morning' | 'noon' | 'afternoon' | 'night';
+
+const TIME_HEADER_BY_PERIOD: Record<TimeOfDayPeriod, { greeting: string; imageSrc: string }> = {
+  morning: { greeting: 'Selamat pagi', imageSrc: '/headers/sky-morning.jpg' },
+  noon: { greeting: 'Selamat siang', imageSrc: '/headers/sky-noon.jpg' },
+  afternoon: { greeting: 'Selamat sore', imageSrc: '/headers/sky-afternoon.jpg' },
+  night: { greeting: 'Selamat malam', imageSrc: '/headers/sky-night.jpg' },
+};
 
 function getTimeOfDayHeader(date: Date): {
   period: TimeOfDayPeriod;
@@ -139,15 +150,74 @@ function getTimeOfDayHeader(date: Date): {
   const h = date.getHours();
   const m = date.getMinutes();
   if (h >= 5 && h < 11) {
-    return { period: 'morning', greeting: 'Selamat pagi', imageSrc: '/headers/sky-morning.jpg' };
+    return { period: 'morning', ...TIME_HEADER_BY_PERIOD.morning };
   }
   if (h >= 11 && h < 15) {
-    return { period: 'noon', greeting: 'Selamat siang', imageSrc: '/headers/sky-noon.jpg' };
+    return { period: 'noon', ...TIME_HEADER_BY_PERIOD.noon };
   }
   if ((h >= 15 && h < 18) || (h === 18 && m < 30)) {
-    return { period: 'afternoon', greeting: 'Selamat sore', imageSrc: '/headers/sky-afternoon.jpg' };
+    return { period: 'afternoon', ...TIME_HEADER_BY_PERIOD.afternoon };
   }
-  return { period: 'night', greeting: 'Selamat malam', imageSrc: '/headers/sky-night.jpg' };
+  return { period: 'night', ...TIME_HEADER_BY_PERIOD.night };
+}
+
+function getSkyAtmosphere(period: TimeOfDayPeriod, isDarkTheme: boolean): {
+  useLightHeroText: boolean;
+  objectPositionClass: string;
+  imageFilter: string;
+  topScrim: string;
+  bottomGradient: string;
+  blurHeightClass: string;
+} {
+  if (period === 'night') {
+    return {
+      useLightHeroText: true,
+      objectPositionClass: 'object-center',
+      imageFilter: isDarkTheme ? 'brightness(0.95) saturate(1.06)' : 'brightness(0.92) saturate(1.08)',
+      topScrim: 'linear-gradient(to bottom, rgba(6,11,28,0.28) 0%, rgba(6,11,28,0.08) 55%, transparent 100%)',
+      bottomGradient:
+        'linear-gradient(to bottom, transparent 0%, transparent 56%, color-mix(in srgb, var(--app-background) 42%, transparent) 80%, var(--app-background) 100%)',
+      blurHeightClass: 'h-24 sm:h-32',
+    };
+  }
+  if (period === 'afternoon') {
+    return {
+      useLightHeroText: true,
+      objectPositionClass: 'object-bottom',
+      imageFilter: isDarkTheme ? 'brightness(0.76) contrast(1.04)' : 'brightness(0.92) saturate(1.06)',
+      topScrim: 'linear-gradient(to bottom, rgba(20,14,28,0.28) 0%, rgba(20,14,28,0.14) 55%, transparent 100%)',
+      bottomGradient:
+        'linear-gradient(to bottom, transparent 0%, transparent 58%, color-mix(in srgb, var(--app-background) 48%, transparent) 82%, var(--app-background) 100%)',
+      blurHeightClass: 'h-24 sm:h-32',
+    };
+  }
+  if (period === 'noon') {
+    return {
+      useLightHeroText: isDarkTheme,
+      objectPositionClass: 'object-center',
+      imageFilter: isDarkTheme ? 'brightness(0.5) saturate(0.85)' : 'brightness(1.02)',
+      topScrim: isDarkTheme
+        ? 'linear-gradient(to bottom, rgba(8,14,28,0.34) 0%, rgba(8,14,28,0.12) 60%, transparent 100%)'
+        : 'none',
+      bottomGradient: isDarkTheme
+        ? 'linear-gradient(to bottom, transparent 0%, transparent 28%, color-mix(in srgb, var(--app-background) 62%, transparent) 72%, var(--app-background) 100%)'
+        : 'linear-gradient(to bottom, transparent 0%, transparent 42%, color-mix(in srgb, var(--app-background) 60%, transparent) 76%, var(--app-background) 100%)',
+      blurHeightClass: 'h-28 sm:h-36',
+    };
+  }
+  // morning
+  return {
+    useLightHeroText: isDarkTheme,
+    objectPositionClass: 'object-bottom',
+    imageFilter: isDarkTheme ? 'brightness(0.56) saturate(0.92)' : 'brightness(1.02)',
+    topScrim: isDarkTheme
+      ? 'linear-gradient(to bottom, rgba(8,14,28,0.32) 0%, rgba(8,14,28,0.12) 60%, transparent 100%)'
+      : 'none',
+    bottomGradient: isDarkTheme
+      ? 'linear-gradient(to bottom, transparent 0%, transparent 30%, color-mix(in srgb, var(--app-background) 60%, transparent) 74%, var(--app-background) 100%)'
+      : 'linear-gradient(to bottom, transparent 0%, transparent 48%, color-mix(in srgb, var(--app-background) 58%, transparent) 78%, var(--app-background) 100%)',
+    blurHeightClass: 'h-28 sm:h-36',
+  };
 }
 
 function fileToDataUrl(file: File): Promise<string> {
@@ -187,6 +257,7 @@ export default function CarouselStudioPage() {
   const pushToast = useToastStore((s) => s.pushToast);
   const authDisplayName = useAuthStore((s) => s.user?.displayName || '');
   const settingsDisplayName = useSettingsStore((s) => s.settings.displayName || '');
+  const isDarkTheme = useSettingsStore((s) => s.settings.themeId === 'dark');
   const firstName = useMemo(() => {
     const raw = (authDisplayName || settingsDisplayName).trim();
     if (!raw) return '';
@@ -195,6 +266,7 @@ export default function CarouselStudioPage() {
   }, [authDisplayName, settingsDisplayName]);
   const [searchParams] = useSearchParams();
   const requestedDeckId = searchParams.get('deckId');
+  const skyOverride = searchParams.get('sky') as TimeOfDayPeriod | null;
   const refImageInputRef = useRef<HTMLInputElement | null>(null);
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const watermarkInputRef = useRef<HTMLInputElement | null>(null);
@@ -208,6 +280,16 @@ export default function CarouselStudioPage() {
   );
   const [isDeletingPhrase, setIsDeletingPhrase] = useState(false);
   const [timeHeader, setTimeHeader] = useState(() => getTimeOfDayHeader(new Date()));
+  const effectiveTimeHeader = useMemo(() => {
+    if (skyOverride && skyOverride in TIME_HEADER_BY_PERIOD) {
+      return { period: skyOverride, ...TIME_HEADER_BY_PERIOD[skyOverride] };
+    }
+    return timeHeader;
+  }, [skyOverride, timeHeader]);
+  const skyAtmosphere = useMemo(
+    () => getSkyAtmosphere(effectiveTimeHeader.period, isDarkTheme),
+    [effectiveTimeHeader.period, isDarkTheme]
+  );
   const [decks, setDecks] = useState<StudioDeck[]>([]);
   const [activeDeck, setActiveDeck] = useState<StudioDeck | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
@@ -982,19 +1064,30 @@ export default function CarouselStudioPage() {
         /* REDESIGNED HOME VIEW WITH FULL-WIDTH DYNAMIC SKY HEADER */
         <div className="w-full">
           {/* Full-Width Tall Dreamy Sky Banner (Pagi / Siang / Sore / Malam) */}
-          <div className="relative h-64 w-full select-none overflow-hidden sm:h-80 lg:h-96">
+          <div className="relative h-72 w-full select-none overflow-hidden sm:h-80 lg:h-[26rem]">
             <img
-              src={timeHeader.imageSrc}
+              src={effectiveTimeHeader.imageSrc}
               alt=""
               aria-hidden="true"
               loading="eager"
               decoding="async"
-              className="absolute inset-0 h-full w-full object-cover object-bottom transition-opacity duration-500"
+              style={{ filter: skyAtmosphere.imageFilter }}
+              className={cn(
+                'absolute inset-0 h-full w-full object-cover transition-all duration-500',
+                skyAtmosphere.objectPositionClass
+              )}
             />
-            {/* Progressive Blur confined to lower ~40% */}
+            {skyAtmosphere.topScrim !== 'none' ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{ background: skyAtmosphere.topScrim }}
+              />
+            ) : null}
+            {/* Progressive Blur confined to lower edge */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-28 backdrop-blur-[8px] sm:h-36"
+              className={cn('pointer-events-none absolute inset-x-0 bottom-0 backdrop-blur-[8px]', skyAtmosphere.blurHeightClass)}
               style={{
                 maskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.4) 55%, black 100%)',
                 WebkitMaskImage:
@@ -1005,23 +1098,37 @@ export default function CarouselStudioPage() {
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(to bottom, transparent 0%, transparent 45%, color-mix(in srgb, var(--app-background) 58%, transparent) 78%, var(--app-background) 100%)',
-              }}
+              style={{ background: skyAtmosphere.bottomGradient }}
             />
           </div>
 
-          <div className="relative z-10 mx-auto -mt-20 w-full max-w-[1380px] space-y-5 px-4 pb-8 sm:-mt-24 sm:px-6">
+          <div
+            className={cn(
+              'relative z-10 mx-auto w-full max-w-[1380px] space-y-6 px-4 pb-8 sm:px-6',
+              skyAtmosphere.useLightHeroText ? '-mt-48 sm:-mt-56 lg:-mt-64' : '-mt-24 sm:-mt-28 lg:-mt-32'
+            )}
+          >
             {/* Hero Greeting + Animated Headline + Subtitle */}
             <div className="flex flex-col items-center gap-2 text-center">
-              <p className="text-sm font-semibold text-[var(--text-secondary)] sm:text-base">
-                {timeHeader.greeting}
+              <p
+                className={cn(
+                  'text-sm font-semibold sm:text-base',
+                  skyAtmosphere.useLightHeroText
+                    ? 'text-white/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)]'
+                    : 'text-[var(--text-secondary)]'
+                )}
+              >
+                {effectiveTimeHeader.greeting}
                 {firstName ? ` ${firstName},` : ','}
               </p>
 
               <h1
-                className="min-h-[1.35em] text-3xl font-bold tracking-tight text-[var(--text-primary)] sm:text-5xl"
+                className={cn(
+                  'min-h-[1.35em] text-3xl font-bold tracking-tight sm:text-5xl',
+                  skyAtmosphere.useLightHeroText
+                    ? 'text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.45)]'
+                    : 'text-[var(--text-primary)]'
+                )}
                 style={{ fontFamily: "'Quicksand', 'Plus Jakarta Sans', sans-serif" }}
               >
                 {(() => {
@@ -1038,24 +1145,41 @@ export default function CarouselStudioPage() {
                   return (
                     <>
                       <span>{prefixPart}</span>
-                      <span className={cn('font-extrabold', phrase.colorClass)}>{highlightPart}</span>
+                      <span
+                        className={cn(
+                          'font-extrabold',
+                          skyAtmosphere.useLightHeroText ? phrase.darkBgColorClass : phrase.colorClass
+                        )}
+                      >
+                        {highlightPart}
+                      </span>
                       <span>{suffixPart}</span>
                     </>
                   );
                 })()}
                 <span
                   aria-hidden="true"
-                  className="ml-1 inline-block h-[0.95em] w-[3px] animate-pulse rounded-full bg-[var(--editorial-highlight)] align-middle"
+                  className={cn(
+                    'ml-1 inline-block h-[0.95em] w-[3px] animate-pulse rounded-full align-middle',
+                    skyAtmosphere.useLightHeroText ? 'bg-white/90' : 'bg-[var(--editorial-highlight)]'
+                  )}
                 />
               </h1>
 
-              <p className="mx-auto max-w-xl text-center text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+              <p
+                className={cn(
+                  'mx-auto max-w-xl text-center text-xs leading-relaxed sm:text-sm',
+                  skyAtmosphere.useLightHeroText
+                    ? 'text-white/85 drop-shadow-[0_1px_8px_rgba(0,0,0,0.42)]'
+                    : 'text-[var(--text-secondary)]'
+                )}
+              >
                 Eksplorasi ide mentahmu hingga jadi konten yang benar-benar memahami audiensmu.
               </p>
             </div>
 
             {/* Prompt Box Card */}
-            <section className="rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 shadow-sm sm:p-5">
+            <section className="rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-4 shadow-lg sm:p-5">
               {/* Integrated Prompt Box */}
               <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--input-background)] p-3.5 transition-colors focus-within:border-[var(--editorial-highlight)]">
               <textarea
