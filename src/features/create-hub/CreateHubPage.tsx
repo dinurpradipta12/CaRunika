@@ -14,6 +14,7 @@ import {
   Sparkles,
   Terminal,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { BrandLogo } from '@/components/common/BrandLogo';
@@ -64,9 +65,41 @@ import { useBrandsStore } from '@/stores/useBrandsStore';
 import { isGuestRestricted, useAuthStore } from '@/stores/useAuthStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { createId } from '@/utils/id';
-import type { ContentIdeationTree } from '@/types/ideation';
+import type { ContentIdeationTree, IdeationSpecificIdea } from '@/types/ideation';
+import { ContentIdeationBoard } from '@/features/ideation/ContentIdeationBoard';
 import { ScriptDocument } from './ScriptDocument';
 import { writeAssistantReply, scriptFromPayload } from './scriptAssistant';
+
+function toggleIdeaStatusRecursive(
+  ideas: IdeationSpecificIdea[],
+  ideaId: string
+): IdeationSpecificIdea[] {
+  return ideas.map((idea) => {
+    const nextStatus: IdeationSpecificIdea['status'] =
+      idea.id === ideaId ? (idea.status === 'scripted' ? 'ready' : 'scripted') : idea.status;
+    return {
+      ...idea,
+      status: nextStatus,
+      subIdeas: idea.subIdeas ? toggleIdeaStatusRecursive(idea.subIdeas, ideaId) : idea.subIdeas,
+    };
+  });
+}
+
+function toggleIdeaStatusInTree(tree: ContentIdeationTree, ideaId: string): ContentIdeationTree {
+  return {
+    ...tree,
+    values: tree.values.map((val) => ({
+      ...val,
+      pillars: val.pillars.map((pil) => ({
+        ...pil,
+        generics: pil.generics.map((gen) => ({
+          ...gen,
+          specificIdeas: toggleIdeaStatusRecursive(gen.specificIdeas, ideaId),
+        })),
+      })),
+    })),
+  };
+}
 
 export default function CreateHubPage() {
   const library = useCreateScriptLibrary();
@@ -94,6 +127,10 @@ function WritingWorkspace({
   const [draft, setDraft] = useState<LocalDraftState>({});
   const [scriptId, setScriptId] = useState('');
   const [tree, setTree] = useState<ContentIdeationTree | null>(null);
+  const [ideationBoardId, setIdeationBoardId] = useState<string | null>(null);
+  const [showIdeationPanel, setShowIdeationPanel] = useState(false);
+  const [savingBoard, setSavingBoard] = useState(false);
+  const [isBoardSaved, setIsBoardSaved] = useState(false);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<'chat' | 'script' | 'board'>(
@@ -130,8 +167,20 @@ function WritingWorkspace({
     const boardId = params.get('ideationId');
     if (boardId)
       void getSavedIdeationById(boardId)
-        .then((row) => {
-          if (active && row && (row.brandId ?? null) === brandId) setTree(row.tree);
+        .then(async (row) => {
+          if (!active || !row) return;
+          setTree(row.tree);
+          setIdeationBoardId(row.id);
+          setIsBoardSaved(true);
+          setShowIdeationPanel(true);
+          setScriptId('');
+          if (row.chatSessionId) setSessionId(row.chatSessionId);
+          if (Array.isArray(row.chatMessages) && row.chatMessages.length > 0) {
+            setMessages(row.chatMessages);
+          } else if (row.chatSessionId) {
+            const session = await db.chatSessions.get(row.chatSessionId).catch(() => undefined);
+            if (active && session?.messages?.length) setMessages(session.messages);
+          }
         })
         .catch(() => {
           if (active) setNotice('Peta ide belum bisa dimuat.');
@@ -183,10 +232,54 @@ function WritingWorkspace({
     setMessages(row?.messages || []);
     setDraft(row?.localDraft || {});
     setTree(row?.ideationTree || null);
+    setIdeationBoardId(null);
+    setIsBoardSaved(false);
+    setShowIdeationPanel(Boolean(row?.ideationTree));
     setScriptId('');
     setInput('');
     setNotice('');
     setMode('chat');
+  }
+
+  async function handleSaveCurrentBoard() {
+    if (!tree || savingBoard) return;
+    setSavingBoard(true);
+    try {
+      const saved = await saveIdeationBoard({
+        id: ideationBoardId || undefined,
+        tree,
+        brandId,
+        chatSessionId: sessionId,
+        chatMessages: messages,
+      });
+      if (alive.current) {
+        setIdeationBoardId(saved.id);
+        setIsBoardSaved(true);
+      }
+    } catch {
+      if (alive.current) setNotice('Peta ide belum tersimpan.');
+    } finally {
+      if (alive.current) setSavingBoard(false);
+    }
+  }
+
+  async function handleToggleIdeaStatus(ideaId: string) {
+    if (!tree) return;
+    const updatedTree = toggleIdeaStatusInTree(tree, ideaId);
+    setTree(updatedTree);
+    if (ideationBoardId) {
+      try {
+        await saveIdeationBoard({
+          id: ideationBoardId,
+          tree: updatedTree,
+          brandId,
+          chatSessionId: sessionId,
+          chatMessages: messages,
+        });
+      } catch {
+        // non-fatal
+      }
+    }
   }
   async function saveScript(content: ScriptContent) {
     const record = {
@@ -252,6 +345,7 @@ function WritingWorkspace({
 
     let nextDraft = draft;
     let nextTree = tree;
+    let nextBoardSaved = false;
     let reply: string;
     let newScriptId: string | undefined;
     try {
@@ -303,14 +397,10 @@ function WritingWorkspace({
               '\n\n'
             );
         if (result.ideationTree) {
-          await saveIdeationBoard({
-            tree: result.ideationTree,
-            brandId,
-            chatSessionId: sessionId,
-            chatMessages: turns,
-          });
+          nextBoardSaved = true;
           if (!alive.current) return;
           setMode('chat');
+          setShowIdeationPanel(true);
         }
         setTree(nextTree);
       } else {
@@ -348,6 +438,34 @@ function WritingWorkspace({
       ];
       setMessages(completed);
       setDraft(nextDraft);
+      if (nextBoardSaved && nextTree) {
+        try {
+          const savedBoard = await saveIdeationBoard({
+            id: ideationBoardId || undefined,
+            tree: nextTree,
+            brandId,
+            chatSessionId: sessionId,
+            chatMessages: completed,
+          });
+          if (alive.current) {
+            setIdeationBoardId(savedBoard.id);
+            setIsBoardSaved(true);
+            setShowIdeationPanel(true);
+          }
+        } catch {
+          if (alive.current) setNotice('Peta ide belum tersimpan.');
+        }
+      } else if (ideationBoardId && nextTree) {
+        void saveIdeationBoard({
+          id: ideationBoardId,
+          tree: nextTree,
+          brandId,
+          chatSessionId: sessionId,
+          chatMessages: completed,
+        }).catch(() => {
+          // non-fatal background sync
+        });
+      }
       try {
         const saved = await saveChatSession({
           id: sessionId,
@@ -396,6 +514,7 @@ function WritingWorkspace({
   const selectStyle =
     'rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2';
   const modes = { chat: 'Asisten Cozel', board: 'Peta ide', script: 'Tulis naskah' } as const;
+  const hasRightPanel = Boolean(selected || (tree && showIdeationPanel));
   return (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden p-0 sm:px-2 sm:py-2">
       <div className="cs-assistant-shell relative flex min-h-0 flex-1 flex-col overflow-hidden border-[var(--border-color)] sm:rounded-[26px] sm:border sm:p-1.5 sm:shadow-xs lg:flex-row">
@@ -403,7 +522,7 @@ function WritingWorkspace({
           aria-label="Cozel Assistant"
           className={cn(
             'cs-assistant-stage min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden sm:rounded-2xl sm:border sm:border-[var(--border-color)] sm:shadow-xs',
-            selected ? 'hidden lg:flex' : 'flex'
+            hasRightPanel ? 'hidden lg:flex' : 'flex'
           )}
         >
           <header className="flex shrink-0 items-center justify-between gap-2.5 border-b border-[var(--border-color)]/70 bg-[var(--surface-primary)]/80 px-3 py-2 sm:px-4">
@@ -617,37 +736,25 @@ function WritingWorkspace({
                 )}
               </div>
             )}
-            {tree && (
-              <label className="grid gap-2 text-sm">
-                Pilih ide dari {tree.mainNiche}
-                <select
-                  className={selectStyle + ' max-w-full'}
-                  value=""
-                  onChange={(e) => {
-                    setMode('script');
-                    setInput(e.target.value);
-                    composer.current?.focus();
+            {tree && !showIdeationPanel && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] px-3.5 py-2.5 text-xs shadow-2xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <GitBranch size={14} className="shrink-0 text-[var(--editorial-highlight)]" />
+                  <span className="truncate font-semibold text-[var(--text-primary)]">
+                    Peta Ide: {tree.mainNiche}
+                  </span>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    setScriptId('');
+                    setShowIdeationPanel(true);
                   }}
                 >
-                  <option value="" disabled>
-                    Pilih ide untuk naskah
-                  </option>
-                  {tree.values.flatMap((v) =>
-                    v.pillars.flatMap((p) =>
-                      p.generics.flatMap((g) =>
-                        g.specificIdeas.map((i) => (
-                          <option
-                            key={i.id}
-                            value={[i.title, i.angle, i.keyMessage].filter(Boolean).join('\n')}
-                          >
-                            {i.title}
-                          </option>
-                        ))
-                      )
-                    )
-                  )}
-                </select>
-              </label>
+                  Buka Live Preview
+                </Button>
+              </div>
             )}
 
             {busy && (
@@ -863,6 +970,53 @@ function WritingWorkspace({
 
         {selected && (
           <ScriptDocument key={selected.id} script={selected} onClose={() => setScriptId('')} />
+        )}
+
+        {!selected && tree && showIdeationPanel && (
+          <aside
+            aria-label="Live Preview Content Ideation"
+            className="absolute inset-0 z-10 flex min-h-0 flex-col overflow-hidden bg-[var(--surface-primary)] sm:rounded-2xl sm:border sm:border-[var(--border-color)] lg:static lg:ml-1.5 lg:w-[54%]"
+          >
+            <header className="flex shrink-0 items-center justify-between border-b border-[var(--border-color)] px-3.5 py-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <GitBranch size={14} className="shrink-0 text-[var(--editorial-highlight)]" />
+                <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                  Live Preview · {tree.mainNiche}
+                </span>
+              </div>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Tutup live preview"
+                onClick={() => setShowIdeationPanel(false)}
+              >
+                <X size={15} />
+              </Button>
+            </header>
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2">
+              <ContentIdeationBoard
+                tree={tree}
+                savingBoard={savingBoard}
+                isBoardSaved={isBoardSaved}
+                onSaveBoard={() => void handleSaveCurrentBoard()}
+                onSelectIdeaDirectScript={(lineage, platform) => {
+                  setMode('script');
+                  setInput(
+                    `Buatkan naskah konten ${platform} untuk ide "${lineage.idea.title}" (Angle: ${lineage.idea.angle || '-'}, Pesan utama: ${lineage.idea.keyMessage || '-'}).`
+                  );
+                  composer.current?.focus();
+                }}
+                onSelectIdeaForAngles={(lineage, platform) => {
+                  setMode('chat');
+                  setInput(
+                    `Bantu eksplorasi 3 angle berbeda untuk platform ${platform} dari ide "${lineage.idea.title}" (${lineage.pillar.name}).`
+                  );
+                  composer.current?.focus();
+                }}
+                onToggleIdeaStatus={(ideaId) => void handleToggleIdeaStatus(ideaId)}
+              />
+            </div>
+          </aside>
         )}
       </div>
     </div>
