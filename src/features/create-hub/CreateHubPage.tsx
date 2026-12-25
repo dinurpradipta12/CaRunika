@@ -234,6 +234,7 @@ import {
   type IntroUserProfileDraft,
 } from '@/components/modals/AssistantIntroExperience';
 import { SocialTextPreview } from '@/features/create-hub/components/SocialTextPreview';
+import { NotionScriptPreview } from '@/features/create-hub/components/NotionScriptPreview';
 
 const BioOptimizerBoard = lazy(() =>
   import('@/features/bio-optimizer/BioOptimizerBoard').then((m) => ({
@@ -241,8 +242,14 @@ const BioOptimizerBoard = lazy(() =>
   }))
 );
 
-function toNonCarouselPreviewMode(mode?: LivePreviewMode | null): 'threads' | 'linkedin' {
-  return mode === 'linkedin' ? 'linkedin' : 'threads';
+type ScriptPreviewTab = 'script' | 'threads' | 'linkedin';
+
+function toScriptPreviewTab(
+  mode?: LivePreviewMode | ScriptPreviewTab | null
+): ScriptPreviewTab {
+  if (mode === 'threads') return 'threads';
+  if (mode === 'linkedin') return 'linkedin';
+  return 'script';
 }
 
 async function callAssistantTextModel(
@@ -598,7 +605,7 @@ export default function CreateHubPage() {
 
   // Right Live Preview state
   const [rightView, setRightView] = useState<RightStageView>('carousel');
-  const [livePreviewMode, setLivePreviewMode] = useState<LivePreviewMode>('threads');
+  const [livePreviewMode, setLivePreviewMode] = useState<ScriptPreviewTab>('script');
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
   const [settledAnnouncement, setSettledAnnouncement] = useState('');
 
@@ -762,8 +769,8 @@ export default function CreateHubPage() {
           : targetKind === 'carousel' && previewData
             ? await pushToPc({
                 kind: 'carousel',
-                title: previewData.project.title || 'Carousel Draft',
-                livePreviewMode,
+                title: previewData.project.title || 'Script Draft',
+                livePreviewMode: livePreviewMode === 'script' ? 'carousel' : livePreviewMode,
                 payload: previewData,
                 sessionId: activeSessionId,
                 chatMessages: serializableChat,
@@ -832,7 +839,7 @@ export default function CreateHubPage() {
     setEmbeddedEditorProjectId(null);
     if (item.kind === 'carousel') {
       setPreviewData(item.payload);
-      setLivePreviewMode(toNonCarouselPreviewMode(item.livePreviewMode));
+      setLivePreviewMode(toScriptPreviewTab(item.livePreviewMode));
       setRightView('carousel');
       setActivePreviewIndex(0);
       pushToast({
@@ -895,7 +902,7 @@ export default function CreateHubPage() {
   const [canvaPptReady, setCanvaPptReady] = useState(false);
   const [exportingPptx, setExportingPptx] = useState(false);
   const [savingTextDeck, setSavingTextDeck] = useState(false);
-  const [savedTextDeckIds, setSavedTextDeckIds] = useState<Partial<Record<'threads' | 'linkedin', string>>>({});
+  const [savedTextDeckIds, setSavedTextDeckIds] = useState<Partial<Record<ScriptPreviewTab, string>>>({});
   const preparedPptProjectRef = useRef<Project | null>(null);
 
   // Batch mode state
@@ -950,7 +957,7 @@ export default function CreateHubPage() {
         setBatchMode(false);
         setIdeationMode(false);
         setRightView('carousel');
-        setLivePreviewMode(toNonCarouselPreviewMode(parsed.targetMode));
+        setLivePreviewMode(toScriptPreviewTab(parsed.targetMode));
       }
       if (parsed.prompt?.trim()) {
         setRawInput(parsed.prompt);
@@ -1675,7 +1682,7 @@ export default function CreateHubPage() {
       setPreviewData(res.data || null);
       setTotalCsvProjects(res.data ? 1 : 0);
       if (res.data) {
-        setLivePreviewMode(toNonCarouselPreviewMode(detectPreviewModeFromPlatform(res.data.project.platform)));
+        setLivePreviewMode(toScriptPreviewTab(detectPreviewModeFromPlatform(res.data.project.platform)));
         setRightView('carousel');
       }
       return;
@@ -1701,7 +1708,7 @@ export default function CreateHubPage() {
       setTotalCsvProjects(built.projects.length);
       if (built.projects[0]) {
         setLivePreviewMode(
-          toNonCarouselPreviewMode(detectPreviewModeFromPlatform(built.projects[0].project.platform))
+          toScriptPreviewTab(detectPreviewModeFromPlatform(built.projects[0].project.platform))
         );
         setRightView('carousel');
       }
@@ -1715,7 +1722,7 @@ export default function CreateHubPage() {
     setTotalCsvProjects(txtRes.data ? 1 : 0);
     if (txtRes.data) {
       setLivePreviewMode(
-        toNonCarouselPreviewMode(detectPreviewModeFromPlatform(txtRes.data.project.platform))
+        toScriptPreviewTab(detectPreviewModeFromPlatform(txtRes.data.project.platform))
       );
       setRightView('carousel');
     }
@@ -1979,7 +1986,7 @@ export default function CreateHubPage() {
 
   const handleSaveSocialTextToDecks = async (
     payloadToSave: CanonicalCarouselPayload,
-    targetMode: 'threads' | 'linkedin',
+    targetMode: ScriptPreviewTab,
     options?: { silent?: boolean; forceNew?: boolean }
   ) => {
     if (isGuestMode) {
@@ -1988,7 +1995,12 @@ export default function CreateHubPage() {
       }
       return undefined;
     }
-    const platformName = targetMode === 'threads' ? 'Threads' : 'LinkedIn';
+    const platformName =
+      targetMode === 'threads'
+        ? 'Threads'
+        : targetMode === 'linkedin'
+          ? 'LinkedIn'
+          : payloadToSave.project.platform?.trim() || 'Script';
     const normalizedPayload: CanonicalCarouselPayload = {
       ...payloadToSave,
       project: {
@@ -2008,10 +2020,12 @@ export default function CreateHubPage() {
           applyCanonicalPayloadToProject(existingProject, normalizedPayload)
         );
       } else {
-        const textQuota = await useMonetizationStore
-          .getState()
-          .consumeTextPlatformGenerateQuota();
-        if (!textQuota.allowed) return undefined;
+        if (targetMode !== 'script') {
+          const textQuota = await useMonetizationStore
+            .getState()
+            .consumeTextPlatformGenerateQuota();
+          if (!textQuota.allowed) return undefined;
+        }
         const deckQuota = await useMonetizationStore.getState().consumeDailyDeckQuota();
         if (!deckQuota.allowed) return undefined;
         savedProject = await createFromCanonical(normalizedPayload, {
@@ -2026,7 +2040,10 @@ export default function CreateHubPage() {
       setSavedTextDeckIds((prev) => ({ ...prev, [targetMode]: savedProject.id }));
       if (!options?.silent) {
         pushToast({
-          title: `Konten ${platformName} disimpan ke Decks`,
+          title:
+            targetMode === 'script'
+              ? 'Script berhasil disimpan ke Decks'
+              : `Konten ${platformName} disimpan ke Decks`,
           description: 'Anda dapat mengeditnya kapan saja di menu Decks → Edit Teks.',
           variant: 'success',
         });
@@ -3051,8 +3068,10 @@ export default function CreateHubPage() {
             roleId: activeRoleId,
             userContextText: cleanText,
             targetPreviewMode: opts?.localAnglePlatform
-              ? toNonCarouselPreviewMode(detectPreviewModeFromPlatform(opts.localAnglePlatform))
-              : livePreviewMode,
+              ? detectPreviewModeFromPlatform(opts.localAnglePlatform)
+              : livePreviewMode === 'script'
+                ? 'carousel'
+                : livePreviewMode,
             userProfile: settings.userProfile,
             activeBrand,
           });
@@ -3153,17 +3172,21 @@ export default function CreateHubPage() {
         preparedPptProjectRef.current = null;
         setEmbeddedEditorProjectId(null);
         setActivePreviewIndex(0);
-        const detectedMode = toNonCarouselPreviewMode(
+        const detectedMode = toScriptPreviewTab(
           detectPreviewModeFromPlatform(finalPayload.project.platform)
         );
         setLivePreviewMode(detectedMode);
         setRightView('carousel');
         payload = finalPayload;
         clarifyQuestions = undefined;
-        void handleSaveSocialTextToDecks(finalPayload, detectedMode, {
-          silent: true,
-          forceNew: true,
-        });
+        if (detectedMode === 'threads' || detectedMode === 'linkedin') {
+          void handleSaveSocialTextToDecks(finalPayload, detectedMode, {
+            silent: true,
+            forceNew: true,
+          });
+        } else {
+          setSavedTextDeckIds((prev) => ({ ...prev, script: undefined }));
+        }
         if (activeIdeationIdeaIdRef.current) {
           markIdeaScripted(activeIdeationIdeaIdRef.current);
           activeIdeationIdeaIdRef.current = null;
@@ -3195,7 +3218,7 @@ export default function CreateHubPage() {
   const handleSelectIdeaForAngles = (lineage: IdeationLineage, platform: string) => {
     activeIdeationIdeaIdRef.current = lineage.idea.id;
     setIdeationMode(false);
-    setLivePreviewMode(toNonCarouselPreviewMode(detectPreviewModeFromPlatform(platform)));
+    setLivePreviewMode(toScriptPreviewTab(detectPreviewModeFromPlatform(platform)));
     const prompt = buildLineagePromptForScript(lineage, { platform, mode: 'angles' });
     void handleConversationalChatTurn(prompt, {
       forceScriptMode: true,
@@ -3209,7 +3232,7 @@ export default function CreateHubPage() {
     activeIdeationIdeaIdRef.current = lineage.idea.id;
     setIdeationMode(false);
     activeLocalAngleCtxRef.current = null;
-    setLivePreviewMode(toNonCarouselPreviewMode(detectPreviewModeFromPlatform(platform)));
+    setLivePreviewMode(toScriptPreviewTab(detectPreviewModeFromPlatform(platform)));
     const prompt = buildLineagePromptForScript(lineage, { platform, mode: 'direct-script' });
     void handleConversationalChatTurn(prompt, {
       forceScriptMode: true,
@@ -3226,7 +3249,7 @@ export default function CreateHubPage() {
     if (generating) return;
     setIdeationMode(false);
     activeLocalAngleCtxRef.current = null;
-    setLivePreviewMode(toNonCarouselPreviewMode(detectPreviewModeFromPlatform(targetPlatform)));
+    setLivePreviewMode(toScriptPreviewTab(detectPreviewModeFromPlatform(targetPlatform)));
     const prompt = buildRepurposePromptForPlatform(sourcePayload, targetPlatform);
     const shortTarget =
       targetPlatform === 'LinkedIn' ? 'konten LinkedIn' : 'konten Threads';
@@ -3248,8 +3271,12 @@ export default function CreateHubPage() {
     setActiveContentPlanItem(planItem);
     setIdeationMode(false);
     setRightView('carousel');
-    const platformLabel = /linkedin/i.test(planItem.format) ? 'LinkedIn' : 'Threads';
-    setLivePreviewMode(toNonCarouselPreviewMode(detectPreviewModeFromPlatform(platformLabel)));
+    const platformLabel = /linkedin/i.test(planItem.format)
+      ? 'LinkedIn'
+      : /threads/i.test(planItem.format)
+        ? 'Threads'
+        : 'Instagram';
+    setLivePreviewMode(toScriptPreviewTab(detectPreviewModeFromPlatform(platformLabel)));
     setSearchParams({}, { replace: true });
 
     const prompt = [
@@ -4812,7 +4839,7 @@ export default function CreateHubPage() {
 
                         {msg.payload ? (() => {
                           const cardPayload = msg.payload!;
-                          const cardMode = toNonCarouselPreviewMode(
+                          const cardMode = toScriptPreviewTab(
                             detectPreviewModeFromPlatform(cardPayload.project.platform)
                           );
                           const threadPosts = cardMode === 'threads' ? payloadToThreadsPosts(cardPayload) : [];
@@ -4820,11 +4847,15 @@ export default function CreateHubPage() {
                           const copyableScript =
                             cardMode === 'threads'
                               ? formatAllThreadsForCopy(threadPosts, true)
-                              : linkedInSummary?.fullText || '';
+                              : cardMode === 'linkedin'
+                                ? linkedInSummary?.fullText || ''
+                                : formatCarouselScriptText(cardPayload);
                           const cardTitle =
                             cardMode === 'threads'
                               ? `Script Threads • ${threadPosts.length} Cabang`
-                              : `Post LinkedIn • ${linkedInSummary?.wordCount || 0} Kata`;
+                              : cardMode === 'linkedin'
+                                ? `Post LinkedIn • ${linkedInSummary?.wordCount || 0} Kata`
+                                : `Script Konten • ${cardPayload.slides.length} Bagian`;
 
                           return (
                             <>
@@ -4846,10 +4877,14 @@ export default function CreateHubPage() {
                                           copyableScript,
                                           cardMode === 'threads'
                                             ? 'Thread disalin'
-                                            : 'Post LinkedIn disalin',
+                                            : cardMode === 'linkedin'
+                                              ? 'Post LinkedIn disalin'
+                                              : 'Script disalin',
                                           cardMode === 'threads'
                                             ? `${threadPosts.length} cabang siap ditempel ke Threads.`
-                                            : 'Post LinkedIn siap ditempel.'
+                                            : cardMode === 'linkedin'
+                                              ? 'Post LinkedIn siap ditempel.'
+                                              : `${cardPayload.slides.length} bagian script siap dipakai.`
                                         )
                                       }
                                     >
@@ -4859,9 +4894,29 @@ export default function CreateHubPage() {
                                         <Copy className="h-3 w-3" />
                                       )}
                                       <span>
-                                        {isScriptCopied ? 'Tersalin!' : 'Salin Semua'}
+                                        {isScriptCopied
+                                          ? 'Tersalin!'
+                                          : cardMode === 'script'
+                                            ? 'Salin Script'
+                                            : 'Salin Semua'}
                                       </span>
                                     </Button>
+                                    {cardMode === 'script' ? (
+                                      <Button
+                                        size="xs"
+                                        variant="primary"
+                                        disabled={savingTextDeck}
+                                        onClick={() => {
+                                          setPreviewData(cardPayload);
+                                          setLivePreviewMode('script');
+                                          setRightView('carousel');
+                                          void handleSaveSocialTextToDecks(cardPayload, 'script');
+                                        }}
+                                      >
+                                        <FileText className="h-3 w-3" />
+                                        <span>Simpan Script</span>
+                                      </Button>
+                                    ) : null}
                                   </div>
                                 </div>
 
@@ -4938,6 +4993,12 @@ export default function CreateHubPage() {
                                           {body ? (
                                             <p className="whitespace-pre-line text-[11px] leading-relaxed text-[var(--text-secondary)]">
                                               {body}
+                                            </p>
+                                          ) : null}
+
+                                          {slide.visualDirection?.trim() ? (
+                                            <p className="rounded-lg border border-[var(--border-color)]/60 bg-[var(--surface-secondary)]/60 px-2 py-1 text-[10px] text-[var(--text-muted)]">
+                                              Visual: {slide.visualDirection.trim()}
                                             </p>
                                           ) : null}
                                         </div>
@@ -5842,7 +5903,9 @@ export default function CreateHubPage() {
                     <Badge tone="success">
                       {livePreviewMode === 'linkedin'
                         ? `${payloadToLinkedInText(previewData).wordCount} kata LinkedIn`
-                        : `${previewData.slides.length} cabang Threads`}{' '}
+                        : livePreviewMode === 'threads'
+                          ? `${previewData.slides.length} cabang Threads`
+                          : `${previewData.slides.length} bagian`}{' '}
                       • {previewData.project.title}
                     </Badge>
                   ) : (
@@ -5881,7 +5944,7 @@ export default function CreateHubPage() {
             >
               {(
                 [
-                  ['carousel', 'Threads & LinkedIn'],
+                  ['carousel', 'Script & Post'],
                   ['bio', 'Bio Optimizer'],
                   [
                     'ideation',
@@ -5937,10 +6000,10 @@ export default function CreateHubPage() {
           <div className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
             {rightView === 'carousel' ? (
               <>
-                {/* 2-Mode Live Preview Switcher: Threads Teks | LinkedIn Teks */}
+                {/* 3-Mode Live Preview Switcher: Script (Notion) | Threads | LinkedIn */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-0.5">
                   <SlidingPillTrack
-                    activeKey={livePreviewMode === 'linkedin' ? 'linkedin' : 'threads'}
+                    activeKey={livePreviewMode}
                     role="tablist"
                     aria-label="Mode Live Preview"
                     className="inline-flex items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-secondary)] p-0.5 text-[11px]"
@@ -5948,11 +6011,15 @@ export default function CreateHubPage() {
                   >
                     {(
                       [
+                        ['script', 'Script'],
                         ['threads', 'Threads'],
                         ['linkedin', 'LinkedIn'],
                       ] as const
                     ).map(([modeKey, modeLabel]) => {
-                      const activeMode = livePreviewMode === 'linkedin' ? 'linkedin' : 'threads';
+                      const activeMode = livePreviewMode;
+                      const isLocked =
+                        (modeKey === 'threads' || modeKey === 'linkedin') &&
+                        useMonetizationStore.getState().isFreeRestricted();
                       return (
                         <button
                           key={modeKey}
@@ -5961,7 +6028,10 @@ export default function CreateHubPage() {
                           data-pill-active={activeMode === modeKey ? 'true' : undefined}
                           aria-selected={activeMode === modeKey}
                           onClick={() => {
-                            if (!useMonetizationStore.getState().guardProFeature('text_live_view')) {
+                            if (
+                              (modeKey === 'threads' || modeKey === 'linkedin') &&
+                              !useMonetizationStore.getState().guardProFeature('text_live_view')
+                            ) {
                               return;
                             }
                             setLivePreviewMode(modeKey);
@@ -5973,14 +6043,16 @@ export default function CreateHubPage() {
                               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                           )}
                         >
-                          {modeKey === 'threads' ? (
+                          {modeKey === 'script' ? (
+                            <FileText className="h-3 w-3" />
+                          ) : modeKey === 'threads' ? (
                             <ThreadsIcon className="h-3 w-3" />
                           ) : (
                             <LinkedInIcon className="h-3 w-3" />
                           )}
                           <span>
                             {modeLabel}
-                            {useMonetizationStore.getState().isFreeRestricted() ? ' 🔒' : ''}
+                            {isLocked ? ' 🔒' : ''}
                           </span>
                         </button>
                       );
@@ -5988,33 +6060,45 @@ export default function CreateHubPage() {
                   </SlidingPillTrack>
 
                   <span className="text-[10.5px] text-[var(--text-muted)]">
-                    {livePreviewMode === 'linkedin'
-                      ? 'Preview teks & simulasi "...selengkapnya"'
-                      : 'Edit & salin per kartu (tanpa gambar)'}
+                    {livePreviewMode === 'script'
+                      ? 'Tampilan dokumen ala Notion — edit & simpan'
+                      : livePreviewMode === 'linkedin'
+                        ? 'Preview teks & simulasi "...selengkapnya"'
+                        : 'Edit & salin per kartu (tanpa gambar)'}
                   </span>
                 </div>
 
-                <SocialTextPreview
-                  mode={livePreviewMode === 'linkedin' ? 'linkedin' : 'threads'}
-                  payload={previewData}
-                  defaultDisplayName={displayName || 'Creator'}
-                  defaultTopicLabel={ideationTree?.mainNiche || 'Content Strategist'}
-                  onChangePayload={(next) => setPreviewData(next)}
-                  savingToDecks={savingTextDeck}
-                  savedDeckId={
-                    savedTextDeckIds[livePreviewMode === 'linkedin' ? 'linkedin' : 'threads'] || null
-                  }
-                  onSaveToDecks={
-                    previewData
-                      ? () =>
-                          void handleSaveSocialTextToDecks(
-                            previewData,
-                            livePreviewMode === 'linkedin' ? 'linkedin' : 'threads'
-                          )
-                      : undefined
-                  }
-                  onOpenTextEditor={(deckId) => navigate(`/text-editor/${deckId}`)}
-                />
+                {livePreviewMode === 'script' ? (
+                  <NotionScriptPreview
+                    payload={previewData}
+                    defaultTopicLabel={ideationTree?.mainNiche || 'Konten Strategis'}
+                    onChangePayload={(next) => setPreviewData(next)}
+                    savingScript={savingTextDeck}
+                    savedScriptId={savedTextDeckIds.script || null}
+                    onSaveScript={
+                      previewData
+                        ? () => void handleSaveSocialTextToDecks(previewData, 'script')
+                        : undefined
+                    }
+                    onOpenTextEditor={(deckId) => navigate(`/text-editor/${deckId}`)}
+                  />
+                ) : (
+                  <SocialTextPreview
+                    mode={livePreviewMode}
+                    payload={previewData}
+                    defaultDisplayName={displayName || 'Creator'}
+                    defaultTopicLabel={ideationTree?.mainNiche || 'Content Strategist'}
+                    onChangePayload={(next) => setPreviewData(next)}
+                    savingToDecks={savingTextDeck}
+                    savedDeckId={savedTextDeckIds[livePreviewMode] || null}
+                    onSaveToDecks={
+                      previewData
+                        ? () => void handleSaveSocialTextToDecks(previewData, livePreviewMode)
+                        : undefined
+                    }
+                    onOpenTextEditor={(deckId) => navigate(`/text-editor/${deckId}`)}
+                  />
+                )}
               </>
             ) : rightView === 'bio' ? (
               <Suspense fallback={<PageSkeleton />}>

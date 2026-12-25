@@ -916,6 +916,150 @@ export function extractAgentReplyAndCarousel(
     });
   };
 
+  const toText = (val: unknown): string =>
+    typeof val === 'string' ? val.trim() : typeof val === 'number' ? String(val) : '';
+
+  const salvageTruncatedSlideArray = (rawJson: string): unknown[] => {
+    const startIdx = rawJson.indexOf('[');
+    if (startIdx < 0) return [];
+    const items: unknown[] = [];
+    let inString = false;
+    let escaped = false;
+    let depth = 0;
+    let objStart = -1;
+    for (let i = startIdx + 1; i < rawJson.length; i++) {
+      const ch = rawJson[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\' && inString) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+      if (ch === '{') {
+        if (depth === 0) objStart = i;
+        depth++;
+      } else if (ch === '}') {
+        depth--;
+        if (depth === 0 && objStart >= 0) {
+          try {
+            const parsedObj = JSON.parse(rawJson.slice(objStart, i + 1)) as unknown;
+            if (parsedObj && typeof parsedObj === 'object') items.push(parsedObj);
+          } catch {
+            // Skip incomplete/broken object
+          }
+          objStart = -1;
+        }
+      }
+    }
+    return items;
+  };
+
+  const coerceLooseCarouselPayload = (parsed: unknown): CanonicalCarouselPayload | null => {
+    const validated = validateCanonicalCarousel(parsed);
+    if (validated.success && validated.data) return validated.data;
+
+    let rawSlides: unknown[] | null = null;
+    let metaTitle = '';
+    let metaPlatform = '';
+    if (Array.isArray(parsed)) {
+      rawSlides = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      if (Array.isArray(obj.slides)) {
+        rawSlides = obj.slides;
+      } else if (Array.isArray(obj.items)) {
+        rawSlides = obj.items;
+      } else if (Array.isArray(obj.posts)) {
+        rawSlides = obj.posts;
+      }
+      const proj = obj.project && typeof obj.project === 'object' ? (obj.project as Record<string, unknown>) : null;
+      metaTitle = toText(proj?.title) || toText(obj.title);
+      metaPlatform = toText(proj?.platform) || toText(obj.platform);
+    }
+    if (!rawSlides || rawSlides.length === 0) return null;
+
+    const validLayouts = new Set([
+      'editorial-cover',
+      'editorial-content',
+      'big-typography',
+      'numbered-list',
+      'quote',
+      'comparison',
+      'statistics',
+      'image-text',
+      'full-image',
+      'cta-closing',
+    ]);
+
+    const mappedSlides = rawSlides
+      .map((entry, idx) => {
+        if (!entry || typeof entry !== 'object') return null;
+        const s = entry as Record<string, unknown>;
+        const headline = toText(s.headline) || toText(s.title) || toText(s.hook);
+        const supportingText =
+          toText(s.supportingText) ||
+          toText(s.supporting_text) ||
+          toText(s.subheadline) ||
+          toText(s.sub_headline) ||
+          toText(s.kicker);
+        const body = toText(s.body) || toText(s.content) || toText(s.copy) || toText(s.text);
+        const visualDirection =
+          toText(s.visualDirection) || toText(s.visual_direction) || toText(s.visual);
+        const imagePrompt = toText(s.imagePrompt) || toText(s.image_prompt);
+        if (!headline && !body && !supportingText) return null;
+
+        const rawType = toText(s.type).toLowerCase();
+        const type: 'cover' | 'content' | 'cta' =
+          rawType === 'cover' || rawType === 'cta' || rawType === 'content'
+            ? rawType
+            : idx === 0
+              ? 'cover'
+              : idx === rawSlides!.length - 1
+                ? 'cta'
+                : 'content';
+        const rawLayout = toText(s.layout).toLowerCase();
+        const defaultLayout =
+          idx === 0
+            ? 'editorial-cover'
+            : idx === rawSlides!.length - 1
+              ? 'cta-closing'
+              : 'editorial-content';
+        const layout = (validLayouts.has(rawLayout) ? rawLayout : defaultLayout) as CanonicalCarouselPayload['slides'][number]['layout'];
+
+        return {
+          id: toText(s.id) || `slide-${idx + 1}`,
+          type,
+          headline: headline || `Bagian ${idx + 1}`,
+          body,
+          supportingText,
+          visualDirection,
+          imagePrompt,
+          layout,
+          background: toText(s.background) || '#FFFFFF',
+        };
+      })
+      .filter((s): s is NonNullable<typeof s> => s !== null);
+
+    if (mappedSlides.length === 0) return null;
+    return {
+      project: {
+        title: metaTitle || mappedSlides[0].headline.slice(0, 80) || 'Script Konten',
+        platform: metaPlatform || 'Script',
+        aspectRatio: '4:5',
+        brandId: null,
+        totalSlides: mappedSlides.length,
+      },
+      slides: mappedSlides,
+    };
+  };
+
   // 1. Prefer fenced ```csv``` block and strip it cleanly from conversational prose
   const csvBlock = working.match(/```csv\s*([\s\S]*?)```/i);
   if (csvBlock?.[1]) {
@@ -926,20 +1070,25 @@ export function extractAgentReplyAndCarousel(
     }
   }
 
-  // 2. Fallback: <carousel_json>...</carousel_json>
+  // 2. Fallback: <carousel_json>...</carousel_json> (also tolerates truncated tags & loose arrays)
   if (!carouselPayload) {
-    const tagMatch = working.match(/<carousel_json>\s*([\s\S]*?)\s*<\/carousel_json>/i);
+    const tagMatch = working.match(/<carousel_json>\s*([\s\S]*?)(?:<\/carousel_json>|$)/i);
     if (tagMatch?.[1]) {
+      const rawTagBody = tagMatch[1].trim();
+      let candidate: CanonicalCarouselPayload | null = null;
       try {
-        const jsonStr = extractJsonFromInput(tagMatch[1]);
+        const jsonStr = extractJsonFromInput(rawTagBody);
         const parsed = JSON.parse(jsonStr) as unknown;
-        const validated = validateCanonicalCarousel(parsed);
-        if (validated.success && validated.data) {
-          carouselPayload = validated.data;
-          working = working.replace(tagMatch[0], '').trim();
-        }
+        candidate = coerceLooseCarouselPayload(parsed);
       } catch {
-        // Ignore malformed tag JSON and try fallbacks below
+        const salvaged = salvageTruncatedSlideArray(rawTagBody);
+        if (salvaged.length > 0) {
+          candidate = coerceLooseCarouselPayload(salvaged);
+        }
+      }
+      if (candidate && hasMeaningfulCarouselCopy(candidate)) {
+        carouselPayload = candidate;
+        working = working.replace(tagMatch[0], '').trim();
       }
     }
   }
@@ -950,9 +1099,9 @@ export function extractAgentReplyAndCarousel(
     if (jsonBlock?.[1]) {
       try {
         const parsed = JSON.parse(jsonBlock[1].trim()) as unknown;
-        const validated = validateCanonicalCarousel(parsed);
-        if (validated.success && validated.data) {
-          carouselPayload = validated.data;
+        const candidate = coerceLooseCarouselPayload(parsed);
+        if (candidate && hasMeaningfulCarouselCopy(candidate)) {
+          carouselPayload = candidate;
           working = working.replace(jsonBlock[0], '').trim();
         }
       } catch {
@@ -989,7 +1138,7 @@ export function extractAgentReplyAndCarousel(
     cleanReplyText:
       working ||
       (carouselPayload
-        ? 'Script carousel sudah siap — cek susunan copy di kartu bawah dan tampilannya di Live Preview sebelah kanan!'
+        ? 'Script sudah siap — cek susunan copy di kartu bawah dan tampilannya di Live Preview sebelah kanan!'
         : rawText.trim()),
     carouselPayload,
     clarifyQuestions: carouselPayload ? [] : clarifyQuestions,
