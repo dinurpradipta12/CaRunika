@@ -48,6 +48,7 @@ import {
   listVaultItems,
 } from '@/services/assets/assetVaultService';
 import { useCreateScriptLibrary, type ScriptContent } from '@/services/studio/createScripts';
+import { hydrateUploadedFonts, injectCustomFontStyle } from '@/services/fonts/fontService';
 import { db } from '@/services/storage/db';
 import {
   addTextLayerToSlide,
@@ -354,7 +355,7 @@ export default function CarouselStudioPage() {
       listStudioDecks(),
       listVaultItems(),
       ensureDefaultVaultFolders(),
-      db.fonts.toArray(),
+      hydrateUploadedFonts(),
       loadStudioBrandKit(),
       listStudioPresets(),
     ]);
@@ -913,6 +914,7 @@ export default function CarouselStudioPage() {
       createdAt: new Date().toISOString(),
     };
     await db.fonts.put(record);
+    await injectCustomFontStyle(record);
     setHomeHeadingFont(family);
     setHomeCustomFontId(record.id);
     await loadWorkspaceData();

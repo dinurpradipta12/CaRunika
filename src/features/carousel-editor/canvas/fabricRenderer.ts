@@ -13,6 +13,7 @@ import {
   util,
   type FabricObject,
 } from 'fabric';
+import { ensureGoogleFontLoaded, hydrateUploadedFonts } from '@/services/fonts/fontService';
 import type {
   AdjustmentSlideElement,
   ImageSlideElement,
@@ -46,6 +47,8 @@ export async function ensureSlideFontsLoaded(
 ): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts) return;
 
+  await hydrateUploadedFonts().catch(() => undefined);
+
   const uniqueSpecs = new Map<string, { family: string; weight: string; style: string }>();
   const families = new Set<string>();
 
@@ -64,6 +67,10 @@ export async function ensureSlideFontsLoaded(
       uniqueSpecs.set(key, { family, weight, style });
     }
   }
+
+  await Promise.allSettled(
+    Array.from(families).map((family) => ensureGoogleFontLoaded(family))
+  );
 
   const loadPromises: Array<Promise<unknown>> = [];
   if (typeof document.fonts.load === 'function') {
@@ -567,7 +574,9 @@ export async function renderSlidePreviewDataUrl(
   slide: Slide,
   logicalWidth: number,
   logicalHeight: number,
-  previewWidth = 540
+  previewWidth = 540,
+  format: 'png' | 'jpeg' = 'png',
+  quality = 1
 ): Promise<string> {
   const targetW = Math.max(240, Math.round(previewWidth));
   const targetH = Math.max(240, Math.round((logicalHeight / Math.max(logicalWidth, 1)) * targetW));
@@ -584,13 +593,14 @@ export async function renderSlidePreviewDataUrl(
   });
 
   try {
+    await ensureSlideFontsLoaded(slide);
     await renderSlideToFabricCanvas(staticCanvas, slide, logicalWidth, logicalHeight, {
       interactive: false,
       renderScale,
     });
     return staticCanvas.toDataURL({
-      format: 'png',
-      quality: 1,
+      format,
+      quality,
       multiplier: 1,
     });
   } finally {

@@ -4,7 +4,7 @@ import {
   fetchMyUsageStatus,
   parseResilientJson,
 } from '@/services/ai/managedAiProxyClient';
-import { blobToDataUrl, selectBestPhotosForTopic } from '@/services/assets/assetVaultService';
+import { blobToDataUrl, markVaultAssetsUsed, selectFreshPhotosForContent } from '@/services/assets/assetVaultService';
 import { db } from '@/services/storage/db';
 import { localPrefs } from '@/services/storage/localPrefs';
 import type { ScriptContent } from './createScripts';
@@ -1036,22 +1036,34 @@ export async function generateCarouselWithAi(
   const headingFont = params.headingFontFamily || style?.headingFontHint || 'Instrument Serif';
   const bodyFont = params.bodyFontFamily || style?.bodyFontHint || 'Plus Jakarta Sans';
 
-  // Pick non-repeating photos from Asset Vault
+  // Pick fresh non-repeating photos across decks from Asset Vault
+  const existingDecks = await listStudioDecks().catch(() => []);
+  const combinedExcludeIds = new Set<string>(params.excludeAssetIds || []);
+  for (const d of existingDecks) {
+    for (const s of d.slides) {
+      for (const aid of s.assetIds || []) {
+        if (aid) combinedExcludeIds.add(aid);
+      }
+    }
+  }
+
   const explicitAssets = (params.vaultItems || []).filter(
     (item) =>
+      item.kind === 'image' &&
       params.selectedAssetIds &&
       params.selectedAssetIds.length > 0 &&
       params.selectedAssetIds.includes(item.id)
   );
-  const pickedPhotos =
+  const candidatePool =
     explicitAssets.length > 0
-      ? explicitAssets.slice(0, count)
-      : selectBestPhotosForTopic(
-          params.vaultItems || [],
-          params.topicOrScript,
-          count,
-          params.excludeAssetIds
-        );
+      ? explicitAssets
+      : (params.vaultItems || []).filter((item) => item.kind === 'image' && item.selected);
+  const pickedPhotos = selectFreshPhotosForContent(
+    candidatePool,
+    params.topicOrScript,
+    count,
+    combinedExcludeIds
+  );
 
   const photoPlaceholders = pickedPhotos.map((_, idx) => `{{PHOTO_${idx}}}`);
 
@@ -1247,6 +1259,10 @@ export async function generateCarouselWithAi(
     createdAt: now,
     updatedAt: now,
   };
+
+  if (usedAssetIds.length > 0) {
+    markVaultAssetsUsed(usedAssetIds);
+  }
 
   if (!params.isAutoPilotItem) {
     await db.studioDecks.put(deck);

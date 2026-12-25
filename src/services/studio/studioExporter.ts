@@ -2,6 +2,8 @@ import { saveAs } from 'file-saver';
 import { toBlob } from 'html-to-image';
 import JSZip from 'jszip';
 import { blobToDataUrl } from '@/services/assets/assetVaultService';
+import { ensureGoogleFontLoaded, hydrateUploadedFonts } from '@/services/fonts/fontService';
+import { db } from '@/services/storage/db';
 import { getStudioDimensions } from '@/services/studio/carouselStudioEngine';
 import type { AssetVaultItem } from '@/types/assetVault';
 import type { StudioDeck, StudioSlide } from '@/types/carouselStudio';
@@ -40,6 +42,24 @@ async function buildAssetDataUrlMap(vaultItems: AssetVaultItem[]): Promise<Recor
   return map;
 }
 
+async function resolveStudioCustomFontCss(providedCss?: string): Promise<string> {
+  if (providedCss && providedCss.trim()) return providedCss;
+  try {
+    const fonts = await db.fonts.toArray();
+    const cssBlocks: string[] = [];
+    for (const f of fonts) {
+      if (!f.dataUrl) continue;
+      const fmt = f.format === 'woff2' ? 'woff2' : f.format === 'otf' ? 'opentype' : 'truetype';
+      cssBlocks.push(
+        `@font-face { font-family: '${f.family}'; src: url('${f.dataUrl}') format('${fmt}'); font-weight: 100 900; font-display: swap; }`
+      );
+    }
+    return cssBlocks.join('\n');
+  } catch {
+    return '';
+  }
+}
+
 export async function renderStudioSlideToPngBlob(
   slide: StudioSlide,
   deck: StudioDeck,
@@ -49,7 +69,15 @@ export async function renderStudioSlideToPngBlob(
   } = {}
 ): Promise<Blob> {
   const { width, height } = getStudioDimensions(deck.aspectRatio);
-  const urlMap = await buildAssetDataUrlMap(options.vaultItems || []);
+  await hydrateUploadedFonts().catch(() => undefined);
+  await Promise.allSettled([
+    deck.headingFontFamily ? ensureGoogleFontLoaded(deck.headingFontFamily) : Promise.resolve(),
+    deck.bodyFontFamily ? ensureGoogleFontLoaded(deck.bodyFontFamily) : Promise.resolve(),
+  ]);
+  const [urlMap, resolvedFontCss] = await Promise.all([
+    buildAssetDataUrlMap(options.vaultItems || []),
+    resolveStudioCustomFontCss(options.customFontCss),
+  ]);
 
   // Off-screen wrapper only hides the capture target; the captured node itself
   // has NO offset styles (otherwise the clone renders outside the canvas = blank white).
@@ -63,7 +91,7 @@ export async function renderStudioSlideToPngBlob(
   const resolvedHtml = resolveVaultPlaceholders(slide.html, urlMap);
   stage.innerHTML = `
     <style>
-      ${options.customFontCss || ''}
+      ${resolvedFontCss}
       * { box-sizing: border-box; }
       ${slide.css}
     </style>
@@ -98,6 +126,40 @@ export async function renderStudioSlideToPngBlob(
   } finally {
     offscreen.remove();
   }
+}
+
+export async function renderStudioSlideToJpegDataUrl(
+  slide: StudioSlide,
+  deck: StudioDeck,
+  options: {
+    customFontCss?: string;
+    vaultItems?: AssetVaultItem[];
+    targetWidth?: number;
+    quality?: number;
+  } = {}
+): Promise<string> {
+  const blob = await renderStudioSlideToPngBlob(slide, deck, options);
+  const pngUrl = await blobToDataUrl(blob);
+  const targetWidth = Math.max(320, options.targetWidth || 720);
+  const quality = options.quality ?? 0.86;
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = targetWidth / Math.max(1, img.naturalWidth || targetWidth);
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = Math.max(1, Math.round((img.naturalHeight || targetWidth) * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(pngUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve(pngUrl);
+    img.src = pngUrl;
+  });
 }
 
 export async function exportStudioSlideToPng(

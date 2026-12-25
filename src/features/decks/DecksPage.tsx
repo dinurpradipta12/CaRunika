@@ -1,21 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Archive,
   Check,
+  CheckSquare,
   Copy,
-  Download,
-  FileEdit,
+  FileText,
   FolderInput,
   Link2,
-  Paintbrush,
   Plus,
   RotateCcw,
   Search,
+  Square,
   Trash2,
 } from 'lucide-react';
 import {
-  InstagramIcon,
   LinkedInIcon,
   ThreadsIcon,
 } from '@/components/common/PlatformIcons';
@@ -23,22 +22,26 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { ModalDialog } from '@/components/modals/ModalDialog';
+import { NotionScriptPreview } from '@/features/create-hub/components/NotionScriptPreview';
 import { ClientReviewShareModal } from '@/features/pipeline/ClientReviewShareModal';
+import { formatCarouselScriptText } from '@/services/ai/agentSkills';
 import { matchesActiveBrandScope } from '@/services/brands/brandVoiceService';
-import { executeExport } from '@/services/export/exportEngine';
 import { useBrandsStore } from '@/stores/useBrandsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useToastStore } from '@/stores/useToastStore';
+import type { CanonicalCarouselPayload } from '@/types/ai';
 import type { Project } from '@/types/project';
 import {
+  applyCanonicalPayloadToProject,
   classifyDeckChannel,
   formatAllThreadsForCopy,
   payloadToLinkedInText,
   payloadToThreadsPosts,
   projectToCanonicalPayload,
 } from '@/utils/socialTextFormatter';
-import { generateProjectThumbnail } from '@/utils/thumbnail';
 import { formatRelativeDate } from '@/utils/time';
+
+type PlatformFilter = 'all' | 'script' | 'threads' | 'linkedin';
 
 export default function DecksPage() {
   const navigate = useNavigate();
@@ -49,17 +52,67 @@ export default function DecksPage() {
   const archiveProject = useProjectsStore((s) => s.archiveProject);
   const restoreProject = useProjectsStore((s) => s.restoreProject);
   const deleteProject = useProjectsStore((s) => s.deleteProject);
+  const deleteProjectsBulk = useProjectsStore((s) => s.deleteProjectsBulk);
+  const saveProject = useProjectsStore((s) => s.saveProject);
   const moveProjectToBrand = useProjectsStore((s) => s.moveProjectToBrand);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [tab, setTab] = useState<'active' | 'archived'>('active');
+  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>('all');
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [copiedDeckId, setCopiedDeckId] = useState<string | null>(null);
   const [reviewProject, setReviewProject] = useState<Project | null>(null);
   const [moveTargetDeck, setMoveTargetDeck] = useState<Project | null>(null);
+  const [activeNoteProject, setActiveNoteProject] = useState<Project | null>(null);
+  const [activeNotePayload, setActiveNotePayload] = useState<CanonicalCarouselPayload | null>(null);
+  const [noteDirty, setNoteDirty] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const activeBrand = brands.find((b) => b.id === activeBrandId) || null;
+
+  const openNoteModal = (deck: Project) => {
+    setActiveNoteProject(deck);
+    setActiveNotePayload(projectToCanonicalPayload(deck));
+    setNoteDirty(false);
+  };
+
+  const closeNoteModal = () => {
+    setActiveNoteProject(null);
+    setActiveNotePayload(null);
+    setNoteDirty(false);
+  };
+
+  const handleSaveNoteModal = async () => {
+    if (!activeNoteProject || !activeNotePayload || savingNote) return;
+    setSavingNote(true);
+    try {
+      const updatedProject = applyCanonicalPayloadToProject(activeNoteProject, activeNotePayload);
+      const saved = await saveProject(updatedProject);
+      setActiveNoteProject(saved);
+      setNoteDirty(false);
+      pushToast({
+        title: 'Script berhasil disimpan',
+        description: saved.title,
+        variant: 'success',
+      });
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeNoteProject) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeNoteModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeNoteProject]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -69,8 +122,8 @@ export default function DecksPage() {
       .filter((p) => (q ? p.title.toLowerCase().includes(q) : true));
   }, [projects, tab, search, activeBrandId]);
 
-  const { carouselDecks, threadsDecks, linkedinDecks } = useMemo(() => {
-    const carousel: Project[] = [];
+  const { scriptDecks, threadsDecks, linkedinDecks } = useMemo(() => {
+    const script: Project[] = [];
     const threads: Project[] = [];
     const linkedin: Project[] = [];
 
@@ -78,22 +131,91 @@ export default function DecksPage() {
       const channel = classifyDeckChannel(item.platform);
       if (channel === 'threads') threads.push(item);
       else if (channel === 'linkedin') linkedin.push(item);
-      else carousel.push(item);
+      else script.push(item);
     }
 
     return {
-      carouselDecks: carousel,
+      scriptDecks: script,
       threadsDecks: threads,
       linkedinDecks: linkedin,
     };
   }, [filtered]);
 
-  const handleCopySocialDeck = async (deck: Project, channel: 'threads' | 'linkedin') => {
+  const visibleDecks = useMemo(() => {
+    if (platformFilter === 'script') return scriptDecks;
+    if (platformFilter === 'threads') return threadsDecks;
+    if (platformFilter === 'linkedin') return linkedinDecks;
+    return [...scriptDecks, ...threadsDecks, ...linkedinDecks];
+  }, [platformFilter, scriptDecks, threadsDecks, linkedinDecks]);
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allVisibleSelected =
+    visibleDecks.length > 0 && visibleDecks.every((d) => selectedIdSet.has(d.id));
+
+  useEffect(() => {
+    const existingIds = new Set(projects.map((p) => p.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => existingIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [projects]);
+
+  const toggleSelectDeck = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleDecks.map((d) => d.id));
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedIds((prev) =>
+        Array.from(new Set([...prev, ...visibleDecks.map((d) => d.id)]))
+      );
+    }
+  };
+
+  const handleExitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  };
+
+  const handleCopySelected = async () => {
+    const chosen = projects.filter((p) => selectedIdSet.has(p.id));
+    if (chosen.length === 0) return;
+    const sections = chosen.map((deck) => {
+      const canonical = projectToCanonicalPayload(deck);
+      const ch = classifyDeckChannel(deck.platform);
+      const body =
+        ch === 'threads'
+          ? formatAllThreadsForCopy(payloadToThreadsPosts(canonical), true)
+          : ch === 'linkedin'
+            ? payloadToLinkedInText(canonical).fullText
+            : formatCarouselScriptText(canonical);
+      return `=== ${deck.title} (${ch.toUpperCase()}) ===\n${body}`;
+    });
+    try {
+      await navigator.clipboard?.writeText(sections.join('\n\n'));
+    } catch {
+      // ignore clipboard errors
+    }
+    pushToast({
+      title: `${chosen.length} script disalin`,
+      description: 'Seluruh script terpilih siap ditempel.',
+      variant: 'success',
+    });
+  };
+
+  const handleCopyDeck = async (deck: Project, channel: 'script' | 'threads' | 'linkedin') => {
     const canonical = projectToCanonicalPayload(deck);
     const text =
       channel === 'threads'
         ? formatAllThreadsForCopy(payloadToThreadsPosts(canonical), true)
-        : payloadToLinkedInText(canonical).fullText;
+        : channel === 'linkedin'
+          ? payloadToLinkedInText(canonical).fullText
+          : formatCarouselScriptText(canonical);
     if (!text.trim()) return;
 
     try {
@@ -103,7 +225,12 @@ export default function DecksPage() {
     }
     setCopiedDeckId(deck.id);
     pushToast({
-      title: channel === 'threads' ? 'Konten Threads disalin' : 'Post LinkedIn disalin',
+      title:
+        channel === 'threads'
+          ? 'Konten Threads disalin'
+          : channel === 'linkedin'
+            ? 'Post LinkedIn disalin'
+            : 'Script disalin',
       description: deck.title,
       variant: 'success',
     });
@@ -195,10 +322,10 @@ export default function DecksPage() {
             Workspace Library
           </p>
           <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-            Your Decks
+            Your Space
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Kelola hasil Carousel visual (Canvas Editor) serta konten Threads &amp; LinkedIn (Text Editor) dalam satu tempat.
+            Kumpulan script yang sudah kamu buat berdasarkan platform — buka, edit, atau salin kapan saja.
           </p>
         </div>
 
@@ -233,337 +360,365 @@ export default function DecksPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari judul konten..."
+              placeholder="Cari judul script..."
               className="w-full rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)]"
             />
           </div>
 
-          <Button size="sm" onClick={() => navigate('/')}>
+          <Button size="sm" onClick={() => navigate('/create')}>
             <Plus className="h-3.5 w-3.5" />
-            New Content
+            Buat Script
           </Button>
         </div>
       </div>
 
-      {/* 3-Column Board (Carousel [4-col inner grid] | Threads | LinkedIn) */}
-      <div className="grid grid-cols-1 items-start gap-2.5 lg:grid-cols-12">
-        {/* KOLOM 1: CAROUSEL (50% lebar, isi 4 kolom) */}
-        <section
-          aria-label="Kolom Carousel"
-          className="flex flex-col gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2 lg:col-span-6"
-        >
-          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
-                <InstagramIcon className="h-3.5 w-3.5" />
-              </div>
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                  Carousel
-                </h2>
-                <p className="text-[10.5px] text-[var(--text-muted)]">
-                  Visual slides • Canvas Editor
-                </p>
-              </div>
-            </div>
-            <Badge tone="neutral">{carouselDecks.length}</Badge>
+      {/* Platform Filter Pills & Multi-Select Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { key: 'all', label: `Semua (${filtered.length})` },
+              { key: 'script', label: `Script (${scriptDecks.length})` },
+              { key: 'threads', label: `Threads (${threadsDecks.length})` },
+              { key: 'linkedin', label: `LinkedIn (${linkedinDecks.length})` },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setPlatformFilter(item.key)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                platformFilter === item.key
+                  ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[var(--accent-foreground)]'
+                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {visibleDecks.length > 0 ? (
+          <Button
+            size="xs"
+            variant={selectionMode || selectedIds.length > 0 ? 'primary' : 'outline'}
+            onClick={() => {
+              if (selectionMode || selectedIds.length > 0) {
+                handleExitSelection();
+              } else {
+                setSelectionMode(true);
+              }
+            }}
+          >
+            <CheckSquare className="h-3.5 w-3.5" />
+            {selectionMode || selectedIds.length > 0 ? 'Selesai Pilih' : 'Pilih'}
+          </Button>
+        ) : null}
+      </div>
+
+      {/* Multi-Select Action Bar */}
+      {selectionMode || selectedIds.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/85 px-3.5 py-2 text-xs shadow-2xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {selectedIds.length} dipilih
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleSelectAllVisible}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-primary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] cursor-pointer"
+            >
+              {allVisibleSelected ? (
+                <CheckSquare className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+              ) : (
+                <Square className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              )}
+              <span>
+                {allVisibleSelected
+                  ? 'Batal Pilih Semua'
+                  : `Pilih Semua (${visibleDecks.length})`}
+              </span>
+            </button>
           </div>
 
-          {carouselDecks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-5 text-center text-xs text-[var(--text-muted)]">
-              <p className="font-medium text-[var(--text-primary)]">
-                {tab === 'archived' ? 'Tidak ada arsip Carousel' : 'Belum ada deck Carousel'}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={selectedIds.length === 0}
+              onClick={() => void handleCopySelected()}
+            >
+              <Copy className="h-3 w-3" />
+              Salin Terpilih
+            </Button>
+            <Button
+              size="xs"
+              variant="danger"
+              disabled={selectedIds.length === 0 || bulkDeleting}
+              onClick={() => setBulkDeleteConfirmOpen(true)}
+            >
+              <Trash2 className="h-3 w-3" />
+              Hapus Terpilih ({selectedIds.length})
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Platform Sections with 5–6 Column Card Grid */}
+      {(() => {
+        const groups = [
+          {
+            key: 'script' as const,
+            title: 'Script',
+            subtitle: 'Dokumen script & outline',
+            icon: <FileText className="h-3.5 w-3.5" />,
+            items: scriptDecks,
+            emptyHint: 'Buat script di Cozel Assistant lalu klik Simpan Script agar tampil di sini.',
+          },
+          {
+            key: 'threads' as const,
+            title: 'Threads',
+            subtitle: 'Teks bercabang • siap posting',
+            icon: <ThreadsIcon className="h-3.5 w-3.5" />,
+            items: threadsDecks,
+            emptyHint: 'Buat konten Threads di Cozel Assistant — otomatis tersimpan di sini.',
+          },
+          {
+            key: 'linkedin' as const,
+            title: 'LinkedIn',
+            subtitle: 'Post perspektif • siap posting',
+            icon: <LinkedInIcon className="h-3.5 w-3.5" />,
+            items: linkedinDecks,
+            emptyHint: 'Buat konten LinkedIn di Cozel Assistant — otomatis tersimpan di sini.',
+          },
+        ].filter((g) => (platformFilter === 'all' ? g.items.length > 0 : g.key === platformFilter));
+
+        if (groups.length === 0) {
+          return (
+            <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-10 text-center">
+              <FileText className="mx-auto h-7 w-7 text-[var(--text-muted)]" />
+              <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">
+                {tab === 'archived' ? 'Belum ada script di arsip' : 'Belum ada script tersimpan'}
               </p>
-              <p className="mt-1 text-[11px]">
-                Buat slide visual dari chat AI atau tempel CSV di halaman Create.
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Buat script di Cozel Assistant lalu simpan — hasilnya otomatis terkumpul rapi berdasarkan platform.
               </p>
+              <Button size="sm" className="mt-4" onClick={() => navigate('/create')}>
+                <Plus className="h-3.5 w-3.5" />
+                Buat Script Pertama
+              </Button>
             </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {carouselDecks.map((deck) => {
-                const thumb = deck.thumbnailDataUrl || generateProjectThumbnail(deck);
-                return (
-                  <article
-                    key={deck.id}
-                    className="cs-card-lift group flex flex-col overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] hover:shadow-md"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/deck/${deck.id}`)}
-                      className="flex h-28 w-full items-center justify-center overflow-hidden bg-[var(--surface-secondary)] p-1.5 cursor-pointer"
-                    >
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt={deck.title}
-                          className="max-h-full rounded-lg border border-[var(--border-color)] shadow-xs transition-transform group-hover:scale-[1.03]"
-                        />
-                      ) : null}
-                    </button>
+          );
+        }
 
-                    <div className="flex flex-1 flex-col justify-between space-y-1.5 border-t border-[var(--border-color)] p-2">
-                      <div>
-                        <div className="flex items-center justify-between gap-1">
-                          <h3 className="truncate text-[11.5px] font-semibold text-[var(--text-primary)]">
-                            {deck.title}
-                          </h3>
-                          <span className="shrink-0 rounded bg-[var(--surface-secondary)] px-1 py-0.5 text-[9.5px] font-medium text-[var(--text-muted)]">
-                            {deck.aspectRatio}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
-                          {deck.slides.length}s • {formatRelativeDate(deck.updatedAt)}
-                        </p>
-                      </div>
+        return (
+          <div className="space-y-5">
+            {groups.map((group) => (
+              <section
+                key={group.key}
+                aria-label={`Kumpulan ${group.title}`}
+                className="space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-color)]/70 pb-2">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
+                      {group.icon}
+                    </div>
+                    <div>
+                      <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                        {group.title}
+                      </h2>
+                      <p className="text-[10.5px] text-[var(--text-muted)]">{group.subtitle}</p>
+                    </div>
+                  </div>
+                  <Badge tone="neutral">{group.items.length}</Badge>
+                </div>
 
-                      <div className="space-y-1">
-                        <div className="grid grid-cols-2 gap-1">
-                          <Button
-                            size="xs"
-                            className="w-full justify-center px-1.5 py-1 text-[10.5px]"
-                            onClick={() => navigate(`/deck/${deck.id}`)}
-                          >
-                            Open
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            className="w-full justify-center px-1.5 py-1 text-[10.5px]"
-                            onClick={() => navigate(`/editor/${deck.id}`)}
-                          >
-                            <Paintbrush className="h-2.5 w-2.5" />
-                            Edit
-                          </Button>
-                        </div>
+                {group.items.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/60 p-6 text-center text-xs text-[var(--text-muted)]">
+                    <p className="font-medium text-[var(--text-primary)]">
+                      {tab === 'archived'
+                        ? `Tidak ada arsip ${group.title}`
+                        : `Belum ada script ${group.title}`}
+                    </p>
+                    <p className="mt-1 text-[11px]">{group.emptyHint}</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
+                    {group.items.map((deck) => {
+                      const canonical = projectToCanonicalPayload(deck);
+                      const isCopied = copiedDeckId === deck.id;
+                      let badgeLabel = `${deck.slides.length} bag.`;
+                      let snippet = '';
 
-                        <div className="flex items-center justify-between border-t border-[var(--border-color)]/50 pt-1">
+                      if (group.key === 'threads') {
+                        const posts = payloadToThreadsPosts(canonical);
+                        badgeLabel = `${posts.length} cbg`;
+                        snippet = posts[0]?.text || '';
+                      } else if (group.key === 'linkedin') {
+                        const summary = payloadToLinkedInText(canonical);
+                        badgeLabel = `${summary.wordCount} kata`;
+                        snippet = summary.fullText || '';
+                      } else {
+                        const s0 = canonical.slides[0];
+                        snippet = [s0?.headline?.trim(), s0?.body?.trim()]
+                          .filter(Boolean)
+                          .join('\n');
+                      }
+
+                      const isSelected = selectedIdSet.has(deck.id);
+                      const isSelectActive = selectionMode || selectedIds.length > 0;
+
+                      return (
+                        <article
+                          key={deck.id}
+                          className="group relative flex flex-col gap-1.5"
+                        >
+                          {/* Selection Checkbox */}
                           <button
                             type="button"
-                            aria-label={`Export ZIP ${deck.title}`}
-                            title="Download ZIP"
-                            onClick={() =>
-                              void executeExport({
-                                project: deck,
-                                slideIndices: deck.slides.map((_, i) => i),
-                                format: 'zip',
-                                targetWidth: deck.width,
-                                targetHeight: deck.height,
-                                jpgQuality: 0.92,
-                                zipImageFormat: 'png',
-                                includeProjectJsonInZip: true,
-                                filenamePrefix: deck.title,
-                              }).then(() =>
-                                pushToast({ title: `Exported ${deck.title}.zip`, variant: 'success' })
-                              )
-                            }
-                            className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={`Pilih ${deck.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelectDeck(deck.id);
+                              if (!selectionMode) setSelectionMode(true);
+                            }}
+                            className={`absolute left-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded-full border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-[var(--editorial-highlight)] bg-[var(--editorial-highlight)] text-white opacity-100 shadow-xs'
+                                : isSelectActive
+                                  ? 'border-[var(--border-color)] bg-[var(--surface-primary)]/95 text-transparent opacity-100 hover:border-[var(--editorial-highlight)]'
+                                  : 'border-[var(--border-color)] bg-[var(--surface-primary)]/90 text-transparent opacity-0 group-hover:opacity-100 hover:border-[var(--editorial-highlight)]'
+                            }`}
                           >
-                            <Download className="h-3 w-3" />
+                            <Check className="h-3 w-3" strokeWidth={3} />
                           </button>
-                          {renderSharedIconActions(deck)}
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
 
-        {/* KOLOM 2: THREADS (25% lebar) */}
-        <section
-          aria-label="Kolom Threads"
-          className="flex flex-col gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2 lg:col-span-3"
-        >
-          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
-                <ThreadsIcon className="h-3.5 w-3.5" />
-              </div>
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                  Threads
-                </h2>
-                <p className="text-[10.5px] text-[var(--text-muted)]">
-                  Teks bercabang • Text Editor
-                </p>
-              </div>
-            </div>
-            <Badge tone="neutral">{threadsDecks.length}</Badge>
+                          {/* iPhone Notes Gallery Paper Card */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isSelectActive) {
+                                toggleSelectDeck(deck.id);
+                              } else {
+                                openNoteModal(deck);
+                              }
+                            }}
+                            className={`flex aspect-[4/3.6] w-full flex-col overflow-hidden rounded-2xl border bg-[var(--surface-primary)] p-3 text-left shadow-2xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--editorial-highlight)] cursor-pointer ${
+                              isSelected
+                                ? 'border-[var(--editorial-highlight)] ring-2 ring-[var(--editorial-highlight)]/30 shadow-md'
+                                : 'border-[var(--border-color)] hover:-translate-y-0.5 hover:border-[var(--editorial-highlight)]/60 hover:shadow-md'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 pb-1.5 pl-5 text-[9.5px] text-[var(--text-muted)]">
+                              <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide">
+                                {group.icon}
+                                <span>{group.title}</span>
+                              </span>
+                              <span className="rounded-full bg-[var(--surface-secondary)] px-1.5 py-0.5 font-medium text-[var(--text-secondary)]">
+                                {badgeLabel}
+                              </span>
+                            </div>
+
+                            <h3 className="line-clamp-2 text-[11.5px] font-bold leading-snug text-[var(--text-primary)]">
+                              {deck.title}
+                            </h3>
+
+                            <div className="my-1.5 border-b border-[var(--border-color)]/50" />
+
+                            <p className="line-clamp-5 whitespace-pre-wrap text-[10.5px] leading-[1.45] text-[var(--text-secondary)]">
+                              {snippet || 'Belum ada isi catatan.'}
+                            </p>
+                          </button>
+
+                          {/* Caption & Meta below Note Card (iPhone Notes Gallery style) */}
+                          <div className="px-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => openNoteModal(deck)}
+                              className="block w-full truncate text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--editorial-highlight)] cursor-pointer"
+                            >
+                              {deck.title}
+                            </button>
+                            <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
+                              {formatRelativeDate(deck.updatedAt)} · {group.title}
+                            </p>
+                          </div>
+
+                          {/* Subtle Quick Actions Bar */}
+                          <div className="flex items-center justify-center gap-0.5 opacity-75 transition-opacity group-hover:opacity-100">
+                            <button
+                              type="button"
+                              aria-label={`Salin ${deck.title}`}
+                              title="Salin Script"
+                              onClick={() => void handleCopyDeck(deck, group.key)}
+                              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              {isCopied ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {renderSharedIconActions(deck)}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ))}
           </div>
-
-          {threadsDecks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-5 text-center text-xs text-[var(--text-muted)]">
-              <p className="font-medium text-[var(--text-primary)]">
-                {tab === 'archived' ? 'Tidak ada arsip Threads' : 'Belum ada konten Threads'}
-              </p>
-              <p className="mt-1 text-[11px]">
-                Klik &ldquo;Generate ke Threads&rdquo; di Create Hub atau pilih platform Threads — hasilnya otomatis masuk ke sini.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {threadsDecks.map((deck) => {
-                const posts = payloadToThreadsPosts(projectToCanonicalPayload(deck));
-                const firstSnippet = posts[0]?.text || '';
-                const isCopied = copiedDeckId === deck.id;
-                return (
-                  <article
-                    key={deck.id}
-                    className="cs-card-lift flex flex-col justify-between space-y-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 hover:shadow-md"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <h3 className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                          {deck.title}
-                        </h3>
-                        <Badge tone="accent">{posts.length} cabang</Badge>
-                      </div>
-
-                      <div className="rounded-lg border border-[var(--border-color)]/70 bg-[var(--app-background)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                        <p className="line-clamp-3 whitespace-pre-wrap">{firstSnippet}</p>
-                      </div>
-
-                      <p className="text-[10.5px] text-[var(--text-muted)]">
-                        Threads • {formatRelativeDate(deck.updatedAt)}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[var(--border-color)]/60 pt-2">
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="xs"
-                          variant="primary"
-                          onClick={() => navigate(`/text-editor/${deck.id}`)}
-                        >
-                          <FileEdit className="h-3 w-3" />
-                          Edit Teks
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant={isCopied ? 'secondary' : 'outline'}
-                          onClick={() => void handleCopySocialDeck(deck, 'threads')}
-                        >
-                          {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                          {isCopied ? 'Tersalin' : 'Salin'}
-                        </Button>
-                      </div>
-
-                      <div className="flex items-center gap-0.5">
-                        {renderSharedIconActions(deck)}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* KOLOM 3: LINKEDIN (25% lebar) */}
-        <section
-          aria-label="Kolom LinkedIn"
-          className="flex flex-col gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-secondary)]/45 p-2 lg:col-span-3"
-        >
-          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] text-[var(--text-primary)]">
-                <LinkedInIcon className="h-3.5 w-3.5" />
-              </div>
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                  LinkedIn
-                </h2>
-                <p className="text-[10.5px] text-[var(--text-muted)]">
-                  Post perspektif • Text Editor
-                </p>
-              </div>
-            </div>
-            <Badge tone="neutral">{linkedinDecks.length}</Badge>
-          </div>
-
-          {linkedinDecks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-color)] bg-[var(--surface-primary)]/70 p-5 text-center text-xs text-[var(--text-muted)]">
-              <p className="font-medium text-[var(--text-primary)]">
-                {tab === 'archived' ? 'Tidak ada arsip LinkedIn' : 'Belum ada konten LinkedIn'}
-              </p>
-              <p className="mt-1 text-[11px]">
-                Klik &ldquo;Generate ke LinkedIn&rdquo; di Create Hub atau pilih platform LinkedIn — hasilnya otomatis masuk ke sini.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {linkedinDecks.map((deck) => {
-                const summary = payloadToLinkedInText(projectToCanonicalPayload(deck));
-                const isCopied = copiedDeckId === deck.id;
-                return (
-                  <article
-                    key={deck.id}
-                    className="cs-card-lift flex flex-col justify-between space-y-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-2.5 hover:shadow-md"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <h3 className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                          {deck.title}
-                        </h3>
-                        <Badge tone="neutral">{summary.wordCount} kata</Badge>
-                      </div>
-
-                      <div className="rounded-xl border border-[var(--border-color)]/70 bg-[var(--app-background)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                        <p className="line-clamp-3 whitespace-pre-wrap">{summary.fullText}</p>
-                      </div>
-
-                      <p className="text-[10.5px] text-[var(--text-muted)]">
-                        LinkedIn • {summary.charCount}/3.000 kar • {formatRelativeDate(deck.updatedAt)}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[var(--border-color)]/60 pt-2">
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="xs"
-                          variant="primary"
-                          onClick={() => navigate(`/text-editor/${deck.id}`)}
-                        >
-                          <FileEdit className="h-3 w-3" />
-                          Edit Teks
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant={isCopied ? 'secondary' : 'outline'}
-                          onClick={() => void handleCopySocialDeck(deck, 'linkedin')}
-                        >
-                          {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                          {isCopied ? 'Tersalin' : 'Salin'}
-                        </Button>
-                      </div>
-
-                      <div className="flex items-center gap-0.5">
-                        {renderSharedIconActions(deck)}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
+        );
+      })()}
 
       <ConfirmDialog
         open={Boolean(deleteId)}
         title="Hapus konten permanen?"
-        description="Konten beserta riwayat versinya akan dihapus dari penyimpanan lokal."
+        description="Konten beserta riwayat versinya akan dihapus permanen dari perangkat ini dan database cloud."
         confirmLabel="Hapus Permanen"
         destructive
         onCancel={() => setDeleteId(null)}
         onConfirm={async () => {
           if (deleteId) {
             await deleteProject(deleteId);
-            pushToast({ title: 'Konten dihapus', variant: 'info' });
+            if (activeNoteProject?.id === deleteId) closeNoteModal();
+            pushToast({ title: 'Konten dihapus hingga ke database', variant: 'info' });
           }
           setDeleteId(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteConfirmOpen}
+        title={`Hapus ${selectedIds.length} script permanen?`}
+        description="Seluruh script yang dipilih beserta riwayat versinya akan dihapus permanen dari perangkat ini dan database cloud."
+        confirmLabel={bulkDeleting ? 'Menghapus...' : `Hapus ${selectedIds.length} Script`}
+        destructive
+        onCancel={() => {
+          if (!bulkDeleting) setBulkDeleteConfirmOpen(false);
+        }}
+        onConfirm={async () => {
+          if (bulkDeleting || selectedIds.length === 0) return;
+          setBulkDeleting(true);
+          try {
+            const count = await deleteProjectsBulk(selectedIds);
+            if (activeNoteProject && selectedIdSet.has(activeNoteProject.id)) {
+              closeNoteModal();
+            }
+            handleExitSelection();
+            setBulkDeleteConfirmOpen(false);
+            pushToast({
+              title: `${count} script dihapus permanen`,
+              description: 'Data lokal dan database cloud sudah dibersihkan.',
+              variant: 'success',
+            });
+          } finally {
+            setBulkDeleting(false);
+          }
         }}
       />
 
@@ -657,6 +812,41 @@ export default function DecksPage() {
           </div>
         ) : null}
       </ModalDialog>
+
+      {/* Notion-style Script Editor Modal */}
+      {activeNoteProject && activeNotePayload ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Editor Script: ${activeNoteProject.title}`}
+          onClick={closeNoteModal}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-xs sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[var(--border-color)] bg-[var(--surface-primary)] shadow-2xl"
+          >
+            <NotionScriptPreview
+              payload={activeNotePayload}
+              defaultTopicLabel={activeBrand?.name || 'Personal Workspace'}
+              onChangePayload={(next) => {
+                setActiveNotePayload(next);
+                setNoteDirty(true);
+              }}
+              onSaveScript={() => void handleSaveNoteModal()}
+              savingScript={savingNote}
+              savedScriptId={activeNoteProject.id}
+              saveLabel="Simpan"
+              isDirty={noteDirty}
+              onClose={closeNoteModal}
+              onOpenTextEditor={(id) => {
+                closeNoteModal();
+                navigate(`/text-editor/${id}`);
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { localPrefs } from '@/services/storage/localPrefs';
 import { getCurrentPermanentUser, isSupabaseConfigured } from '@/services/supabase/client';
 import {
   deleteProjectFromCloud,
+  deleteProjectsFromCloud,
   pullProjectsFromCloud,
   syncProjectToCloud,
 } from '@/services/sync/syncEngine';
@@ -77,6 +78,7 @@ interface ProjectsState {
   archiveProject: (id: string) => Promise<void>;
   restoreProject: (id: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
+  deleteProjectsBulk: (ids: string[]) => Promise<number>;
   getProjectById: (id: string) => Promise<Project | undefined>;
   createVersionSnapshot: (project: Project, label?: string) => Promise<ProjectVersion>;
   getVersions: (projectId: string) => Promise<ProjectVersion[]>;
@@ -599,8 +601,38 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
         localPrefs.setLastProjectId(null);
       }
       set((s) => ({ projects: s.projects.filter((p) => p.id !== id) }));
-      void deleteProjectFromCloud(id);
+      await deleteProjectFromCloud(id);
     });
+  },
+
+  deleteProjectsBulk: async (ids) => {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+
+    const activeOwnerId = localPrefs.getWorkspaceUserId();
+    const removableIds: string[] = [];
+    for (const id of uniqueIds) {
+      const existing = get().projects.find((p) => p.id === id) || (await db.projects.get(id));
+      if (existing?.ownerId && existing.ownerId !== activeOwnerId) continue;
+      removableIds.push(id);
+    }
+    if (removableIds.length === 0) return 0;
+
+    const idSet = new Set(removableIds);
+    await db.transaction('rw', [db.projects, db.projectVersions, db.referenceImages], async () => {
+      await db.projects.bulkDelete(removableIds);
+      await db.projectVersions.where('projectId').anyOf(removableIds).delete();
+      await db.referenceImages.where('projectId').anyOf(removableIds).delete();
+    });
+
+    const lastProjectId = localPrefs.getLastProjectId();
+    if (lastProjectId && idSet.has(lastProjectId)) {
+      localPrefs.setLastProjectId(null);
+    }
+
+    set((s) => ({ projects: s.projects.filter((p) => !idSet.has(p.id)) }));
+    await deleteProjectsFromCloud(removableIds);
+    return removableIds.length;
   },
 
   getProjectById: async (id) => {

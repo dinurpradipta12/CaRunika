@@ -428,6 +428,122 @@ export async function importFromWebkitDirectoryInput(fileList: FileList): Promis
  * Smart non-repeating photo picker for Carousel Studio & AI Auto Pilot.
  * Matches folder name & filename keywords against topic tokens, avoiding duplicate picks.
  */
+const USED_ASSETS_KEY_PREFIX = 'cozel_used_vault_assets_v1:';
+
+function getUsedAssetsStorageKey(): string {
+  const { ownerId, workspaceId } = getActiveScopeIds();
+  return `${USED_ASSETS_KEY_PREFIX}${ownerId}:${workspaceId}`;
+}
+
+export function getUsedVaultAssetIds(): string[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(getUsedAssetsStorageKey());
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markVaultAssetsUsed(assetIds: string[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const clean = assetIds.filter((id) => typeof id === 'string' && id.trim().length > 0);
+  if (clean.length === 0) return;
+  try {
+    const incoming = new Set(clean);
+    const prev = getUsedVaultAssetIds().filter((id) => !incoming.has(id));
+    const next = [...prev, ...Array.from(incoming)].slice(-500);
+    window.localStorage.setItem(getUsedAssetsStorageKey(), JSON.stringify(next));
+  } catch {
+    // ignore storage quota issues
+  }
+}
+
+export function clearUsedVaultAssetIds(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(getUsedAssetsStorageKey());
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Picks photos from the candidate pool prioritizing assets that have NOT been used
+ * in previous contents/decks. Only recycles oldest-used photos once the entire pool
+ * has been exhausted.
+ */
+export function selectFreshPhotosForContent(
+  pool: AssetVaultItem[],
+  topic: string,
+  count: number,
+  extraExcludeIds?: Set<string>
+): AssetVaultItem[] {
+  const images = pool.filter((item) => item.kind === 'image');
+  if (images.length === 0 || count <= 0) return [];
+
+  const usedOrdered = getUsedVaultAssetIds();
+  const usedRank = new Map<string, number>();
+  usedOrdered.forEach((id, idx) => usedRank.set(id, idx));
+
+  const usedSet = new Set<string>(usedOrdered);
+  if (extraExcludeIds) {
+    extraExcludeIds.forEach((id) => usedSet.add(id));
+  }
+
+  const tokens = topic
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3);
+
+  const scoreItem = (item: AssetVaultItem, idx: number): number => {
+    const hay = `${item.folderName} ${item.name} ${item.sourceRelativePath || ''}`.toLowerCase();
+    let score = 0;
+    for (const tok of tokens) {
+      if (item.folderName.toLowerCase().includes(tok)) score += 4;
+      if (hay.includes(tok)) score += 2;
+    }
+    if (item.folderName.toLowerCase() === 'cover') score += 1;
+    score += ((idx * 7) % 10) * 0.05;
+    return score;
+  };
+
+  const unused = images
+    .filter((item) => !usedSet.has(item.id))
+    .map((item, idx) => ({ item, score: scoreItem(item, idx) }))
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.item);
+
+  const picked: AssetVaultItem[] = unused.slice(0, count);
+  if (picked.length >= count) return picked;
+
+  const pickedIds = new Set(picked.map((p) => p.id));
+  const recyclePool = images
+    .filter((item) => !pickedIds.has(item.id))
+    .map((item, idx) => {
+      const hasHistory = usedRank.has(item.id);
+      const rank = hasHistory ? (usedRank.get(item.id) as number) : -1;
+      const inExtra = extraExcludeIds?.has(item.id) ? 1 : 0;
+      return { item, inExtra, rank, score: scoreItem(item, idx) };
+    })
+    .sort((a, b) => {
+      if (a.inExtra !== b.inExtra) return a.inExtra - b.inExtra;
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return b.score - a.score;
+    });
+
+  for (const entry of recyclePool) {
+    if (picked.length >= count) break;
+    picked.push(entry.item);
+  }
+  return picked;
+}
+
 export function selectBestPhotosForTopic(
   items: AssetVaultItem[],
   topic: string,

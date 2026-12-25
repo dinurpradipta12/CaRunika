@@ -506,8 +506,11 @@ export async function pullProjectsFromCloud(): Promise<{
 export async function deleteProjectFromCloud(projectId: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const client = getSupabaseClient();
-  const user = await getCurrentPermanentUser();
-  if (!client || !user) return;
+  if (!client) return;
+  const user =
+    (await getCurrentPermanentUser()) ||
+    (await client.auth.getUser().then((r) => r.data.user).catch(() => null));
+  if (!user) return;
 
   try {
     await client
@@ -517,6 +520,34 @@ export async function deleteProjectFromCloud(projectId: string): Promise<void> {
       .eq('owner_id', user.id);
   } catch {
     // Non-fatal; local deletion already completed
+  }
+}
+
+/**
+ * Deletes multiple projects from Supabase cloud in chunks for the signed-in user.
+ */
+export async function deleteProjectsFromCloud(projectIds: string[]): Promise<void> {
+  if (!isSupabaseConfigured() || projectIds.length === 0) return;
+  const client = getSupabaseClient();
+  if (!client) return;
+  const user =
+    (await getCurrentPermanentUser()) ||
+    (await client.auth.getUser().then((r) => r.data.user).catch(() => null));
+  if (!user) return;
+
+  const uniqueIds = Array.from(new Set(projectIds.filter(Boolean)));
+  const chunkSize = 50;
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    try {
+      await client
+        .from('projects')
+        .delete()
+        .in('id', chunk)
+        .eq('owner_id', user.id);
+    } catch {
+      // Non-fatal; local deletion already completed
+    }
   }
 }
 

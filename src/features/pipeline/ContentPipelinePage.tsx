@@ -22,7 +22,9 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { SlideCanvasPreviewImg } from '@/components/common/SlideCanvasPreviewImg';
 import { ProFeatureLockCard } from '@/components/monetization/ProFeatureLockCard';
+import { generateProjectThumbnail } from '@/utils/thumbnail';
 import {
   ContentPhasingTimelineBoard,
   type PhasingItemContentDetail,
@@ -944,6 +946,36 @@ export default function ContentPipelinePage() {
                               customFontCss={customFontCss}
                               interactive={false}
                               compact
+                            />
+                          </button>
+                        ) : item.kind === 'project' &&
+                          item.project &&
+                          item.channelBadge === 'Carousel' &&
+                          item.project.slides[0] ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenItem(item)}
+                            title={`Buka ${item.title}`}
+                            className={`relative block w-full overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] text-left cursor-pointer ${
+                              item.project.aspectRatio === '1:1'
+                                ? 'aspect-square'
+                                : item.project.aspectRatio === '9:16'
+                                  ? 'aspect-[9/16]'
+                                  : 'aspect-[4/5]'
+                            }`}
+                          >
+                            <SlideCanvasPreviewImg
+                              slide={item.project.slides[0]}
+                              logicalWidth={item.project.width || 1080}
+                              logicalHeight={item.project.height || 1350}
+                              fallbackSvgUrl={
+                                item.project.thumbnailDataUrl ||
+                                generateProjectThumbnail(item.project) ||
+                                ''
+                              }
+                              previewWidth={320}
+                              alt={item.title}
+                              className="h-full w-full object-cover"
                             />
                           </button>
                         ) : null}

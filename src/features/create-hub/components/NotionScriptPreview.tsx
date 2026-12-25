@@ -6,12 +6,14 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   Image as ImageIcon,
   Loader2,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { CanonicalCarouselPayload, CanonicalSlideInput } from '@/types/ai';
 import { cn } from '@/utils/cn';
@@ -74,6 +76,45 @@ function payloadToNotionMarkdown(payload: CanonicalCarouselPayload): string {
   return lines.join('\n').trim();
 }
 
+function payloadToPlainText(payload: CanonicalCarouselPayload): string {
+  const lines: string[] = [
+    (payload.project.title || 'Script Konten').toUpperCase(),
+    '='.repeat(Math.min(48, (payload.project.title || 'Script Konten').length)),
+    '',
+  ];
+  payload.slides.forEach((s, idx) => {
+    const roleLabel =
+      idx === 0 ? 'Cover / Hook' : idx === payload.slides.length - 1 ? 'CTA / Penutup' : `Bagian ${idx + 1}`;
+    lines.push(`${String(idx + 1).padStart(2, '0')}. ${roleLabel}`);
+    if (s.headline.trim()) lines.push(s.headline.trim());
+    if (s.supportingText.trim()) lines.push(s.supportingText.trim());
+    if (s.body.trim()) lines.push('', s.body.trim());
+    if (s.visualDirection.trim()) lines.push('', `[Visual] ${s.visualDirection.trim()}`);
+    lines.push('', '-'.repeat(32), '');
+  });
+  return lines.join('\n').trim();
+}
+
+function toSafeFilename(title: string): string {
+  return (title || 'script')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'script';
+}
+
+function triggerTextDownload(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export interface NotionScriptPreviewProps {
   payload: CanonicalCarouselPayload | null;
   defaultTopicLabel?: string;
@@ -81,6 +122,9 @@ export interface NotionScriptPreviewProps {
   onSaveScript?: () => void;
   savingScript?: boolean;
   savedScriptId?: string | null;
+  saveLabel?: string;
+  isDirty?: boolean;
+  onClose?: () => void;
   onOpenTextEditor?: (id: string) => void;
 }
 
@@ -91,10 +135,26 @@ export const NotionScriptPreview: React.FC<NotionScriptPreviewProps> = ({
   onSaveScript,
   savingScript = false,
   savedScriptId = null,
+  saveLabel,
+  isDirty = false,
+  onClose,
   onOpenTextEditor,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [expandedVisuals, setExpandedVisuals] = useState<Record<string, boolean>>({});
+  const exportWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (exportWrapRef.current && !exportWrapRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [exportOpen]);
 
   const wordCount = useMemo(() => {
     if (!payload) return 0;
@@ -197,12 +257,18 @@ export const NotionScriptPreview: React.FC<NotionScriptPreviewProps> = ({
           <span
             className={cn(
               'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
-              savedScriptId
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+              isDirty
+                ? 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                : savedScriptId
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : 'border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
             )}
           >
-            {savedScriptId ? 'Tersimpan di Decks' : 'Draft belum disimpan'}
+            {isDirty
+              ? 'Perubahan belum disimpan'
+              : savedScriptId
+                ? 'Tersimpan di Your Space'
+                : 'Draft belum disimpan'}
           </span>
           <span className="hidden truncate text-[var(--text-muted)] sm:inline">
             {payload.slides.length} bagian · {wordCount} kata
@@ -219,6 +285,51 @@ export const NotionScriptPreview: React.FC<NotionScriptPreviewProps> = ({
             <span>{copied ? 'Tersalin' : 'Salin'}</span>
           </button>
 
+          <div ref={exportWrapRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setExportOpen((v) => !v)}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-elevated)] cursor-pointer"
+            >
+              <Download className="h-3 w-3" />
+              <span>Export</span>
+            </button>
+            {exportOpen ? (
+              <div className="absolute right-0 top-full z-30 mt-1.5 w-44 rounded-xl border border-[var(--border-color)] bg-[var(--surface-primary)] p-1 text-xs shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerTextDownload(
+                      `${toSafeFilename(payload.project.title)}.md`,
+                      payloadToNotionMarkdown(payload),
+                      'text/markdown;charset=utf-8'
+                    );
+                    setExportOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[var(--editorial-highlight)]" />
+                  <span>Markdown (.md)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerTextDownload(
+                      `${toSafeFilename(payload.project.title)}.txt`,
+                      payloadToPlainText(payload),
+                      'text/plain;charset=utf-8'
+                    );
+                    setExportOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  <span>Plain Text (.txt)</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+
           {onSaveScript ? (
             <button
               type="button"
@@ -233,7 +344,7 @@ export const NotionScriptPreview: React.FC<NotionScriptPreviewProps> = ({
               ) : (
                 <BookmarkPlus className="h-3 w-3" />
               )}
-              <span>{savedScriptId ? 'Update Simpan' : 'Simpan Script'}</span>
+              <span>{saveLabel || (savedScriptId ? 'Update Simpan' : 'Simpan Script')}</span>
             </button>
           ) : null}
 
@@ -245,7 +356,18 @@ export const NotionScriptPreview: React.FC<NotionScriptPreviewProps> = ({
               className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--border-color)] bg-[var(--surface-primary)] px-2 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <ExternalLink className="h-3 w-3" />
-              <span className="hidden sm:inline">Buka Editor</span>
+              <span className="hidden sm:inline">Editor</span>
+            </button>
+          ) : null}
+
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup modal script"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
             </button>
           ) : null}
         </div>

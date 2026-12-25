@@ -16,6 +16,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
+import { hydrateUploadedFonts } from '@/services/fonts/fontService';
 import {
   formatElementTransform,
   getStudioDimensions,
@@ -74,7 +75,6 @@ export function ShadowSlideCanvas({
   deck,
   slide,
   vaultItems = [],
-  customFontCss = '',
   selectedElId,
   onSelectEl,
   onChangeSlideHtml,
@@ -285,7 +285,16 @@ export function ShadowSlideCanvas({
 
   const watermarkKey = JSON.stringify(deck.watermark || null);
   const videoKey = JSON.stringify(slide.video || null);
-  const renderMetaKey = `${slide.id}|${dims.width}x${dims.height}|${mediaIdsKey}|${watermarkKey}|${videoKey}|${slide.titleAnimation}|${deck.accentColor}|${customFontCss}|${slide.css}|${interactive}`;
+  const renderMetaKey = `${slide.id}|${dims.width}x${dims.height}|${mediaIdsKey}|${watermarkKey}|${videoKey}|${slide.titleAnimation}|${deck.accentColor}|${deck.headingFontFamily}|${deck.bodyFontFamily}|${slide.css}|${interactive}`;
+
+  // Ensure uploaded custom fonts are registered on the host document (Shadow DOM inherits them cleanly)
+  useEffect(() => {
+    void hydrateUploadedFonts().then(() => {
+      void document.fonts?.ready.then(() => {
+        measureSelectedBoxRef.current();
+      });
+    });
+  }, []);
 
   // Mount & sync Shadow DOM content WITHOUT rebuilding on selection, scale, or self-committed drags
   useEffect(() => {
@@ -355,7 +364,6 @@ export function ShadowSlideCanvas({
 
     shadow.innerHTML = `
       <style>
-        ${customFontCss}
         ${TITLE_ANIM_CSS}
         :host { display:block; width:${dims.width}px; height:${dims.height}px; }
         * { box-sizing: border-box; }
@@ -378,6 +386,9 @@ export function ShadowSlideCanvas({
     `;
 
     const raf = requestAnimationFrame(() => measureSelectedBoxRef.current());
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => measureSelectedBoxRef.current());
+    }
     return () => cancelAnimationFrame(raf);
   }, [
     slide.html,
@@ -387,11 +398,12 @@ export function ShadowSlideCanvas({
     slide.video,
     deck.accentColor,
     deck.watermark,
+    deck.headingFontFamily,
+    deck.bodyFontFamily,
     dims.width,
     dims.height,
     blobUrlMap,
     vaultItems,
-    customFontCss,
     interactive,
     renderMetaKey,
     compact,

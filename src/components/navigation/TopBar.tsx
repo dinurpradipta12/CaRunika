@@ -187,7 +187,7 @@ export function TopBar({
   ];
 
   const fileBoxItems = [
-    { to: '/decks', label: 'Decks', icon: Layers },
+    { to: '/decks', label: 'Your Space', icon: Layers },
     { to: '/reels', label: 'Reels', icon: Film },
     { to: '/ideation', label: 'Ideation', icon: GitBranch },
     { to: '/bio-library', label: 'Bio', icon: Sparkles },

@@ -4,6 +4,36 @@ import type { FontFormat, FontRecord } from '@/types/domain';
 import { createId } from '@/utils/id';
 
 const injectedFontFamilies = new Set<string>();
+const loadedFontSignatures = new Map<string, string>();
+const fontBlobUrlCache = new Map<string, string>();
+let hydrateInFlight: Promise<FontRecord[]> | null = null;
+
+function dataUrlToObjectUrl(sig: string, dataUrl: string): string {
+  const cached = fontBlobUrlCache.get(sig);
+  if (cached) return cached;
+  if (!dataUrl.startsWith('data:') || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return dataUrl;
+  }
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx < 0) return dataUrl;
+    const meta = dataUrl.slice(5, commaIdx);
+    const mimeMatch = meta.match(/^([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : 'font/ttf';
+    const isBase64 = /;base64/i.test(meta);
+    const raw = dataUrl.slice(commaIdx + 1);
+    const bytes = isBase64 ? atob(raw) : decodeURIComponent(raw);
+    const buf = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) {
+      buf[i] = bytes.charCodeAt(i);
+    }
+    const objUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
+    fontBlobUrlCache.set(sig, objUrl);
+    return objUrl;
+  } catch {
+    return dataUrl;
+  }
+}
 const dynamicGoogleFonts = new Map<string, FontRecord>();
 
 const FONT_SIMILARITY_MAP: Record<
@@ -237,6 +267,11 @@ export function injectCustomFontStyle(record: FontRecord): Promise<void> {
   if (typeof document === 'undefined' || !record.dataUrl) return Promise.resolve();
   const key = record.family.toLowerCase();
   const styleId = `cs-font-${key.replace(/[^a-z0-9]+/g, '-')}`;
+  const sig = `${record.id}:${record.dataUrl.length}:${record.dataUrl.slice(0, 48)}`;
+
+  if (loadedFontSignatures.get(key) === sig && document.getElementById(styleId)) {
+    return Promise.resolve();
+  }
 
   const existing = document.getElementById(styleId);
   if (existing) existing.remove();
@@ -250,35 +285,63 @@ export function injectCustomFontStyle(record: FontRecord): Promise<void> {
           ? 'woff2'
           : 'woff';
 
+  const safeFamily = record.family.replace(/'/g, "\\'");
+  const fontSrc = dataUrlToObjectUrl(sig, record.dataUrl);
+
   const style = document.createElement('style');
   style.id = styleId;
   style.textContent = `
     @font-face {
-      font-family: '${record.family.replace(/'/g, "\\'")}';
-      src: url('${record.dataUrl}') format('${formatHint}');
+      font-family: '${safeFamily}';
+      src: url('${fontSrc}') format('${formatHint}');
       font-weight: 100 900;
       font-style: normal;
-      font-display: swap;
+      font-display: block;
+    }
+    @font-face {
+      font-family: '${safeFamily}';
+      src: url('${fontSrc}') format('${formatHint}');
+      font-weight: 400;
+      font-style: normal;
+      font-display: block;
+    }
+    @font-face {
+      font-family: '${safeFamily}';
+      src: url('${fontSrc}') format('${formatHint}');
+      font-weight: 700;
+      font-style: normal;
+      font-display: block;
+    }
+    @font-face {
+      font-family: '${safeFamily}';
+      src: url('${fontSrc}') format('${formatHint}');
+      font-weight: 800;
+      font-style: normal;
+      font-display: block;
     }
   `;
   document.head.appendChild(style);
   injectedFontFamilies.add(key);
+  loadedFontSignatures.set(key, sig);
 
   if (typeof FontFace !== 'undefined') {
-    try {
-      const face = new FontFace(record.family, `url(${record.dataUrl})`, {
-        weight: '100 900',
+    const loadWeight = (weight: string) => {
+      const face = new FontFace(record.family, `url("${fontSrc}")`, {
+        weight,
+        style: 'normal',
       });
-      return face
-        .load()
-        .then((loaded) => {
-          document.fonts.add(loaded);
-        })
-        .catch(() => {
-          // CSS @font-face style tag remains active fallback
-        });
+      return face.load().then((loaded) => {
+        document.fonts.add(loaded);
+      });
+    };
+    try {
+      return loadWeight('100 900').catch(() =>
+        Promise.allSettled([loadWeight('400'), loadWeight('700'), loadWeight('800')]).then(
+          () => undefined
+        )
+      );
     } catch {
-      // ignore invalid FontFace environments like jsdom
+      // CSS @font-face style tag remains active fallback
     }
   }
   return Promise.resolve();
@@ -340,14 +403,20 @@ export async function detectLocalComputerFonts(): Promise<FontRecord[]> {
 }
 
 export async function hydrateUploadedFonts(): Promise<FontRecord[]> {
-  const records = await db.fonts.toArray();
-  const loadPromises = records
-    .filter((rec) => Boolean(rec.dataUrl))
-    .map((rec) => injectCustomFontStyle(rec));
-  if (loadPromises.length > 0) {
-    await Promise.allSettled(loadPromises);
-  }
-  return records;
+  if (hydrateInFlight) return hydrateInFlight;
+  hydrateInFlight = (async () => {
+    const records = await db.fonts.toArray();
+    const loadPromises = records
+      .filter((rec) => Boolean(rec.dataUrl))
+      .map((rec) => injectCustomFontStyle(rec));
+    if (loadPromises.length > 0) {
+      await Promise.allSettled(loadPromises);
+    }
+    return records;
+  })().finally(() => {
+    hydrateInFlight = null;
+  });
+  return hydrateInFlight;
 }
 
 export async function getAllAvailableFonts(includeSystemProbe = false): Promise<FontRecord[]> {
@@ -424,6 +493,17 @@ export async function renameCustomFont(id: string, nextName: string): Promise<Fo
 }
 
 export async function deleteCustomFont(id: string): Promise<void> {
+  const existing = await db.fonts.get(id);
+  if (existing?.family) {
+    const key = existing.family.toLowerCase();
+    loadedFontSignatures.delete(key);
+    injectedFontFamilies.delete(key);
+    const styleEl =
+      typeof document !== 'undefined'
+        ? document.getElementById(`cs-font-${key.replace(/[^a-z0-9]+/g, '-')}`)
+        : null;
+    if (styleEl) styleEl.remove();
+  }
   await db.fonts.delete(id);
 }
 

@@ -17,6 +17,7 @@ import type {
 } from '@/types/pipeline';
 import type { Project } from '@/types/project';
 import { createId } from '@/utils/id';
+import { classifyDeckChannel } from '@/utils/socialTextFormatter';
 import { generateSlideThumbnailSvg } from '@/utils/thumbnail';
 
 function isOwnedByActiveUser(ownerId: string | undefined, activeOwnerId: string): boolean {
@@ -53,6 +54,63 @@ export function buildSlideSnapshotsFromProject(project: Project): ClientReviewSl
     background: slide.background,
     svgMarkup: generateSlideThumbnailSvg(slide, project.width, project.height, 420),
   }));
+}
+
+/**
+ * Renders visual carousel slides into raster JPEG data URLs so uploaded custom fonts,
+ * Google Fonts, logos, and hand-drawn SVG decorations look 100% identical in any client browser.
+ */
+export async function buildSlideSnapshotsFromProjectAsync(
+  project: Project
+): Promise<ClientReviewSlideSnapshot[]> {
+  const channel = classifyDeckChannel(project.platform);
+  const canRenderCanvas =
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    !/jsdom/i.test(navigator.userAgent || '');
+
+  if (channel === 'threads' || channel === 'linkedin' || !canRenderCanvas) {
+    return buildSlideSnapshotsFromProject(project);
+  }
+
+  let renderFn:
+    | ((
+        slide: Project['slides'][number],
+        logicalWidth: number,
+        logicalHeight: number,
+        previewWidth?: number,
+        format?: 'png' | 'jpeg',
+        quality?: number
+      ) => Promise<string>)
+    | null = null;
+  try {
+    const mod = await import('@/features/carousel-editor/canvas/fabricRenderer');
+    renderFn = mod.renderSlidePreviewDataUrl;
+  } catch {
+    return buildSlideSnapshotsFromProject(project);
+  }
+
+  const snapshots: ClientReviewSlideSnapshot[] = [];
+  for (let index = 0; index < project.slides.length; index++) {
+    const slide = project.slides[index];
+    let svgMarkup = '';
+    try {
+      svgMarkup = await renderFn(slide, project.width, project.height, 720, 'jpeg', 0.86);
+    } catch {
+      svgMarkup = generateSlideThumbnailSvg(slide, project.width, project.height, 420);
+    }
+    snapshots.push({
+      index,
+      layout: slide.layout,
+      headline: slide.headline,
+      body: slide.body,
+      supportingText: slide.supportingText,
+      background: slide.background,
+      svgMarkup,
+    });
+  }
+  return snapshots;
 }
 
 async function pushReviewLinkToCloud(
@@ -135,7 +193,11 @@ export interface CreateReviewLinkResult extends ClientReviewLinkRecord {
 
 export async function createOrRefreshReviewLink(
   project: Project,
-  options?: { allowComments?: boolean; expiresInDays?: number }
+  options?: {
+    allowComments?: boolean;
+    expiresInDays?: number;
+    preRenderedSnapshots?: ClientReviewSlideSnapshot[];
+  }
 ): Promise<CreateReviewLinkResult> {
   const activeOwnerId = localPrefs.ensureWorkspaceUserId(localPrefs.getDisplayName() || 'Creator');
   const now = new Date().toISOString();
@@ -143,7 +205,10 @@ export async function createOrRefreshReviewLink(
   const existingByProject = (await db.clientReviewLinks.where('projectId').equals(project.id).toArray())
     .find((item) => isOwnedByActiveUser(item.ownerId, activeOwnerId));
 
-  const slidesSnapshot = buildSlideSnapshotsFromProject(project);
+  const slidesSnapshot =
+    options?.preRenderedSnapshots && options.preRenderedSnapshots.length > 0
+      ? options.preRenderedSnapshots
+      : await buildSlideSnapshotsFromProjectAsync(project);
   const expiresAt =
     typeof options?.expiresInDays === 'number' && options.expiresInDays > 0
       ? new Date(Date.now() + options.expiresInDays * 24 * 60 * 60 * 1000).toISOString()

@@ -7,9 +7,10 @@ import {
   ManagedAiQuotaExceededError,
   parseResilientJson,
 } from '@/services/ai/managedAiProxyClient';
-import { selectBestPhotosForTopic } from '@/services/assets/assetVaultService';
+import { markVaultAssetsUsed, selectFreshPhotosForContent } from '@/services/assets/assetVaultService';
 import {
   generateCarouselWithAi,
+  listStudioDecks,
   saveStudioDeck,
   type PrewrittenStudioSlide,
 } from '@/services/studio/carouselStudioEngine';
@@ -479,7 +480,16 @@ export async function runAutoPilotPipeline(params: {
 
   // 5. DESIGNER — renders HTML/CSS + Style Clone + Asset Vault at 0 AI tokens when prewrittenDeck exists!
   callbacks.onNodeStatus('designer', 'working');
+  const existingDecks = await listStudioDecks().catch(() => []);
   const usedGlobalAssetIds = new Set<string>();
+  for (const d of existingDecks) {
+    for (const s of d.slides) {
+      for (const aid of s.assetIds || []) {
+        if (aid) usedGlobalAssetIds.add(aid);
+      }
+    }
+  }
+  const selectablePhotos = vaultItems.filter((item) => item.kind === 'image' && item.selected);
 
   for (let i = 0; i < scriptDrafts.length; i++) {
     const draft = scriptDrafts[i];
@@ -498,9 +508,12 @@ export async function runAutoPilotPipeline(params: {
       deck: null,
     });
 
-    const chosenPhotos = selectBestPhotosForTopic(vaultItems, draft.subTopic, 5, usedGlobalAssetIds);
-    const fallbackPhotos =
-      chosenPhotos.length > 0 ? chosenPhotos : selectBestPhotosForTopic(vaultItems, draft.subTopic, 5);
+    const chosenPhotos = selectFreshPhotosForContent(
+      selectablePhotos,
+      draft.subTopic,
+      5,
+      usedGlobalAssetIds
+    );
     const { deck, usedAssetIds } = await generateCarouselWithAi({
       topicOrScript: draft.scriptText,
       prewrittenDeck: draft.prewrittenDeck,
@@ -516,7 +529,7 @@ export async function runAutoPilotPipeline(params: {
       brandNotes: brief.brandVoice,
       referenceStyle: brief.referenceStyle,
       vaultItems,
-      selectedAssetIds: fallbackPhotos.map((p) => p.id),
+      selectedAssetIds: chosenPhotos.map((p) => p.id),
       excludeAssetIds: usedGlobalAssetIds,
       signal,
       isAutoPilotItem: true,
@@ -531,6 +544,9 @@ export async function runAutoPilotPipeline(params: {
     };
 
     usedAssetIds.forEach((id) => usedGlobalAssetIds.add(id));
+    if (usedAssetIds.length > 0) {
+      markVaultAssetsUsed(usedAssetIds);
+    }
     await saveStudioDeck(syncedDeck);
 
     upsertQueue({
