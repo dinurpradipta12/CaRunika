@@ -2,6 +2,7 @@ import { isAdminAuthenticated, loadAdminSession } from '@/services/admin/adminSe
 import { localPrefs } from '@/services/storage/localPrefs';
 import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase/client';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 import {
   DEFAULT_ACTION_WEIGHTS,
   DEFAULT_QUOTA_LIMITS,
@@ -94,7 +95,11 @@ export class ManagedAiQuotaExceededError extends Error implements ManagedAiQuota
 export function getActiveScopeIds(): { ownerId: string; workspaceId: string } {
   const user = useAuthStore.getState().user;
   const ownerId = user?.uid ? `sb_${user.uid}` : localPrefs.getWorkspaceUserId() || 'local_guest';
-  const workspaceId = localPrefs.getWorkspaceUserId() || ownerId;
+  const baseWorkspaceId = localPrefs.getWorkspaceUserId() || ownerId;
+  const activeBrandId = useBrandsStore.getState().activeBrandId;
+  const workspaceId = activeBrandId
+    ? `${baseWorkspaceId}::brand:${activeBrandId}`
+    : baseWorkspaceId;
   return { ownerId, workspaceId };
 }
 

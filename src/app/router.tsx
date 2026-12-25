@@ -5,6 +5,7 @@ import { RequireAuth } from '@/components/auth/RequireAuth';
 import { PageSkeleton } from '@/components/common/Skeleton';
 import { AppShell } from '@/components/layout/AppShell';
 import { applyAppUpdate } from '@/services/app/updateChecker';
+import { useBrandsStore } from '@/stores/useBrandsStore';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function lazyWithChunkRetry<T extends ComponentType<any>>(
@@ -84,9 +85,14 @@ const SettingsPage = lazyWithChunkRetry(() => import('@/features/settings/Settin
 const LegalDocumentPage = lazyWithChunkRetry(() => import('@/features/legal/LegalDocumentPage'));
 
 function WithShell({ children }: { children: React.ReactNode }) {
+  const activeBrandId = useBrandsStore((s) => s.activeBrandId);
   return (
     <AppShell>
-      <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+      <Suspense fallback={<PageSkeleton />}>
+        <div key={activeBrandId || '__personal__'} className="contents">
+          {children}
+        </div>
+      </Suspense>
     </AppShell>
   );
 }
